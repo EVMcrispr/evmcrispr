@@ -2,13 +2,13 @@ import type { Stage } from "@evmcrispr/sdk";
 import {
   matchingLogs,
   outsideText,
+  phrase,
   receiptLogs,
   tokenVoteStage,
   wallTime,
-  words,
 } from "@evmcrispr/sdk";
 import type { Address, PublicClient } from "viem";
-import { parseAbi, toEventSelector } from "viem";
+import { isHash, parseAbi, toEventSelector } from "viem";
 import type { GovernanceAdapter, ProposalReader } from "./plugins/types";
 
 const PROPOSAL_CREATED = toEventSelector(
@@ -25,17 +25,26 @@ export function createdProposal(
     address: plugin,
     topics: [PROPOSAL_CREATED],
   });
-  return created.length === 1 ? BigInt(created[0].topics[1]) : undefined;
+  const id = created.length === 1 ? created[0].topics[1] : undefined;
+  return id && isHash(id) ? BigInt(id) : undefined;
 }
 
 const PROPOSAL_EXECUTED = toEventSelector("ProposalExecuted(uint256)");
 
-/** Whether a proposal passed and executed in the transaction itself. */
-export const executedAtOnce = (receipt: unknown, plugin: Address): boolean =>
-  matchingLogs(receiptLogs(receipt), {
+/** A batch can execute an older proposal on the very same plugin. */
+export function executedAtOnce(receipt: unknown, plugin: Address): boolean {
+  const id = createdProposal(receipt, plugin);
+  if (id === undefined) return false;
+  return matchingLogs(receiptLogs(receipt), {
     address: plugin,
     topics: [PROPOSAL_EXECUTED],
-  }).length > 0;
+  }).some((log) => {
+    const executed = log.topics[1] ?? log.data;
+    return (
+      executed !== undefined && isHash(executed) && BigInt(executed) === id
+    );
+  });
+}
 
 /** "Proposal: raise the grants budget" when the metadata is words, and what
  *  it holds when it is an address of them (an IPFS URI). */
@@ -60,9 +69,9 @@ export function stageOf(
 ): () => Promise<Stage> {
   const id = createdProposal(receipt, plugin);
   return async () => {
-    if (id === undefined) return { detail: words`Proposed`, end: "done" };
+    if (id === undefined) return { detail: phrase("Proposed"), end: "done" };
     if (!adapter.readProposal)
-      return { detail: words`Proposed as ${id}`, end: "done" };
+      return { detail: phrase("Proposed as $id", { id }), end: "done" };
     return adapter.readProposal(client, plugin, id);
   };
 }
@@ -77,7 +86,7 @@ const multisigAbi = parseAbi([
   "function getProposal(uint256 proposalId) view returns (bool executed, uint16 approvals, (uint16 minApprovals, uint64 snapshotBlock, uint64 startDate, uint64 endDate) parameters)",
 ]);
 
-const NEXT = words`Run \`aragonosx:execute-proposal\` next`;
+const NEXT = phrase("Run `aragonosx:execute-proposal` next");
 /** Percentages of the plugins are out of this. */
 const RATIO = 1_000_000n;
 
@@ -88,11 +97,11 @@ export const readTokenVote: ProposalReader = async (client, plugin, id) => {
     client.readContract({ ...read, functionName: "canExecute" }),
   ]);
   if (executed)
-    return { detail: words`Executed`, amount: [100, 100], end: "done" };
+    return { detail: phrase("Executed"), amount: [100, 100], end: "done" };
   const starts = await wallTime(client, Number(terms.startDate));
   if (Date.now() / 1000 < starts)
     return {
-      detail: words`Proposed`,
+      detail: phrase("Proposed"),
       amount: [0, 100],
       eta: {
         label: "Vote starts in",
@@ -124,8 +133,12 @@ export const readMultisig: ProposalReader = async (client, plugin, id) => {
     functionName: "getProposal",
     args: [id],
   });
-  if (executed) return { detail: words`Executed`, end: "done" };
-  const text = words`${approvals} of ${terms.minApprovals} ${terms.minApprovals === 1 ? "approval" : "approvals"}`;
+  if (executed) return { detail: phrase("Executed"), end: "done" };
+  const text = phrase("$approvals of $needed $noun", {
+    approvals,
+    needed: terms.minApprovals,
+    noun: terms.minApprovals === 1 ? "approval" : "approvals",
+  });
   const amount: [number, number] = [approvals, terms.minApprovals];
   const now = Date.now() / 1000;
   const [starts, ends] = await Promise.all([
@@ -133,10 +146,14 @@ export const readMultisig: ProposalReader = async (client, plugin, id) => {
     wallTime(client, Number(terms.endDate)),
   ]);
   if (now > ends)
-    return { detail: words`Expired with ${text}`, amount, end: "failed" };
+    return {
+      detail: phrase("Expired with $count", { count: text }),
+      amount,
+      end: "failed",
+    };
   if (now < starts)
     return {
-      detail: words`Proposed`,
+      detail: phrase("Proposed"),
       amount,
       eta: {
         label: "Opens in",
@@ -146,7 +163,11 @@ export const readMultisig: ProposalReader = async (client, plugin, id) => {
       },
     };
   if (approvals >= terms.minApprovals)
-    return { detail: words`${text}. ${NEXT}`, amount, end: "done" };
+    return {
+      detail: phrase("$count. $next", { count: text, next: NEXT }),
+      amount,
+      end: "done",
+    };
   // Others approve when they do: the date it expires on is no step to wait
   // for, so it is not a countdown.
   return { detail: text, amount };

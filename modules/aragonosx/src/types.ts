@@ -1,4 +1,4 @@
-import type { Address } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 
 export interface VersionTag {
   release: number;

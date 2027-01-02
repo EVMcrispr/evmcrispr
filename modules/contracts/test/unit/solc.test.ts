@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { Num } from "@evmcrispr/sdk";
 import {
   buildCompileOptions,
   buildStandardJson,
@@ -12,6 +13,26 @@ import {
 
 describe("Contracts > utils > solc", () => {
   describe("buildCompileOptions", () => {
+    it("refuses lossy optimizer counts", () => {
+      for (const runs of [
+        Num("1.000000000000000001"),
+        "9007199254740993",
+        "",
+      ]) {
+        expect(() => buildCompileOptions({ runs })).toThrow(/invalid runs/);
+      }
+    });
+
+    it("allows library names that are properties of Object", () => {
+      const address = `0x${"1".repeat(40)}`;
+      const opts = buildCompileOptions({
+        libraries: [
+          ["toString", address],
+          ["__proto__", address],
+        ],
+      });
+      expect(Object.keys(opts.libraries!)).toEqual(["toString", "__proto__"]);
+    });
     it("defaults to optimizer on with 200 runs", () => {
       const o = buildCompileOptions({});
       expect(o.optimizerEnabled).toBe(true);
@@ -53,6 +74,18 @@ describe("Contracts > utils > solc", () => {
   });
 
   describe("parsePragma", () => {
+    it("ignores examples in comments and strings and reads each actual constraint", () => {
+      expect(
+        parsePragma(
+          "// pragma solidity 0.6.1;\n/* pragma solidity 0.7.0; */ pragma /* compiler */ solidity >=0.8.0; pragma solidity <0.8.25;",
+        ),
+      ).toBe(">=0.8.0 <0.8.25");
+      expect(
+        parsePragma(
+          'contract A { string constant example = "pragma solidity ^0.8.0;"; }',
+        ),
+      ).toBeUndefined();
+    });
     it("extracts the constraint expression", () => {
       expect(parsePragma("pragma solidity ^0.8.20;\ncontract A {}")).toBe(
         "^0.8.20",
@@ -92,6 +125,8 @@ describe("Contracts > utils > solc", () => {
 
     it("resolves a range constraint", () => {
       expect(selectVersion(">=0.7.0 <0.8.20", releases)).toBe("0.8.19");
+      expect(selectVersion(">= 0.7.0 < 0.8.20", releases)).toBe("0.8.19");
+      expect(selectVersion(">=0.7.0<0.8.20", releases)).toBe("0.8.19");
     });
 
     it("never selects releases below the 0.6.0 floor", () => {

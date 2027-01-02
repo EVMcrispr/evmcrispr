@@ -157,7 +157,7 @@ def module m (
   def @x "number" 1
   def @x "number" 2
 )`,
-      error: "duplicate def name in module m",
+      error: "Duplicate def name @x in module m",
     },
     {
       name: "should reject defining a plain command named module",

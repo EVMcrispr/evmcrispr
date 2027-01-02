@@ -3,6 +3,7 @@ import { Button, duration } from "@repo/ui";
 import type { ReactNode } from "react";
 import { useApp } from "../../app/AppContext";
 import { ActionDetails } from "../../components/execution/ActionDetails";
+import { TransactionDetails } from "../../components/execution/TransactionDetails";
 import { actionSummary } from "../../runs/action-summary";
 import type { LiveRun } from "../../runs/run-manager";
 
@@ -48,6 +49,7 @@ export function HeldRun({
         </span>
       </p>
       <ActionDetails description={actionSummary(held.action)} />
+      <TransactionDetails action={held.action} />
       <div className="flex flex-wrap items-center justify-end gap-3">
         {controls}
         <Button

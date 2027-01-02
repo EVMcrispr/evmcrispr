@@ -1,10 +1,16 @@
-import { defineCommand, words } from "@evmcrispr/sdk";
+import {
+  address,
+  defineCommand,
+  ErrorException,
+  phrase,
+  type TransactionAction,
+} from "@evmcrispr/sdk";
 import type { Address, Hex } from "viem";
 import { concatHex, getContractAddress, pad } from "viem";
 import type Proxies from "..";
 import { ARACHNID_CREATE2, cloneInitCode } from "../utils";
 
-export default defineCommand<Proxies>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -49,18 +55,24 @@ export default defineCommand<Proxies>({
       deprecated: "Wrap the command in `switch --as <address> ( … )` instead.",
     },
   ],
-  async run(module, { variable, implementation }, { opts, report }) {
+  async run(
+    module: Proxies,
+    { variable, implementation: { value: implementation } },
+    { opts, report },
+  ) {
+    if (opts.via !== undefined && opts.salt === undefined)
+      throw new ErrorException("proxies:clone --via requires --salt");
     const initCode = cloneInitCode(implementation as Address);
     const from =
-      (opts.from as Address | undefined) ??
-      (await module.getConnectedAccount());
+      (opts.from?.value as Address | undefined) ?? (await module.getSender());
 
     let predicted: Address;
-    let action: { to?: Address; data: Hex; from: Address };
+    let action: TransactionAction;
 
-    if (opts.salt !== undefined) {
-      const salt = pad(opts.salt as Hex, { size: 32 });
-      const factory = (opts.via as Address | undefined) ?? ARACHNID_CREATE2;
+    if (opts.salt?.value !== undefined) {
+      const salt = pad(opts.salt?.value as Hex, { size: 32 });
+      const factory =
+        (opts.via?.value as Address | undefined) ?? ARACHNID_CREATE2;
       predicted = getContractAddress({
         opcode: "CREATE2",
         from: factory,
@@ -70,13 +82,18 @@ export default defineCommand<Proxies>({
       action = { to: factory, data: concatHex([salt, initCode]), from };
     } else {
       predicted = await module.reserveNextAddress(from);
-      action = { data: initCode, from };
+      action = { data: initCode, from, expectedContractAddress: predicted };
     }
 
-    module.setVariable(variable, predicted);
+    module.setVariable(variable, address(predicted));
 
     return report
-      .task(words`Deploy a clone of ${implementation} at ${predicted}`)
+      .task(
+        phrase("Deploy a clone of $implementation at $address", {
+          implementation,
+          address: predicted,
+        }),
+      )
       .send("deploy the clone", action, { noun: "deployment" });
   },
 });

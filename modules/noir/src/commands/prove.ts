@@ -5,7 +5,8 @@ import {
   ErrorException,
   fetchArtifact,
   outsideText,
-  words,
+  phrase,
+  text,
 } from "@evmcrispr/sdk";
 import type Noir from "..";
 import {
@@ -30,7 +31,7 @@ function unsatisfied(message: string): string | undefined {
   return failed[1] ? `${text}: ${outsideText(failed[1])}` : text;
 }
 
-export default defineCommand<Noir>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -72,13 +73,13 @@ export default defineCommand<Noir>({
         "Circuit inputs: an entries array like [[x 3] [y 11]] (nest values for array inputs), or a JSON object string (required for struct inputs)",
     },
   ],
-  async run(module, { variable }, { opts, report }) {
-    if (opts.noir !== undefined && opts.artifact !== undefined) {
+  async run(module: Noir, { variable }, { opts, report }) {
+    if (opts.noir?.value !== undefined && opts.artifact?.value !== undefined) {
       throw new ErrorException(
         "noir:prove: --noir is mutually exclusive with --artifact",
       );
     }
-    if (opts.noir === undefined && opts.artifact === undefined) {
+    if (opts.noir?.value === undefined && opts.artifact?.value === undefined) {
       throw new ErrorException("noir:prove: --noir or --artifact is required");
     }
     if (opts.inputs === undefined) {
@@ -86,35 +87,41 @@ export default defineCommand<Noir>({
     }
     const inputs = parseNoirInputs(opts.inputs);
     const oracle: Oracle =
-      opts.oracle !== undefined
-        ? parseOracleValue(String(opts.oracle))
+      opts.oracle?.value !== undefined
+        ? parseOracleValue(String(opts.oracle?.value))
         : "keccak";
 
     const fetchIpfs = (cidPath: string) => module.ipfsResolver.bytes(cidPath);
 
     // A program is always `main`: only its file can name it.
-    const name = artifactName(String(opts.artifact ?? opts.noir));
+    const name = artifactName(String(opts.artifact?.value ?? opts.noir?.value));
     const task = report
-      .task(words`Prove ${name ?? "a circuit"} with Noir`)
+      .task(
+        phrase("Prove $circuit with Noir", { circuit: name ?? "a circuit" }),
+      )
       .plan([{ title: "prepare the circuit" }, { title: "prove it" }]);
     const { program, compileKey } = await task.work(
       "prepare the circuit",
       async (busy) => {
         const ctx = { fetchIpfs, report: { ...report, busy } };
-        if (opts.noir !== undefined) {
+        if (opts.noir?.value !== undefined) {
           busy("Compiling the circuit");
-          return compileNoirCached(String(opts.noir), ctx);
+          return compileNoirCached(String(opts.noir?.value), ctx);
         }
         busy("Fetching the circuit artifact");
         const download = downloadProgress(
           ctx.report,
           "Fetching the circuit artifact",
         );
-        const bytes = await fetchArtifact(String(opts.artifact), "artifact", {
-          ...ctx,
-          onBytes: download(),
-          errorPrefix: "noir:prove: ",
-        });
+        const bytes = await fetchArtifact(
+          String(opts.artifact?.value),
+          "artifact",
+          {
+            ...ctx,
+            onBytes: download(),
+            errorPrefix: "noir:prove: ",
+          },
+        );
         const json = new TextDecoder().decode(bytes);
         return {
           program: parseArtifactJson(json, "noir:prove: --artifact"),
@@ -135,11 +142,14 @@ export default defineCommand<Noir>({
 
     module.setVariable(
       variable,
-      JSON.stringify({ proof, publicInputs, oracle }),
+      text(JSON.stringify({ proof, publicInputs, oracle })),
     );
     const count = publicInputs.length;
     task.done(
-      words`Proof generated with ${count} public input${count === 1 ? "" : "s"}`,
+      phrase("Proof generated with $count public input$plural", {
+        count,
+        plural: count === 1 ? "" : "s",
+      }),
     );
   },
 });

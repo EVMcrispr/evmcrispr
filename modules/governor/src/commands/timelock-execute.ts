@@ -1,10 +1,15 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  encodeAction,
+  phrase,
+  withReceiptChecks,
+} from "@evmcrispr/sdk";
 import type Governor from "..";
 import { callCount, collectBlockActions } from "../utils";
 
 const ZERO_BYTES32 = `0x${"00".repeat(32)}` as const;
 
-export default defineCommand<Governor>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -38,8 +43,12 @@ export default defineCommand<Governor>({
       description: "Salt used when scheduling (default zero)",
     },
   ],
-  async run(module, { timelock, actions }, { opts, interpreters, report }) {
-    const { targets, values, calldatas, totalValue } =
+  async run(
+    module: Governor,
+    { timelock: { value: timelock }, actions },
+    { opts, interpreters, report },
+  ) {
+    const { inner, targets, values, calldatas, totalValue } =
       await collectBlockActions("timelock-execute", actions, interpreters, {
         module,
         sender: timelock,
@@ -52,14 +61,19 @@ export default defineCommand<Governor>({
         targets,
         values,
         calldatas,
-        opts.predecessor ?? ZERO_BYTES32,
-        opts.salt ?? ZERO_BYTES32,
+        opts.predecessor?.value ?? ZERO_BYTES32,
+        opts.salt?.value ?? ZERO_BYTES32,
       ],
       // executeBatch is payable: forward the ETH the actions spend
       totalValue > 0n ? { value: totalValue } : undefined,
     );
     return report
-      .task(words`Execute ${callCount(targets)} on timelock ${timelock}`)
-      .send("execute", action, { noun: "execution" });
+      .task(
+        phrase("Execute $calls on timelock $timelock", {
+          calls: callCount(targets),
+          timelock,
+        }),
+      )
+      .send("execute", withReceiptChecks(action, inner), { noun: "execution" });
   },
 });

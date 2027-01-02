@@ -1,6 +1,7 @@
 import {
   activeSimMode,
   chainLabel,
+  checkLogOrigin,
   ErrorException,
   matchingLogs,
 } from "@evmcrispr/sdk";
@@ -44,9 +45,11 @@ async function indexedRegistrations(
   client: PublicClient,
   chainId: number,
   hash: Hex,
+  signal?: AbortSignal,
 ): Promise<Registered[]> {
   const found: Registered[] = [];
-  for (const row of await programmaticOrder(chainId, hash)) {
+  for (const row of await programmaticOrder(chainId, hash, signal)) {
+    signal?.throwIfAborted();
     try {
       const { owner, handler, salt, staticInput, txHash } = row;
       if (
@@ -58,10 +61,15 @@ async function indexedRegistrations(
       const params = { handler, salt, staticInput } as ConditionalOrderParams;
       if (orderHash(params) !== hash) continue;
       const receipt = await client.getTransactionReceipt({ hash: txHash });
-      if (receipt.status !== "success") continue;
+      if (
+        receipt.status !== "success" ||
+        receipt.transactionHash?.toLowerCase() !== txHash.toLowerCase()
+      )
+        continue;
       const created = receipt.logs.some((log) => {
         if (!isAddressEqual(log.address, COMPOSABLE_COW)) return false;
         try {
+          checkLogOrigin(receipt, log);
           const event = decodeEventLog({
             abi: cowAbi,
             data: log.data,
@@ -90,13 +98,17 @@ async function recentRegistrations(
   client: PublicClient,
   chainId: number,
   hash: Hex,
+  owner?: Address,
+  signal?: AbortSignal,
 ): Promise<Registered[]> {
+  const registrations = new Map<string, Registered>();
   const head = (await client.getBlock()).number;
   const window = TWAP_NETWORKS[chainId].recentBlocks;
   const floor = head > window ? head - window : 0n;
   let to = head;
   let width = 5000n;
   while (to >= floor) {
+    signal?.throwIfAborted();
     const from = to - width + 1n > floor ? to - width + 1n : floor;
     let logs: Awaited<ReturnType<typeof getCreated>>;
     try {
@@ -109,16 +121,25 @@ async function recentRegistrations(
       width = width / 2n || 1n;
       continue;
     }
-    const found = logs.filter((log) => orderHash(log.args.params) === hash);
-    if (found.length)
-      return found.map((log) => ({
-        account: getAddress(log.args.owner),
-        params: log.args.params,
-      }));
+    // A copy in a newer block must not hide the sender's registration
+    // on an older page. Without a sender, two owners already settle it.
+    signal?.throwIfAborted();
+    for (const { args, removed, blockNumber } of logs) {
+      if (
+        removed ||
+        (blockNumber != null && (blockNumber < from || blockNumber > to)) ||
+        orderHash(args.params) !== hash
+      )
+        continue;
+      const registration = { account: args.owner, params: args.params };
+      if (owner && isAddressEqual(args.owner, owner)) return [registration];
+      registrations.set(args.owner.toLowerCase(), registration);
+    }
+    if (!owner && registrations.size > 1) break;
     if (from === floor) break;
     to = from - 1n;
   }
-  return [];
+  return [...registrations.values()];
 }
 
 const getCreated = async (
@@ -164,18 +185,17 @@ async function single(
     throw new ErrorException(
       `TWAP order ${hash} exists, but ${refusal.message}; only orders cow:twap created can be managed here`,
     );
-  // Anyone can register the same params from their own Safe, so a copy
-  // must not make the order unmanageable: the caller's own registration
-  // wins.
-  const own =
-    refs.length > 1 && owner !== undefined
-      ? refs.filter((ref) => isAddressEqual(ref.owner, owner))
-      : refs;
-  if (own.length > 1 || (own.length === 0 && refs.length > 1))
+  return chooseOwner(hash, refs, owner);
+}
+
+function chooseOwner(hash: Hex, refs: TwapReference[], owner?: Address) {
+  if (refs.length <= 1) return refs[0];
+  const own = owner && refs.find((ref) => isAddressEqual(ref.owner, owner));
+  if (!own)
     throw new ErrorException(
       `TWAP order ${hash} is registered by several Safes; run the command from the one that owns it`,
     );
-  return own[0];
+  return own;
 }
 
 /**
@@ -190,12 +210,15 @@ export async function findReference(
   {
     external = true,
     owner,
+    signal,
   }: {
     external?: boolean;
+    signal?: AbortSignal;
     /** Preferred when several Safes registered the same order. */
     owner?: Address;
   } = {},
 ): Promise<TwapReference> {
+  signal?.throwIfAborted();
   const hash = parseOrderHash(order);
   if (!TWAP_NETWORKS[chainId])
     throw new ErrorException(
@@ -205,20 +228,38 @@ export async function findReference(
   if (external) {
     let indexed: Registered[] | undefined;
     try {
-      indexed = await indexedRegistrations(client, chainId, hash);
+      indexed = await indexedRegistrations(client, chainId, hash, signal);
     } catch {
       indexer = "was unavailable";
     }
-    if (indexed) {
+    signal?.throwIfAborted();
+    if (indexed?.length) {
+      // The indexer may know an older copy before the sender's registration.
+      if (owner && !indexed.some((row) => isAddressEqual(row.account, owner))) {
+        try {
+          indexed.push(
+            ...(await recentRegistrations(
+              client,
+              chainId,
+              hash,
+              owner,
+              signal,
+            )),
+          );
+        } catch {
+          // A node without recent history can still confirm indexed receipts.
+          signal?.throwIfAborted();
+        }
+      }
       const ref = await single(chainId, hash, indexed, owner);
       if (ref) return ref;
-      indexer = "does not list it";
     }
+    if (indexed) indexer = "does not list it";
   }
   const ref = await single(
     chainId,
     hash,
-    await recentRegistrations(client, chainId, hash),
+    await recentRegistrations(client, chainId, hash, owner, signal),
     owner,
   );
   if (ref) return ref;
@@ -233,14 +274,20 @@ export async function resolveReference(
   order: unknown,
 ): Promise<TwapReference> {
   const chainId = await module.getChainId();
-  const cached = module.twapOrders.get(`${chainId}:${parseOrderHash(order)}`);
-  if (cached) return cached;
-  return findReference(await module.getClient(), chainId, order, {
+  const hash = parseOrderHash(order);
+  const owner = await module.getSender().catch(() => undefined);
+  const cached = module.twapOrders.get(`${chainId}:${hash}`);
+  if (cached?.size) return chooseOwner(hash, [...cached.values()], owner);
+  return findReference(await module.getClient(), chainId, hash, {
     external: !activeSimMode(module),
-    owner: await module.getSender().catch(() => undefined),
+    signal: module.context.signal,
+    owner,
   });
 }
 
 export function rememberReference(module: Cow, ref: TwapReference): void {
-  module.twapOrders.set(`${ref.chainId}:${ref.orderHash.toLowerCase()}`, ref);
+  const key = `${ref.chainId}:${ref.orderHash.toLowerCase()}`;
+  const orders = module.twapOrders.get(key) ?? new Map<string, TwapReference>();
+  orders.set(ref.owner.toLowerCase(), ref);
+  module.twapOrders.set(key, orders);
 }

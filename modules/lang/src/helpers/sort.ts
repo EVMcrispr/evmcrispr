@@ -1,20 +1,23 @@
 import {
+  asNum,
+  type Data,
   defineHelper,
   ErrorException,
   NodeType,
-  Num,
   naturalCompare,
+  unwrap,
 } from "@evmcrispr/sdk";
 import {
+  liveArray,
   OP_SELECTORS,
   opReadParam,
   opSelector,
   toWord,
 } from "@evmcrispr/sdk/onchain";
 import {
+  abiKind,
   arrayValuesParam,
   canonicalArgSpec,
-  categoryFromAbiType,
   collectionReadParam,
   compileCollectionCallback,
   formatParamType,
@@ -26,31 +29,30 @@ import type { Hex } from "viem";
 import type Lang from "..";
 import { wordsArg } from "../utils/onchain";
 
-async function asyncMergeSort(
-  arr: any[],
-  cmp: (a: any, b: any) => Promise<any>,
-): Promise<any[]> {
+type Comparator = (a: Data, b: Data) => Promise<Data | number>;
+
+async function asyncMergeSort(arr: Data[], cmp: Comparator): Promise<Data[]> {
   if (arr.length <= 1) return arr;
   const mid = Math.floor(arr.length / 2);
-  const [left, right] = await Promise.all([
-    asyncMergeSort(arr.slice(0, mid), cmp),
-    asyncMergeSort(arr.slice(mid), cmp),
-  ]);
+  // One after the other: `cmp` may be a definition, which has a scope.
+  const left = await asyncMergeSort(arr.slice(0, mid), cmp);
+  const right = await asyncMergeSort(arr.slice(mid), cmp);
   return asyncMerge(left, right, cmp);
 }
 
 async function asyncMerge(
-  left: any[],
-  right: any[],
-  cmp: (a: any, b: any) => Promise<any>,
-): Promise<any[]> {
-  const result: any[] = [];
+  left: Data[],
+  right: Data[],
+  cmp: Comparator,
+): Promise<Data[]> {
+  const result: Data[] = [];
   let i = 0;
   let j = 0;
   while (i < left.length && j < right.length) {
     const c = await cmp(left[i], right[j]);
-    const n = c instanceof Num ? c.toNumber() : Number(c);
-    if (n <= 0) {
+    const n = asNum(c);
+    if (!n) throw new ErrorException("@sort comparator must return a number");
+    if (n.num <= 0n) {
       result.push(left[i++]);
     } else {
       result.push(right[j++]);
@@ -79,7 +81,7 @@ function isDirection(v: unknown): v is "asc" | "desc" {
   return v === "asc" || v === "desc";
 }
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "sort",
   description:
     "Sort an array: ascending by default, `desc` for descending, or by a comparator helper.",
@@ -96,7 +98,8 @@ export default defineHelper<Lang>({
         "`asc` (default) or `desc`, or a comparator helper returning a number",
     },
   ],
-  async run(_, { arr, order }) {
+  async run(_: Lang, { arr, order: input }) {
+    const order = unwrap(input);
     if (arr.length > 10_000) {
       throw new ErrorException("@sort: maximum array length is 10,000");
     }
@@ -109,9 +112,13 @@ export default defineHelper<Lang>({
         `@sort order must be \`asc\`, \`desc\`, or a comparator helper — got ${String(order)}`,
       );
     }
-    const cmp = typeof order === "function" ? order : naturalOrder;
-    const sorted = await asyncMergeSort([...arr], cmp);
-    return order === "desc" ? sorted.reverse() : sorted;
+    const cmp: Comparator =
+      typeof order === "function"
+        ? order
+        : order === "desc"
+          ? (a, b) => naturalOrder(b, a)
+          : naturalOrder;
+    return asyncMergeSort([...arr], cmp);
   },
   compile: async (ctx, node) => {
     if (node.args.length > 2) {
@@ -147,7 +154,7 @@ export default defineHelper<Lang>({
 
     let order: "asc" | "desc" = "asc";
     if (node.args[1]) {
-      const value = await ctx.interpreters.interpretNode(node.args[1]);
+      const value = unwrap(await ctx.interpreters.interpretNode(node.args[1]));
       if (!isDirection(value))
         throw new ErrorException(
           "@sort! order must be asc, desc, or a comparator definition",
@@ -160,7 +167,7 @@ export default defineHelper<Lang>({
     // order onto unsigned order exactly, so the fix is to flip on the way
     // in and back on the way out: two extra passes, one call per element
     // each, which is why it is only done when the elements are signed.
-    const signed = categoryFromAbiType(elemType) === "Int";
+    const signed = abiKind(elemType) === "Int";
     const flip = (words: typeof payload) => {
       const template: Hex = `0x${opSelector("bitXor").slice(2)}${toWord(0n).slice(2)}${toWord(SIGN_BIT).slice(2)}`;
       return mapWordsParam(ctx, words, ctx.operators, template, [4n]);
@@ -173,11 +180,6 @@ export default defineHelper<Lang>({
     if (order === "desc") {
       out = opReadParam(ctx, OP_SELECTORS.reverseWords, [out]);
     }
-    return {
-      kind: "call",
-      param: out,
-      cat: "Bytes",
-      collection: { element: { type: elemType }, transport: "words" },
-    };
+    return liveArray(out, { element: { type: elemType }, transport: "words" });
   },
 });

@@ -2,11 +2,11 @@ import { describe, expect, it } from "bun:test";
 import type {
   ActionOutcome,
   Module,
+  Phrase,
   Reading,
   Stage,
-  Words,
 } from "@evmcrispr/sdk";
-import { readWords } from "@evmcrispr/sdk/host";
+import { readPhrase } from "@evmcrispr/sdk/host";
 import type { PublicClient } from "viem";
 import { type CowOrderReading, orderReading } from "../../src/order/watch";
 
@@ -16,21 +16,21 @@ async function follow(
   kind: ActionOutcome["kind"],
   simulated = false,
 ): Promise<{ log: string[]; etas: Stage["eta"][]; end?: Stage["end"] }> {
-  const text = (words: Words) => readWords(words, {} as Module);
+  const say = (text: Phrase) => readPhrase(text, {} as Module);
   const outcome = (
     kind === "confirmed" ? { kind } : { kind, reason: `because ${kind}` }
   ) as ActionOutcome;
   if (kind !== "confirmed") {
     const said = reading.unconfirmed!(outcome)!;
-    if (said !== "follow") return { log: [await text(said)], etas: [] };
+    if (said !== "follow") return { log: [await say(said)], etas: [] };
   }
-  if (simulated) return { log: [await text(reading.simulated!())], etas: [] };
+  if (simulated) return { log: [await say(reading.simulated!())], etas: [] };
   const read = reading.read(undefined, {} as PublicClient);
   const log: string[] = [];
   const etas: Stage["eta"][] = [];
   for (;;) {
     const { detail, end, eta } = await read();
-    log.push(await text(detail));
+    log.push(await say(detail));
     etas.push(eta);
     if (end) return { log, etas, end };
   }
@@ -41,7 +41,11 @@ const tokens = {
   sell: { symbol: "WXDAI", decimals: 18 },
   buy: { symbol: "GNO", decimals: 18 },
 };
-const order = { sellAmount: 100n * 10n ** 18n, buyAmount: 5n * 10n ** 17n };
+const order = {
+  kind: "sell" as const,
+  sellAmount: 100n * 10n ** 18n,
+  buyAmount: 5n * 10n ** 17n,
+};
 
 /** An orderbook that answers each read with the next reading. */
 const readings = (...items: CowOrderReading[]) => {
@@ -64,6 +68,41 @@ const placed = (
 ) => orderReading({ read, failure, validTo: VALID_TO, order, tokens });
 
 describe("Cow > CoWSwap order", () => {
+  it("needs no fallback action when the placement is confirmed", () => {
+    expect(
+      placed(readings(reading("open"))).unconfirmed!({ kind: "confirmed" }),
+    ).toBeUndefined();
+  });
+
+  it("checks a reported fill against both sides of the signed order", async () => {
+    const { sellAmount: sold, buyAmount: bought } = order;
+    for (const report of [
+      reading("fulfilled", sold + 1n, bought),
+      reading("fulfilled", sold, bought - 1n),
+      reading("fulfilled", sold - 1n, bought),
+      reading("expired", sold, bought),
+    ]) {
+      const result = await follow(placed(readings(report)), "confirmed");
+      expect(result.end).toBe("failed");
+      expect(result.log[0]).toContain("inconsistent");
+    }
+  });
+
+  it("allows a buy to spend less than its maximum", async () => {
+    const result = await follow(
+      orderReading({
+        read: readings(
+          reading("fulfilled", order.sellAmount - 1n, order.buyAmount),
+        ),
+        failure: "Approval failed",
+        validTo: VALID_TO,
+        order: { ...order, kind: "buy" },
+        tokens,
+      }),
+      "confirmed",
+    );
+    expect(result.end).toBe("done");
+  });
   it("follows an order from open to filled, with what it sold and bought", async () => {
     const { log, end } = await follow(
       placed(

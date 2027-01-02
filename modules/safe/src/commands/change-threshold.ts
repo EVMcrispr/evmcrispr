@@ -1,24 +1,28 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type Safe from "..";
 
-export default defineCommand<Safe>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "change-threshold",
   description: "Change the signature threshold of the Safe.",
   args: [
     {
       name: "threshold",
+      exactInteger: true,
       type: "number",
       runtime: true,
       description: "New signature threshold",
     },
   ],
-  async run(module, { threshold }, { report }) {
+  async run(module: Safe, { threshold }, { report }) {
     const safe = await module.resolveSafe();
 
     return report
       .task(
-        words`Change the threshold of Safe ${safe} to ${words.or(threshold, "another")}`,
+        phrase("Change the threshold of Safe $safe to $newThreshold", {
+          safe,
+          newThreshold: threshold,
+        }),
       )
       .send(
         "change the threshold",

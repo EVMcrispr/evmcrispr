@@ -1,10 +1,10 @@
 import { defineReadHelper } from "@evmcrispr/sdk/onchain";
 import { erc20Abi } from "viem";
-import type Token from "..";
 import { erc20 } from "../erc20";
 
-export default defineReadHelper<Token>({
+export default defineReadHelper({
   name: "allowance",
+  inTitles: true,
   batchable: false,
   description: "Allowance an owner has granted to a spender, in base units.",
   returnType: "number",

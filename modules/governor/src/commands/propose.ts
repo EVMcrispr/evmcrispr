@@ -3,7 +3,7 @@ import {
   encodeAction,
   LONGEST_WAIT_SECONDS,
   Num,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import type { PublicClient } from "viem";
 import type Governor from "..";
@@ -15,7 +15,7 @@ import {
   resolveProposalId,
 } from "../utils";
 
-export default defineCommand<Governor>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -45,8 +45,13 @@ export default defineCommand<Governor>({
     },
   ],
   async run(
-    module,
-    { variable, governor, description, actions },
+    module: Governor,
+    {
+      variable,
+      governor: { value: governor },
+      description: { value: description },
+      actions,
+    },
     { interpreters, report },
   ) {
     const executor = await governorExecutor(module, governor);
@@ -76,7 +81,9 @@ export default defineCommand<Governor>({
     // Only a governor with a timelock queues what passed.
     const queues = executor !== governor;
     return report
-      .task(words`Proposal: ${proposalName(description)}`)
+      .task(
+        phrase("Proposal: $proposal", { proposal: proposalName(description) }),
+      )
       .send(
         "propose",
         encodeAction(governor, "propose(address[],uint256[],bytes[],string)", [

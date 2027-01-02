@@ -49,11 +49,10 @@ describe("AragonOS > helpers > @app(appIdentifier)", () => {
     );
     await interpreter.interpret();
 
-    const aragonos = interpreter.getModule("aragonos");
-    expect(aragonos).to.not.be.undefined;
-    expect(
-      aragonos!.bindingsManager.getBindingValue("$addr", BindingsSpace.USER),
-    ).to.equal(DAO["agent:2"]);
+    expect(interpreter.getModule("aragonos")).to.not.be.undefined;
+    expect(interpreter.getBinding("$addr", BindingsSpace.USER)).to.equal(
+      DAO["agent:2"],
+    );
   });
 
   it("should fail when the app does not exist in the DAO", async () => {
@@ -71,9 +70,33 @@ describe("AragonOS > helpers > @app(appIdentifier)", () => {
       await interpreter.interpret();
       throw new Error("Expected interpret to throw");
     } catch (err: any) {
-      expect(err.message).to.include("not found");
+      expect(err.message.toLowerCase()).to.include(
+        `not found in dao ${DAO.kernel.toLowerCase()}`,
+      );
     }
   });
+
+  for (const [call, reason] of [
+    ["@app(agent @num(1 + 1 / 1000000000000000000))", "index must be"],
+    ["@app(agent 9007199254740993)", "index must be"],
+    [`@app("${DAO.kernel}" 1)`, "index"],
+    ["@nextApp(@num(1 + 1 / 1000000000000000000))", "offset must be"],
+  ]) {
+    it(`does not silently change the requested app in ${call}`, async () => {
+      const interpreter = createInterpreter(
+        `load aragonos [@app @nextApp]
+aragonos:connect ${DAO.kernel} (
+  set $addr ${call}
+)`,
+        client,
+      );
+      const message = await interpreter.interpret().then(
+        () => "",
+        (e: Error) => e.message,
+      );
+      expect(message).to.include(reason);
+    });
+  }
 
   it("should fail when the index is out of range", async () => {
     const interpreter = createInterpreter(

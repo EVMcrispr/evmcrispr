@@ -42,6 +42,11 @@ describeHelper(
     ],
     errorCases: [
       {
+        name: "rejects a fractional index even if it would round to an integer",
+        input: `@str.split("a,b,c" "," @num(1 + 1 / 1000000000000000000))`,
+        error: "fractional operands",
+      },
+      {
         name: "should fail when the index is out of range",
         input: `@str.split("a,b,c" "," 3)`,
         error: "out of range",

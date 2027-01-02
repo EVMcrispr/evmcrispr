@@ -3,14 +3,15 @@ import {
   ErrorException,
   encodeAction,
   Num,
-  words,
+  phrase,
+  unwrap,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue, type SmartAmount } from "@evmcrispr/sdk/onchain";
 import type Superfluid from "..";
 import { GDA_FORWARDER } from "../addresses";
 import { requireCore } from "../utils/protocol";
 
-export default defineCommand<Superfluid>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "set-units",
   description:
@@ -19,6 +20,7 @@ export default defineCommand<Superfluid>({
     {
       name: "units",
       type: "number",
+      explicitZero: true,
       runtime: true,
       description: "New unit count for the member (0 removes them)",
     },
@@ -37,7 +39,14 @@ export default defineCommand<Superfluid>({
       description: "GDA pool address",
     },
   ],
-  async run(module, { units, member, pool }, { report }) {
+  async run(
+    module: Superfluid,
+    { units, member: memberArg, pool: poolArg },
+    { report },
+  ) {
+    const member = unwrap(memberArg);
+    const pool = unwrap(poolArg);
+
     await requireCore(module);
     let parsed: SmartAmount;
     try {
@@ -50,7 +59,11 @@ export default defineCommand<Superfluid>({
     }
     return report
       .task(
-        words`Give ${words.or(member, "a member")} ${words.or(parsed, "its")} units in the pool ${pool}`,
+        phrase("Give $member $units units in the pool $pool", {
+          member,
+          units: isRuntimeValue(parsed) ? "its" : parsed,
+          pool,
+        }),
       )
       .send(
         "set the units",

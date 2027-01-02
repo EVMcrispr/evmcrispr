@@ -88,7 +88,6 @@ describeParity("@safe", {
       name: "owners of a live Safe",
       run: `@safe:owners(${SAFE})`,
       compile: `@safe:owners!(${SAFE})`,
-      decodeAs: "address[]",
     },
     {
       // A scan against a direct call, on a Safe with a dozen owners.
@@ -135,7 +134,6 @@ describeParity("@safe", {
       name: "modules of a live Safe",
       run: `@safe:modules(${SAFE})`,
       compile: `@safe:modules!(${SAFE})`,
-      decodeAs: "address[]",
     },
   ],
 });

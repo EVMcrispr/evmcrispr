@@ -72,6 +72,11 @@ describeHelper("@swaps:quote", {
   ],
   errorCases: [
     {
+      name: "refuses to quote a zero input",
+      input: `@swaps:quote(0 ${WXDAI} ${GNO})`,
+      error: "must be greater than zero",
+    },
+    {
       name: "should fail on sources missing from the chain",
       input: `@swaps:quote(100e18 ${WXDAI} ${GNO} only:[uniswap-v2])`,
       error: "uniswap-v2 is not deployed on Gnosis",

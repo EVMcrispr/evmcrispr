@@ -1,12 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { createEvml, Interpreter } from "@evmcrispr/core";
 import Contracts from "@evmcrispr/module-contracts";
+import MathModule from "@evmcrispr/module-math";
 import Sim from "@evmcrispr/module-sim";
 import Token from "@evmcrispr/module-token";
 import Vault from "@evmcrispr/module-vault";
 import { encodeAction } from "@evmcrispr/sdk";
 import { type SmartBatchAction, silentReport } from "@evmcrispr/sdk/host";
 import {
+  boundedRuntimeAmount,
   COMPOSABLE_EXECUTOR_ADDRESS,
   COMPOSABLE_STORAGE_ADDRESS,
   CORE_ADDRESS,
@@ -15,9 +17,13 @@ import {
   encodeAssertParam,
   encodeResolve,
   type InputParam,
+  parseAmount,
   rawParam,
   runtimeValue,
   type SmartBatchPlan,
+  smartArithmetic,
+  smartArrayLength,
+  snapshotSmartValue,
   toWord,
 } from "@evmcrispr/sdk/onchain";
 import {
@@ -40,6 +46,7 @@ import {
   encodeAbiParameters,
   encodeFunctionData,
   http,
+  maxUint256,
   type PublicClient,
   parseAbi,
 } from "viem";
@@ -68,7 +75,7 @@ let client: PublicClient;
 let wallet: ReturnType<typeof createWalletClient>;
 let transport: ReturnType<typeof http>;
 const target = MOCK_TARGET_ADDRESS;
-const tag = createEvml().use(Vault, Sim, Token, Contracts);
+const tag = createEvml().use(Vault, Sim, Token, Contracts, MathModule);
 const readAbi = parseAbi([
   "function getValue() view returns (uint256)",
   "function getAddress() view returns (address)",
@@ -79,7 +86,9 @@ const compile = async (account: Address, body: string) =>
       account,
       chainId: 1,
       transports: { 1: transport },
-    }).interpret(`load vault\nload token\nload contracts\nbatch !(\n${body}\n)`)
+    }).interpret(
+      `load vault\nload token\nload contracts\nload math\nbatch !(\n${body}\n)`,
+    )
   )[0] as SmartBatchAction;
 
 beforeAll(async () => {
@@ -100,7 +109,7 @@ beforeAll(async () => {
 });
 afterAll(() => process?.kill());
 
-it("resolves packed CallsScript targets and unaligned dynamic calldata exactly on chain", async () => {
+function smartContext() {
   const evm = new Interpreter(tag.registry, {
     account: fixtureOwner.address,
     chainId: 1,
@@ -133,6 +142,42 @@ it("resolves packed CallsScript targets and unaligned dynamic calldata exactly o
       hasActions: false,
     },
   });
+  return { ctx, state, plan, module };
+}
+
+it("rejects foreign and unscoped values before taking a batch snapshot", async () => {
+  const { ctx, state, plan } = smartContext();
+  for (const scope of [null, "0x12"] as const) {
+    const value = runtimeValue(rawParam(toWord(1n)), { type: "uint8" }, scope);
+    await expect(state.snapshot(ctx, value)).rejects.toThrow(
+      /different smart batch/,
+    );
+    expect(plan.steps).toHaveLength(0);
+    expect(state.snapshots.has(value)).toBe(false);
+  }
+});
+
+it("rejects stale inputs before deriving arithmetic, lengths or snapshots", async () => {
+  const { ctx, module, plan } = smartContext();
+  const amount = runtimeValue(rawParam(toWord(1n)), { type: "uint8" }, "0x12");
+  const list = runtimeValue(rawParam(toWord(1n)), { type: "uint8[1]" }, "0x12");
+  await withSmartCompileContext(module, ctx, async () => {
+    await expect(smartArithmetic(module, "+", amount, 1n)).rejects.toThrow(
+      /different smart batch/,
+    );
+    expect(() => smartArrayLength(module, list)).toThrow(
+      /different smart batch/,
+    );
+    const captured = Object.assign(amount, { output: { step: 0, word: 0 } });
+    await expect(snapshotSmartValue(module, [captured])).rejects.toThrow(
+      /different smart batch/,
+    );
+  });
+  expect(plan.steps).toHaveLength(0);
+});
+
+it("resolves packed CallsScript targets and unaligned dynamic calldata exactly on chain", async () => {
+  const { ctx, plan, module } = smartContext();
   for (const length of [0, 1, 31, 32, 33]) {
     const payload = `0x${"ab".repeat(length)}` as const;
     const value = runtimeValue(
@@ -152,7 +197,7 @@ it("resolves packed CallsScript targets and unaligned dynamic calldata exactly o
       throw Error("expected a runtime CallsScript");
     const resolved = await client.call({
       to: CORE_ADDRESS,
-      data: encodeResolve(result.operand.param),
+      data: encodeResolve(result.param),
     });
     const [script] = decodeAbiParameters([{ type: "bytes" }], resolved.data!);
     const data = encodeFunctionData({
@@ -167,6 +212,30 @@ it("resolves packed CallsScript targets and unaligned dynamic calldata exactly o
 });
 
 describe("shared positional constraints", () => {
+  it("enforces both ends of a finite live allowance when the core reads it", async () => {
+    const { ctx, module, plan } = smartContext();
+    for (const amount of [0n, 1n, maxUint256 - 1n, maxUint256]) {
+      const read = runtimeValue(
+        rawParam(toWord(amount)),
+        { type: "uint256" },
+        plan.salt,
+      );
+      const bounded = await withSmartCompileContext(module, ctx, async () => {
+        const positive = parseAmount(read, module);
+        if (typeof positive === "bigint")
+          throw new Error("expected a live amount");
+        return boundedRuntimeAmount(module, positive, 1n, maxUint256 - 1n);
+      });
+      const result = client.call({
+        to: CORE_ADDRESS,
+        data: encodeResolve(bounded.param),
+      });
+      if (amount === 0n || amount === maxUint256)
+        await expect(result).rejects.toThrow();
+      else expect((await result).data).toBe(toWord(amount));
+    }
+  });
+
   it("uses the same canonical predicates in Assertions and the Biconomy executor", async () => {
     const either = (checks: Constraint[]): Constraint => ({
       constraintType: 6,
@@ -286,6 +355,70 @@ for (const kind of ["nexus", "kernel"] as const)
       const hash = await account.submit(calls);
       return client.waitForTransactionReceipt({ hash });
     };
+    it("reads native balances of a captured address and a live helper", async () => {
+      const holder = "0x3333333333333333333333333333333333333333";
+      await client.request({
+        method: "anvil_setBalance",
+        params: [holder, "0x2a"],
+      } as never);
+      const receipt = await submit(`
+exec ${target} "setAddress(address)" ${holder}
+exec ${target} "getAddress() returns (address)" -> [$who!]
+assert @balance!(ETH $who!) == 42
+assert @balance!(ETH @ifElse!(@bool!($who! == ${holder}) ? ${holder} : @me)) == 42`);
+      expect(receipt.status).toBe("success");
+    });
+    it("checks narrow words before comparing captured values", async () => {
+      const prefix = 0x11223344n << 224n;
+      const check = (word: bigint, type: string, comparison: string) =>
+        submit(`
+exec ${target} "setValue(uint256)" ${word}
+exec ${target} "getValue() returns (${type})" -> [$v!]
+assert $v! ${comparison}`);
+      expect((await check(prefix, "bytes4", "== 0x11223344")).status).toBe(
+        "success",
+      );
+      await expect(
+        check(prefix + 1n, "bytes4", "== 0x11223344"),
+      ).rejects.toThrow();
+      await expect(check(256n, "uint8", "!= 0")).rejects.toThrow();
+      await expect(check(255n, "int8", "> 0")).rejects.toThrow();
+    });
+    it("compares nested lists captured in smart variables", async () => {
+      const receipt = await submit(`
+exec ${target} "setValue(uint256)" 7
+set $row [1 [${target}::!{getValue()(uint256)} 3]]
+set $expected [1 [7 3]]
+exec ${target} "setValue(uint256)" 9
+assert $row == $expected
+assert $row != [1 [${target}::!{getValue()(uint256)} 3]]`);
+      expect(receipt.status).toBe("success");
+    });
+    it("compares a captured fixed array and a dynamic view at each step", async () => {
+      const values = `${protocol}::!{values(uint256)(uint256[]) 2}`;
+      const receipt = await submit(`
+exec ${protocol} "reset()"
+set $pair ${protocol}::!{outputs()(uint256,(uint256,address),bool,bytes4,uint256[2])}[_ _ _ _ $]
+set $first ${protocol}::!{quotedBalance()(uint256)}
+assert ${protocol}::!{values(uint256)(uint256[]) 4} == [$first 8 9 10]
+assert ${values} == [7 8]
+assert ${values} == $pair
+exec ${protocol} "transfer(address,uint256)" @sender 0
+assert $pair == [7 8]
+assert @bool!($pair != ${values})
+assert @bool!([99 100] == ${values})
+exec ${protocol} "reset()"`);
+      expect(receipt.status).toBe("success");
+    });
+    it("checks a known comparison only inside the selected live branch", async () => {
+      const guarded = (n: number) => `
+exec ${target} "setValue(uint256)" 7
+if @bool!(${target}::!{getValue()(uint256)} == ${n}) (
+  assert [1 [2]] == [1 [3]]
+)`;
+      expect((await submit(guarded(0))).status).toBe("success");
+      await expect(submit(guarded(7))).rejects.toThrow();
+    });
     it("snapshots assignments and selects stable, lazy runtime branches", async () => {
       await submit(`
 exec ${target} "setValue(uint256)" 7
@@ -312,6 +445,8 @@ exec ${target} "setValue(uint256)" 7
 send ${target} --data @abi.encodeCall!("setValue(uint256)" @calc!(${target}::!{getValue()(uint256)} + 2))
 assert ${target}::!{getValue()(uint256)} ~= @calc!(${target}::!{getValue()(uint256)} + 3) --delta @calc!(${target}::!{getValue()(uint256)} - 6)
 assert @calc!(-1 * ${target}::!{getValue()(uint256)}) ~= -10 --delta @calc!(${target}::!{getValue()(uint256)} - 8)
+exec ${target} "getValue() returns (uint256)" -> [$tolerance!]
+assert ${target}::!{getValue()(uint256)} ~= 18 --delta $tolerance!
 `);
       expect(await readValue()).toBe(9n);
       await expect(
@@ -319,6 +454,25 @@ assert @calc!(-1 * ${target}::!{getValue()(uint256)}) ~= -10 --delta @calc!(${ta
           `assert ${target}::!{getValue()(uint256)} ~= 0 --delta @calc!(${target}::!{getValue()(uint256)} - 1)`,
         ),
       ).rejects.toThrow();
+    });
+    it("keeps the decimal scale of a live snapshot and its tolerance", async () => {
+      await submit(`
+exec ${target} "setValue(uint256)" 0
+set $rate! @math:exp!(${target}::!{getValue()(uint256)})
+exec ${target} "setValue(uint256)" 7
+assert $rate! == 1
+assert $rate! ~= 0 --delta $rate!
+assert 2 ~= $rate! --delta $rate!
+`);
+      expect(await readValue()).toBe(7n);
+      await expect(
+        submit(`
+exec ${target} "setValue(uint256)" 0
+set $rate! @math:exp!(${target}::!{getValue()(uint256)})
+assert $rate! ~= 2.000000000000000001 --delta $rate!
+`),
+      ).rejects.toThrow();
+      expect(await readValue()).toBe(7n);
     });
     it("bounds runtime until loops and reverts atomically on exhaustion", async () => {
       await submit(`
@@ -439,6 +593,17 @@ assert ${target}::!{getValue()(uint256)} == 0
 `);
       expect(await readValue()).toBe(0n);
     });
+    it("reads the live argument of a definition once, where it is called (S26)", async () => {
+      await submit(`
+exec ${target} "setValue(uint256)" 5
+def twice "$n!: number" (
+  exec ${target} "setValue(uint256)" @calc!($n! + 1)
+  exec ${target} "setValue(uint256)" @calc!($n! + 1)
+)
+twice ${target}::!{getValue()(uint256)}
+`);
+      expect(await readValue()).toBe(6n);
+    });
     it("snapshots runtime array elements before iteration and token transfers", async () => {
       await submit(`
 exec ${protocol} "reset()"
@@ -473,6 +638,68 @@ exec ${target} "setValue(uint256)" $x
 )`),
       ).rejects.toThrow();
     });
+    it("keeps the same live token for every recipient even when transfer changes the selection", async () => {
+      const recipients = [
+        "0x0000000000000000000000000000000000001234",
+        "0x0000000000000000000000000000000000002345",
+      ] as const;
+      const token = `@ifElse!(@bool!(${protocol}::!{quotedBalance()(uint256)} == 7) ? ${protocol} : ${target})`;
+      for (const [list, amount] of [
+        [`[${recipients.join(" ")}]`, 41n],
+        [`${protocol}::!{recipients()(address[])}`, 42n],
+      ] as const) {
+        await submit(`exec ${protocol} "reset()"
+token:disperse ${token} ${list} ${amount} --max-recipients 2`);
+        for (const to of recipients)
+          expect(
+            await client.readContract({
+              address: protocol,
+              abi: parseAbi([
+                "function transferred(address) view returns (uint256)",
+              ]),
+              functionName: "transferred",
+              args: [to],
+            }),
+          ).toBe(amount);
+      }
+    });
+
+    it("pairs dynamic recipients with fixed-size live amounts below the limit", async () => {
+      await submit(`
+token:disperse ${protocol} ${protocol}::!{recipients()(address[])} ${protocol}::!{outputs()(uint256,(uint256,address),bool,bytes4,uint256[2])}[_ _ _ _ $] --max-recipients 3
+`);
+      expect(
+        await client.readContract({
+          address: protocol,
+          abi: parseAbi([
+            "function transferred(address) view returns (uint256)",
+          ]),
+          functionName: "transferred",
+          args: ["0x0000000000000000000000000000000000002345"],
+        }),
+      ).toBe(8n);
+    });
+
+    it("checks a live fixed-size list against the requested recipient limit", async () => {
+      await expect(
+        compile(
+          account.address,
+          `token:disperse ${protocol} ${protocol}::!{pair()(address[2])} 1 --max-recipients 1`,
+        ),
+      ).rejects.toThrow("iteration limit");
+    });
+
+    it("checks a live fixed-size list against the requested loop limit", async () => {
+      await expect(
+        compile(
+          account.address,
+          `loop $x of ${protocol}::!{pair()(uint256[2])} --max-iterations 1 (
+  exec ${target} "setValue(uint256)" $x
+)`,
+        ),
+      ).rejects.toThrow("iteration limit");
+    });
+
     it("handles empty collections, fixed-array assignments and literal disperse amounts", async () => {
       await submit(`
 exec ${target} "setValue(uint256)" 17
@@ -503,14 +730,19 @@ token:disperse ${protocol} ${protocol}::!{recipients()(address[])} [3 4] --max-r
         ),
       ).rejects.toThrow();
     });
-    it("deploys CREATE3 with runtime bytecode, constructor arguments and value", async () => {
-      await submit(`
+    for (const [salt, signature] of [
+      ["01", "constructor(uint256)"],
+      ["02", "(uint256)"],
+      ["03", "uint256"],
+    ])
+      it(`deploys CREATE3 with live bytecode, value and the constructor signature ${signature}`, async () => {
+        await submit(`
 exec ${target} "setValue(uint256)" 7
-contracts:deploy $child ${protocol}::!{creationCode()(bytes)} --via ${protocol} --create3 0x${"00".repeat(31)}01 --constructor "constructor(uint256)" --constructor-args [${target}::!{getValue()(uint256)}] --value ${target}::!{getValue()(uint256)}
+contracts:deploy $child ${protocol}::!{creationCode()(bytes)} --via ${protocol} --create3 0x${"00".repeat(31)}${salt} --constructor "${signature}" --constructor-args [${target}::!{getValue()(uint256)}] --value ${target}::!{getValue()(uint256)}
 assert $child::!{amount()(uint256)} == 7
 assert @balance!(ETH $child) == 7
 `);
-    });
+      });
     it("preserves caller identity, capture namespaces and account ownership", async () => {
       await submit(
         `exec ${target} "setValue(uint256)" 82\nexec ${target} "getValue() returns (uint256)" -> [$x]\nexec ${target} "setValue(uint256)" @calc!($x + 1)\nexec ${target} "caller() returns (address)" -> [$caller]\nexec ${target} "setAddress(address)" $caller`,
@@ -607,6 +839,21 @@ assert @balance!(ETH $child) == 7
         }),
       ).toBe(2n);
       expect(await readValue()).toBe(14n);
+    });
+    it("snapshots the live vault receiver before its approval", async () => {
+      const receiver = `@ifElse!(@bool!(${protocol}::!{quotedBalance()(uint256)} == 7) ? ${target} : ${protocol})`;
+      await submit(
+        `exec ${protocol} "reset()"\nvault:deposit 23 into ${protocol} --to ${receiver}`,
+      );
+      expect(
+        String(
+          await client.readContract({
+            address: protocol,
+            abi: protocolArtifact.abi,
+            functionName: "receiver",
+          }),
+        ).toLowerCase(),
+      ).toBe(target.toLowerCase());
     });
     it("executes nested ABI inputs and destructures static tuples, arrays and ignored outputs", async () => {
       await submit(

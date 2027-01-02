@@ -38,6 +38,77 @@ const edits = (
   );
 
 describe("Auto-import > qualified name normalization", () => {
+  it("does not replace the plain form of a live definition", () => {
+    expect(
+      edits("def @addr! [] number 7\nload ens\nprint @addr() @ens:addr(a)"),
+    ).to.deep.equal([
+      { line: 3, startCol: 14, endCol: 23, newText: "@addrEns" },
+      { line: 2, startCol: 8, endCol: 8, newText: " [@addr>@addrEns]" },
+    ]);
+  });
+
+  it("keeps an existing import qualified where a module-local helper takes precedence", () => {
+    expect(
+      edits(`load ens [@addr]
+def module n (
+  def @addr [] number 7
+  def @a [] address @ens:addr(a)
+)
+print @addr(a)`),
+    ).to.deep.equal([]);
+  });
+
+  it("never adds a registry import to a module loaded from a file, even under an alias", () => {
+    for (const name of ["ens", "tools>ens"]) {
+      expect(
+        edits(`load ${name} --from ipfs://abc\nprint @ens:addr(a)`),
+      ).to.deep.equal([]);
+    }
+  });
+
+  it("preserves aliases while a line is incomplete", () => {
+    expect(edits("load ens [@addr>@lookup]\nprint @lookup(")).to.deep.equal([]);
+  });
+
+  it("keeps a name qualified when the multi-line list cannot be updated", () => {
+    expect(edits("load ens [\n @addr\n]\nens:renew a 1y")).to.deep.equal([]);
+    expect(
+      edits("load ens [\n @addr\n]\nprint @ens:addr(a.eth)"),
+    ).to.deep.equal([{ line: 4, startCol: 6, endCol: 15, newText: "@addr" }]);
+  });
+
+  it("imports a call target and a call argument together", () => {
+    const script =
+      "print @ens:addr(a.eth)::{foo(bytes32)(address) @ens:namehash(b.eth)}";
+    expect(edits(script).map((edit) => edit.newText)).to.deep.equal([
+      "@addr",
+      "@namehash",
+      "load ens [@addr @namehash]\n",
+    ]);
+  });
+
+  it("keeps a command and a helper of the same name separate", () => {
+    const script = "load dual\ndual:exec\nprint @dual:exec(2)";
+    expect(
+      edits(script, undefined, {
+        dual: { commands: { exec: noop }, helpers: { exec: noop } },
+      }).map((edit) => edit.newText),
+    ).to.deep.equal(["execDual", "@exec", " [exec>execDual @exec]"]);
+  });
+
+  it("keeps the live marker last when renaming a helper", () => {
+    const script = "load first [@rate!]\nprint @rate!\nprint @other:rate!";
+    expect(
+      edits(script, undefined, {
+        other: { commands: {}, helpers: { "rate!": noop } },
+      }).map((edit) => edit.newText),
+    ).to.deep.equal(["@rateOther!", "load other [@rate!>@rateOther!]\n"]);
+  });
+
+  it("does not turn a qualified call into a use before a later load", () => {
+    expect(edits("ens:renew a 1y\nload ens")).to.deep.equal([]);
+  });
+
   it("rewrites a qualified command and creates the load line", () => {
     expect(edits("ens:renew vitalik.eth 1y")).to.deep.equal([
       { line: 1, startCol: 0, endCol: 9, newText: "renew" },
@@ -192,6 +263,7 @@ describe("Auto-import > qualified name normalization", () => {
   });
 
   it("skips unknown exports and unknown modules", () => {
+    expect(edits("ens:constructor 1\nprint @ens:toString")).to.deep.equal([]);
     expect(edits("ens:nope a")).to.deep.equal([]);
     expect(edits("wat:renew a")).to.deep.equal([]);
   });

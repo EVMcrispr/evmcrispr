@@ -1,11 +1,11 @@
-import type { Action, Address, Nullable } from "@evmcrispr/sdk";
+import type { Action, Nullable } from "@evmcrispr/sdk";
 import {
   defineCommand,
   ErrorException,
   ErrorNotFound,
   passOn,
 } from "@evmcrispr/sdk";
-import type { PublicClient } from "viem";
+import type { Address, PublicClient } from "viem";
 import { isAddress } from "viem";
 import type AragonOS from "..";
 import { type DaoContext, loadDao } from "../dao";
@@ -47,7 +47,7 @@ const setDAOContext = (aragonos: AragonOS, dao: DaoContext) => {
   };
 };
 
-export default defineCommand<AragonOS>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -69,7 +69,13 @@ export default defineCommand<AragonOS>({
       description: "Commands to execute in DAO context",
     },
   ],
-  async run(module, { daoName, block }, { interpreters }) {
+  async run(
+    module: AragonOS,
+    { daoName: daoNameArg, block },
+    { interpreters },
+  ) {
+    const daoName = String(daoNameArg);
+
     const { interpretNode } = interpreters;
 
     if (module.currentDAO) {

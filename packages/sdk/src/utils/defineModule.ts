@@ -75,25 +75,26 @@ export function defineModule({
   if (chains?.length) registerChains(...chains);
   const experimentalOn = isExperimentalEnabled();
 
-  const commands: Commands = {};
-  const helpers: HelperFunctions = {};
+  const commands: Commands = Object.create(null);
+  const helpers: HelperFunctions = Object.create(null);
   const data = {
     name,
     commands,
     helpers,
-    types,
-    constants,
+    types: Object.assign(Object.create(null), types),
+    constants: Object.assign(Object.create(null), constants),
     configs,
-    commandDescriptions: {} as Record<string, string>,
+    commandDescriptions: Object.create(null) as Record<string, string>,
     experimentalCommands: [] as string[],
     experimentalHelpers: [] as string[],
-    helperReturnTypes: {} as Record<string, ArgType>,
-    helperHasArgs: {} as Record<string, boolean>,
-    helperArgDefs: {} as Record<string, HelperArgDefEntry[]>,
-    helperDescriptions: {} as Record<string, string>,
-    helperOnchain: {} as Record<string, boolean>,
-    helperBatchable: {} as Record<string, boolean>,
-    helperSwitchesChain: {} as Record<string, boolean>,
+    helperReturnTypes: Object.create(null) as Record<string, ArgType>,
+    helperHasArgs: Object.create(null) as Record<string, boolean>,
+    helperArgDefs: Object.create(null) as Record<string, HelperArgDefEntry[]>,
+    helperDescriptions: Object.create(null) as Record<string, string>,
+    helperOnchain: Object.create(null) as Record<string, boolean>,
+    helperBatchable: Object.create(null) as Record<string, boolean>,
+    helperSwitchesChain: Object.create(null) as Record<string, boolean>,
+    helperCountsOwnArgs: Object.create(null) as Record<string, boolean>,
   };
 
   for (const [k, entry] of Object.entries(commandImports)) {
@@ -114,7 +115,9 @@ export function defineModule({
     if (entry.onchain) data.helperOnchain[k] = true;
     if (entry.batchable !== undefined)
       data.helperBatchable[k] = entry.batchable;
-    if (entry.switchesChain) data.helperSwitchesChain[k] = true;
+    // One written in EVML has a scope that the others would be read in.
+    if (entry.switchesChain || entry.evml) data.helperSwitchesChain[k] = true;
+    if (entry.countsOwnArgs) data.helperCountsOwnArgs[k] = true;
     if (entry.returnType) data.helperReturnTypes[k] = entry.returnType;
     if (entry.hasArgs !== undefined) data.helperHasArgs[k] = entry.hasArgs;
     if (entry.argDefs) data.helperArgDefs[k] = entry.argDefs;

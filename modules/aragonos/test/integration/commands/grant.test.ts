@@ -73,7 +73,7 @@ describeCommand("grant", {
             DAO["disputable-voting.open"],
             DAO["wrappable-hooked-token-manager.open"],
             keccak256(toHex("WRAP_TOKEN_ROLE")),
-            oracle(DAO["wrappable-hooked-token-manager.open"])(),
+            oracle(DAO["wrappable-hooked-token-manager.open"])().map(BigInt),
           ]),
         ];
         expect(grantPActions).to.eql(expectedActions);
@@ -156,12 +156,12 @@ describeCommand("grant", {
     },
     {
       name: "should fail when receiving an invalid hash role",
-      script: `grant 0x154c00819833dac601ee5ddded6fda79d9d8b506b911b3dbd54cdb95fe6c366 on @app(acl) to @app(kernel)\n)`,
+      script: `grant 0x154c00819833dac601ee5ddded6fda79d9d8b506b911b3dbd54cdb95fe6c36 on @app(acl) to @app(kernel)\n)`,
       error: (interpreter) => {
         const c = findAragonOSCommandNode(interpreter.ast, "grant")!;
         return new CommandError(
           c,
-          `<role> must be a valid role hash (bytes32), got 0x154c00819833dac601ee5ddded6fda79d9d8b506b911b3dbd54cdb95fe6c366`,
+          `<role> must be a valid role hash (bytes32), got 0x154c00819833dac601ee5ddded6fda79d9d8b506b911b3dbd54cdb95fe6c36`,
         );
       },
     },

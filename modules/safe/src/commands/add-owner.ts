@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase, unwrap } from "@evmcrispr/sdk";
 import {
   getSmartCompileContext,
   isRuntimeValue,
@@ -8,7 +8,7 @@ import type Safe from "..";
 import { toBigInt } from "../utils";
 import { thresholdAfterPending } from "../utils/pending";
 
-export default defineCommand<Safe>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "add-owner",
   description:
@@ -24,12 +24,15 @@ export default defineCommand<Safe>({
   opts: [
     {
       name: "threshold",
+      exactInteger: true,
       runtime: true,
       type: "number",
       description: "New signature threshold (defaults to the current one)",
     },
   ],
-  async run(module, { owner }, { opts, interpreters, report }) {
+  async run(module: Safe, { owner: ownerArg }, { opts, interpreters, report }) {
+    const owner = unwrap(ownerArg);
+
     const safe = await module.resolveSafe();
 
     const threshold =
@@ -42,7 +45,7 @@ export default defineCommand<Safe>({
           : await thresholdAfterPending(module, interpreters, safe);
 
     return report
-      .task(words`Add owner ${owner} to Safe ${safe}`)
+      .task(phrase("Add owner $owner to Safe $safe", { owner, safe }))
       .send(
         "add the owner",
         encodeAction(safe, "addOwnerWithThreshold(address,uint256)", [

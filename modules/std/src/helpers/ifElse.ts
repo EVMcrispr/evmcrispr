@@ -1,25 +1,27 @@
-import type { Node, Param } from "@evmcrispr/sdk";
+import type { Node } from "@evmcrispr/sdk";
 import {
   asCondition,
+  type Data,
+  dataOf,
   defineHelper,
   ErrorException,
   evaluateCheckedExpression,
   NodeType,
 } from "@evmcrispr/sdk";
-import type { CompileCtx, Operand } from "@evmcrispr/sdk/onchain";
+import type { CompileCtx, Scalar } from "@evmcrispr/sdk/onchain";
 import {
   compileExpr,
   compileOperand,
-  coreCall,
   encodeCond,
-  materializeWord,
+  isRuntimeValue,
+  kindOf,
 } from "@evmcrispr/sdk/onchain";
 import {
-  branchCompatible,
   compileCheckedExpr,
-  scaleOf,
+  compileTypedOperand,
 } from "@evmcrispr/sdk/onchain/compiler";
 import type Std from "..";
+import { branchResult } from "../utils/branches";
 import { evaluateBoolExpr, validateNoEmbeddedOps } from "./_expr";
 
 const SHAPE_HINT =
@@ -138,8 +140,9 @@ function parseTernary(nodes: Node[]): Ternary & { kind: "ternary" } {
 const exprMode = (nodes: Node[]): "bool" | "num" =>
   nodes.some((n) => BOOL_OPS.has(bareword(n) ?? "")) ? "bool" : "num";
 
-export default defineHelper<Std>({
+export default defineHelper({
   name: "ifElse",
+  inTitles: true,
   description:
     "A ternary over live reads: `cond ? then : else`, evaluating only the winning branch. Parenthesized ternaries nest as branches.",
   compileDescription:
@@ -158,7 +161,7 @@ export default defineHelper<Std>({
         "`cond ? then : else` — a bool-expression condition, then two branches: values, expressions, or parenthesized nested ternaries",
     },
   ],
-  async run(_module, { expression }, { interpreters }) {
+  async run(_module: Std, { expression }, { interpreters }) {
     const { interpretNode, interpretNodes } = interpreters;
 
     const evalCondition = async (condition: Node[]): Promise<boolean> => {
@@ -167,18 +170,18 @@ export default defineHelper<Std>({
         validateNoEmbeddedOps(value, "boolean");
         return asCondition(value, "the condition");
       }
-      return evaluateBoolExpr(await interpretNodes(condition));
+      return evaluateBoolExpr(await interpretNodes(condition), condition);
     };
 
-    const evalPart = async (part: Ternary): Promise<Param> => {
+    const evalPart = async (part: Ternary): Promise<Data> => {
       if (part.kind === "tokens") {
         if (part.nodes.length === 1) {
-          return (await interpretNode(part.nodes[0])) as Param;
+          return dataOf(await interpretNode(part.nodes[0]));
         }
         const values = await interpretNodes(part.nodes);
         return exprMode(part.nodes) === "bool"
-          ? evaluateBoolExpr(values)
-          : evaluateCheckedExpression(values);
+          ? evaluateBoolExpr(values, part.nodes)
+          : evaluateCheckedExpression(values, "trunc", part.nodes);
       }
       // Only the winning branch is evaluated — the loser may be a read
       // that reverts, which is often the point of branching.
@@ -191,10 +194,10 @@ export default defineHelper<Std>({
   compile: async (ctx, node) => compilePart(ctx, parseTernary(node.args)),
 });
 
-async function compilePart(ctx: CompileCtx, part: Ternary): Promise<Operand> {
+async function compilePart(ctx: CompileCtx, part: Ternary): Promise<Scalar> {
   if (part.kind === "tokens") {
     return part.nodes.length === 1
-      ? compileOperand(ctx, part.nodes[0])
+      ? compileTypedOperand(ctx, part.nodes[0])
       : exprMode(part.nodes) === "bool"
         ? compileExpr(ctx, part.nodes, "bool")
         : compileCheckedExpr(ctx, part.nodes);
@@ -204,21 +207,24 @@ async function compilePart(ctx: CompileCtx, part: Ternary): Promise<Operand> {
     part.condition.length === 1
       ? await compileOperand(ctx, part.condition[0])
       : await compileExpr(ctx, part.condition, "bool");
-  if (cond.cat !== "Bool") {
+  if (kindOf(cond) !== "Bool") {
     throw new ErrorException(
-      `the condition of @ifElse! must be a boolean, got a ${cond.cat} value: compare it, as in \`$x > 0\``,
+      `the condition of @ifElse! must be a boolean, got a ${kindOf(cond)} value: compare it, as in \`$x > 0\``,
     );
   }
 
   // A build-time condition decides at build time: fold to the winning
   // branch and the loser is not even compiled into the operand.
-  if (cond.kind === "const") {
-    return compilePart(ctx, cond.value === true ? part.then_ : part.else_);
+  if (!isRuntimeValue(cond)) {
+    return compilePart(ctx, cond === true ? part.then_ : part.else_);
   }
 
-  const branch = async (p: Ternary, side: string): Promise<Operand> => {
+  const branch = async (p: Ternary, side: string): Promise<Scalar> => {
     const o = await compilePart(ctx, p);
-    if (o.kind === "const" && (o.cat === "String" || o.cat === "Bytes")) {
+    if (
+      !isRuntimeValue(o) &&
+      (kindOf(o) === "String" || kindOf(o) === "Bytes")
+    ) {
       // materializeWord encodes a constant as one raw word; a string or
       // bytes literal is not word-shaped, and the core splices words.
       throw new ErrorException(
@@ -227,39 +233,11 @@ async function compilePart(ctx: CompileCtx, part: Ternary): Promise<Operand> {
     }
     return o;
   };
-  const thenOp = await branch(part.then_, "then");
-  const elseOp = await branch(part.else_, "else");
-  if (
-    (thenOp.cat === "Int" && elseOp.cat === "Uint") ||
-    (thenOp.cat === "Uint" && elseOp.cat === "Int")
-  ) {
-    throw new ErrorException(
-      "@ifElse! cannot mix signed and unsigned numeric branches; explicitly convert both branches to the same integer type",
-    );
-  }
-  if (!branchCompatible(thenOp.cat, elseOp.cat)) {
-    throw new ErrorException(
-      `@ifElse! branches must resolve to the same kind of value, got ${thenOp.cat} and ${elseOp.cat} — the judge compares whichever one wins`,
-    );
-  }
-  // Two words only mean the same thing at the same scale: a ray-rate
-  // then-branch and a wad else-branch would judge as different numbers
-  // depending on the condition.
-  const scale = scaleOf(thenOp);
-  if (scale !== scaleOf(elseOp)) {
-    throw new ErrorException(
-      "@ifElse! branches carry different scales — align them (e.g. read both at the same precision) before branching",
-    );
-  }
-
-  const result = coreCall(
+  return branchResult(
     ctx,
-    encodeCond(
-      cond.param,
-      materializeWord(ctx, thenOp),
-      materializeWord(ctx, elseOp),
-    ),
-    thenOp.cat,
+    "@ifElse!",
+    await branch(part.then_, "then"),
+    await branch(part.else_, "else"),
+    (a, b) => encodeCond(cond.param, a, b),
   );
-  return scale ? { ...result, scale } : result;
 }

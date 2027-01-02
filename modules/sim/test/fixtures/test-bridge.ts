@@ -5,7 +5,6 @@ import {
   ErrorException,
   passOn,
 } from "@evmcrispr/sdk";
-import type { Address } from "viem";
 import {
   decodeAbiParameters,
   encodeAbiParameters,
@@ -54,7 +53,7 @@ function findSim(module: Module): Sim {
   return sim;
 }
 
-const send = defineCommand<Module>({
+const send = defineCommand({
   name: "send",
   description: "Send a fake bridge transfer to another chain.",
   batchable: false,
@@ -91,16 +90,16 @@ const send = defineCommand<Module>({
       {
         to: EMITTER,
         data: encodeAbiParameters(TRANSFER_PARAMS, [
-          BigInt(dstChainId as any),
-          to as Address,
-          BigInt(amount as any),
+          BigInt(String(dstChainId)),
+          to.value,
+          BigInt(String(amount)),
         ]),
       },
     ]);
   },
 });
 
-const assertBalance = defineCommand<Module>({
+const assertBalance = defineCommand({
   name: "assert-balance",
   description: "Assert the native balance of an address on the active chain.",
   batchable: false,
@@ -110,8 +109,8 @@ const assertBalance = defineCommand<Module>({
   ],
   async run(module, { address, amount }) {
     const client = await module.getClient();
-    const balance = await client.getBalance({ address: address as Address });
-    const expected = BigInt(amount as any);
+    const balance = await client.getBalance({ address: address.value });
+    const expected = BigInt(String(amount));
     if (balance !== expected) {
       throw new ErrorException(
         `balance mismatch on chain ${await module.getChainId()}: expected ${expected}, got ${balance}`,

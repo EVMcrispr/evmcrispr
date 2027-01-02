@@ -1,5 +1,4 @@
-import "../../setup";
-import { beforeAll, beforeEach, describe, it } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, it } from "bun:test";
 import {
   type Action,
   isWalletAction,
@@ -13,6 +12,7 @@ import {
   resetAnvil,
 } from "@evmcrispr/test-utils";
 import { describeCommand, evml, Interpreter } from "@evmcrispr/test-utils/evml";
+import { HttpResponse, http } from "@evmcrispr/test-utils/msw/server";
 import type { WalletClient } from "viem";
 import {
   decodeFunctionData,
@@ -23,6 +23,7 @@ import {
 import { gnosis } from "viem/chains";
 import { CFA_FORWARDER } from "../../../src/utils/superfluid";
 import {
+  GIV,
   PROJECT_ANCHOR_GNOSIS,
   TIP_ANCHOR_GNOSIS,
   USDC,
@@ -31,15 +32,18 @@ import {
   ZERO_ADDRESS,
 } from "../../fixtures";
 import {
+  givethResponses,
   recordedLogins,
   recordedRecurringDonations,
   recordedRecurringStatusUpdates,
   recordedRecurringUpdates,
 } from "../../fixtures/msw-handlers";
+import { server } from "../../setup";
 
 const forwarderAbi = parseAbi([
   "function setFlowrate(address token, address receiver, int96 flowrate)",
   "function getFlowrate(address token, address sender, address receiver) view returns (int96)",
+  "function getBufferAmountByFlowrate(address token, int96 flowrate) view returns (uint256)",
 ]);
 const superTokenAbi = parseAbi([
   "function upgradeByETH() payable",
@@ -59,6 +63,16 @@ describeCommand("donate-recurring", {
   preamble: "load giveth",
   errorCases: [
     {
+      name: "still requires whole wei for a rate written without a time unit",
+      script: `giveth:donate-recurring 1.5 ${XDAIX} total to evmcrispr`,
+      error: "takes a whole number",
+    },
+    {
+      name: "does not read positive dust as a request to stop",
+      script: `giveth:donate-recurring 1/y ${XDAIX} total to evmcrispr`,
+      error: "<rate> must not round to zero",
+    },
+    {
       name: "should fail without the mode keyword",
       script: `giveth:donate-recurring 100e18/mo ${XDAIX} to evmcrispr`,
       error: "invalid number of arguments",
@@ -77,6 +91,11 @@ describeCommand("donate-recurring", {
       name: "should reject negative rates",
       script: `giveth:donate-recurring -5 ${XDAIX} total to evmcrispr`,
       error: "<rate> must not be negative",
+    },
+    {
+      name: "does not read negative dust as a request to stop",
+      script: `giveth:donate-recurring -1/y ${XDAIX} total to evmcrispr`,
+      error: "<rate> must not round to zero",
     },
     {
       name: "should reject a zero delta",
@@ -141,6 +160,8 @@ describe("Giveth > commands > donate-recurring > with wallet", () => {
     });
   });
 
+  afterEach(() => givethResponses.clear());
+
   beforeEach(async () => {
     // Rewind to the pristine snapshot; a successful evm_revert consumes
     // the snapshot id, so take a fresh one for the next test.
@@ -198,7 +219,7 @@ describe("Giveth > commands > donate-recurring > with wallet", () => {
       if (isWalletAction(action) && action.method === "personal_sign") {
         return walletClient.signMessage({
           account,
-          message: action.params[0],
+          message: { raw: action.params[0] },
         });
       }
       const tx = action as TransactionAction;
@@ -242,16 +263,17 @@ describe("Giveth > commands > donate-recurring > with wallet", () => {
   const fakeHash = (i: number) => `0x${i.toString(16).padStart(64, "0")}`;
 
   /** donate.test.ts-style callback: signs but never broadcasts. */
-  const runFake = async (script: string) => {
+  const runFake = async (script: string, rejectAt?: number) => {
     const account = walletClient.account!;
     const executed: TransactionAction[] = [];
     const actionCallback = async (action: Action) => {
       if (isWalletAction(action) && action.method === "personal_sign") {
         return walletClient.signMessage({
           account,
-          message: action.params[0],
+          message: { raw: action.params[0] },
         });
       }
+      if (executed.length + 1 === rejectAt) throw new Error("wallet declined");
       executed.push(action as TransactionAction);
       return { transactionHash: fakeHash(executed.length), status: "success" };
     };
@@ -261,6 +283,111 @@ describe("Giveth > commands > donate-recurring > with wallet", () => {
     );
     return executed;
   };
+
+  it("rejects conflicting active anchors before signing", async () => {
+    givethResponses.set("projectBySlug", {
+      id: "1",
+      slug: "evmcrispr",
+      anchorContracts: [PROJECT_ANCHOR_GNOSIS, TIP_ANCHOR_GNOSIS].map(
+        (address) => ({ address, networkId: 100, isActive: true }),
+      ),
+    });
+    const error = await runFake(
+      `giveth:donate-recurring 100e18/mo ${ZERO_ADDRESS} total to evmcrispr --wrap 1e18`,
+    ).then(
+      () => "",
+      (e) => e.message,
+    );
+    expect(error).to.include("anchor");
+    expect(recordedLogins).to.have.length(0);
+  });
+
+  it("records the main stream even if the separate tip is declined", async () => {
+    const error = await runFake(
+      `giveth:donate-recurring 100e18/mo ${XDAIX} total to evmcrispr --tip 5`,
+      2,
+    ).then(
+      () => "",
+      (e) => e.message,
+    );
+    expect(error).to.include("wallet declined");
+    expect(recordedRecurringDonations).to.have.length(1);
+    expect(recordedRecurringDonations[0]).to.include({
+      txHash: fakeHash(1),
+      projectId: 1350,
+    });
+    expect(recordedRecurringStatusUpdates).to.have.length(1);
+  });
+
+  for (const [name, script] of [
+    [
+      "donate-recurring",
+      `giveth:donate-recurring 10e18/mo ${GIV} total to evmcrispr --wrap 100e18`,
+    ],
+    ["@superfluid:token", `load superfluid\nprint @superfluid:token(${GIV})`],
+  ]) {
+    it(`${name} verifies the listed wrapper against the actual underlying`, async () => {
+      // Real wrapper, wrong token list entry. Without the check the user
+      // approves GIV while upgrade() pulls USDC.
+      server.use(
+        http.get(/tokenlist\.superfluid\.org/, () =>
+          HttpResponse.json({
+            tokens: [
+              {
+                chainId: 100,
+                symbol: "GIVx",
+                address: USDCX,
+                extensions: {
+                  superTokenInfo: {
+                    type: "Wrapper",
+                    underlyingTokenAddress: GIV,
+                  },
+                },
+              },
+            ],
+          }),
+        ),
+      );
+      try {
+        const error = await runFake(script).then(
+          () => "",
+          (e) => e.message,
+        );
+        expect(error).to.include("does not wrap");
+        expect(recordedLogins).to.have.length(0);
+      } finally {
+        server.resetHandlers();
+      }
+    });
+  }
+
+  it("checks the currency before sign-in if symbol cannot be read", async () => {
+    // All reads return the word 6, valid for decimals and allowance but
+    // impossible to decode as a symbol. USDCx itself remains intact.
+    await publicClient.request({
+      method: "anvil_setCode" as never,
+      params: [USDC, "0x600660005260206000f3"] as never,
+    });
+    const error = await runFake(
+      `giveth:donate-recurring 10e18/mo ${USDCX} total to evmcrispr --wrap 100e6`,
+    ).then(
+      () => "",
+      (e) => e.message,
+    );
+    expect(error).to.include("symbol");
+    expect(recordedLogins).to.have.length(0);
+  });
+
+  it("does not confirm a status update for a different donation", async () => {
+    givethResponses.set("updateRecurringDonationStatus", { id: "4321" });
+    const error = await runFake(
+      `giveth:donate-recurring 100e18/mo ${XDAIX} total to evmcrispr`,
+    ).then(
+      () => "",
+      (e) => e.message,
+    );
+    expect(error).to.include("status update");
+  });
 
   const flowrate = (receiver: string) =>
     publicClient.readContract({
@@ -481,6 +608,38 @@ describe("Giveth > commands > donate-recurring > with wallet", () => {
       "doesn't have an anchor contract on this chain",
     );
   });
+
+  it("refuses a tip that would overwrite the very same donation stream", async () => {
+    const error = await runFake(
+      `giveth:donate-recurring 100e18/mo ${XDAIX} total to the-giveth-community-of-makers --tip 5`,
+    ).then(
+      () => "",
+      (e) => e.message,
+    );
+    expect(error).to.include("same stream");
+    expect(recordedLogins).to.have.length(0);
+  });
+
+  it("checks the extra buffer when only a tip increases", async () => {
+    const buffer = await publicClient.readContract({
+      address: CFA_FORWARDER,
+      abi: forwarderAbi,
+      functionName: "getBufferAmountByFlowrate",
+      args: [XDAIX, RATE_100_MO],
+    });
+    // Reserve about 300 of the 500 xDAIx in the fixture. The second
+    // stream cannot be afforded even when the first rate is unchanged.
+    const rate = (300n * 10n ** 18n * RATE_100_MO) / buffer;
+    const script = `giveth:donate-recurring ${rate} ${XDAIX} total to evmcrispr`;
+    await runBroadcasting(script);
+    recordedLogins.length = 0;
+    const error = await runFake(`${script} --tip 100`).then(
+      () => "",
+      (e) => e.message,
+    );
+    expect(error).to.include("deposit buffer");
+    expect(recordedLogins).to.have.length(0);
+  }, 30000);
 
   it("fails early when the SuperToken balance can't cover the buffer", async () => {
     let error: Error | undefined;

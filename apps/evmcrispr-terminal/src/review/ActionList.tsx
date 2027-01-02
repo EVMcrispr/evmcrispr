@@ -1,5 +1,6 @@
 import type { Action } from "@evmcrispr/sdk";
 import { ActionDetails } from "../components/execution/ActionDetails";
+import { TransactionDetails } from "../components/execution/TransactionDetails";
 import { actionSummary, normaliseAction } from "../runs/action-summary";
 
 /** How many requests the actions come to: each call of a batch and each
@@ -35,11 +36,12 @@ export function ActionList({ actions }: { actions: Action[] }) {
           <span className="mt-1.5 w-5 shrink-0 text-right font-mono text-caption text-primary">
             {index + 1}
           </span>
-          <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
             {/* Described in the form a run sends it in. */}
             <ActionDetails
               description={actionSummary(normaliseAction(action))}
             />
+            <TransactionDetails action={action} />
           </div>
         </li>
       ))}

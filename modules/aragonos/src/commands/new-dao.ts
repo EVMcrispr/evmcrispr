@@ -1,11 +1,13 @@
-import type { Action, Address } from "@evmcrispr/sdk";
+import type { Action } from "@evmcrispr/sdk";
 import {
+  address,
   chainLabel,
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 
 import { encodePacked, keccak256, parseAbi } from "viem";
 import type AragonOS from "..";
@@ -32,7 +34,7 @@ const registerAragonId = async (
   );
 };
 
-export default defineCommand<AragonOS>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -44,7 +46,11 @@ export default defineCommand<AragonOS>({
     { name: "variable", type: "variable", description: "Variable name" },
     { name: "daoName", type: "string", description: "ENS name for the DAO" },
   ],
-  async run(module, { variable, daoName }, { report }) {
+  async run(
+    module: AragonOS,
+    { variable, daoName: { value: daoName } },
+    { report },
+  ) {
     const provider = await module.getClient();
 
     const bareTemplateRepoAddr: Address = (await _aragonEns(
@@ -71,12 +77,17 @@ export default defineCommand<AragonOS>({
     }
     const newDaoAddress = await module.reserveNextAddress(daoFactory);
 
-    module.setVariable(variable, newDaoAddress);
+    module.setVariable(variable, address(newDaoAddress));
 
     const registerName = await registerAragonId(module, daoName, newDaoAddress);
 
     return report
-      .task(words`Create the DAO ${daoName} at ${newDaoAddress}`)
+      .task(
+        phrase("Create the DAO $name at $address", {
+          name: daoName,
+          address: newDaoAddress,
+        }),
+      )
       .send(
         "create the DAO",
         encodeAction(bareTemplateAddr!, "newInstance()", []),

@@ -42,6 +42,8 @@ def module math (
   def pause "$n: number" (
     wait $n
   )
+  def @next! "$n!: number -> number" @calc!($n! + 1)
+  def @skip! "$n!: number -> number" @next!(@next!($n!))
 )`,
   },
   // Bare (unencrypted) share pin wrapping a module file

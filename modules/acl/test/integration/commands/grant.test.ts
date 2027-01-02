@@ -86,6 +86,11 @@ describeCommand("grant", {
   ],
   errorCases: [
     {
+      name: "does not turn a fractional delay into immediate execution",
+      script: `acl:grant 42 on ${MANAGER} to ${SOME_ADDRESS} --delay @num(1 / 2)`,
+      error: "--delay must not round to zero",
+    },
+    {
       name: "should fail when --delay is used with an AccessControl role",
       script: `acl:grant MINTER_ROLE on ${TOKEN_DISTRO} to ${SOME_ADDRESS} --delay 3600`,
       error: "--delay only applies to AccessManager",

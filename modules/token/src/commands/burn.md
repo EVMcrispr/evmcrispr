@@ -2,7 +2,7 @@
 title: "token:burn"
 ---
 
-Burn tokens from the connected account (ERC20Burnable burn function).
+Burn `amount`. Burns tokens of the connected account (ERC20Burnable burn function).
 
 Supports runtime fields inside smart blocks. Use explicit `@helper!` expressions or captured outputs; other fields are evaluated at build time.
 

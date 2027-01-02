@@ -1,4 +1,4 @@
-import { ErrorException } from "@evmcrispr/sdk";
+import { ErrorException, mapJsonNumbers } from "@evmcrispr/sdk";
 import type { Address, Hex } from "viem";
 import { PROGRAMMATIC_API, TWAP_NETWORKS } from "./networks";
 
@@ -86,19 +86,34 @@ async function errorDetail(
 }
 
 /** Bounded requests, including response bodies. Never used to submit orders. */
-export async function cowJson(url: string, body?: unknown): Promise<unknown> {
+export async function cowJson(
+  url: string,
+  body?: unknown,
+  {
+    signal,
+    exactNumbers,
+  }: { signal?: AbortSignal; exactNumbers?: boolean } = {},
+): Promise<unknown> {
+  signal?.throwIfAborted();
+  const timeout = AbortSignal.timeout(20_000);
   const response = await fetch(url, {
     method: body === undefined ? "GET" : "POST",
     headers: { Accept: "application/json", "Content-Type": "application/json" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    signal: AbortSignal.timeout(20_000),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     redirect: "error",
   });
   if (!response.ok) {
     const { errorType, description } = await errorDetail(response);
+    signal?.throwIfAborted();
     throw new CowApiError(response.status, errorType, description);
   }
-  return JSON.parse(await readBounded(response, MAX_RESPONSE));
+  const raw = await readBounded(response, MAX_RESPONSE);
+  signal?.throwIfAborted();
+  const parsed = JSON.parse(raw);
+  return exactNumbers
+    ? JSON.parse(mapJsonNumbers(raw, (token) => JSON.stringify(token)))
+    : parsed;
 }
 
 export function orderbookUrl(chainId: number): string {
@@ -111,16 +126,21 @@ export async function indexedOrders(
   chainId: number,
   owner?: Address,
   offset = 0,
+  signal?: AbortSignal,
 ) {
   const result = record(
-    await cowJson(PROGRAMMATIC_API, {
-      query: `query Orders($chainId:Int!,$owner:String,$offset:Int!){
+    await cowJson(
+      PROGRAMMATIC_API,
+      {
+        query: `query Orders($chainId:Int!,$owner:String,$offset:Int!){
       programmaticOrders(where:{chainId:$chainId,orderType:TWAP,resolvedOwner:$owner},
         limit:100,offset:$offset,orderBy:"creationDate",orderDirection:"desc"){
         items{eventId chainId owner hash txHash creationDate status partOrdersCount} totalCount
       }}`,
-      variables: { chainId, owner: owner?.toLowerCase(), offset },
-    }),
+        variables: { chainId, owner: owner?.toLowerCase(), offset },
+      },
+      { signal },
+    ),
   );
   if (result.errors)
     throw new ErrorException("CoW TWAP indexer returned errors");
@@ -132,15 +152,23 @@ export async function indexedOrders(
 
 /** Candidate registrations of one conditional order hash. Untrusted: every
  *  row is checked against its registration receipt before use. */
-export async function programmaticOrder(chainId: number, hash: Hex) {
+export async function programmaticOrder(
+  chainId: number,
+  hash: Hex,
+  signal?: AbortSignal,
+) {
   const result = record(
-    await cowJson(PROGRAMMATIC_API, {
-      query: `query Order($chainId:Int!,$hash:String!){
+    await cowJson(
+      PROGRAMMATIC_API,
+      {
+        query: `query Order($chainId:Int!,$hash:String!){
       programmaticOrders(where:{chainId:$chainId,hash:$hash},limit:8){
         items{owner handler salt staticInput hash txHash}
       }}`,
-      variables: { chainId, hash: hash.toLowerCase() },
-    }),
+        variables: { chainId, hash: hash.toLowerCase() },
+      },
+      { signal },
+    ),
   );
   if (result.errors)
     throw new ErrorException("CoW TWAP indexer returned errors");
@@ -150,13 +178,18 @@ export async function programmaticOrder(chainId: number, hash: Hex) {
   return page.items.map(record);
 }
 
-export async function orderbookOrders(chainId: number, uids: Hex[]) {
+export async function orderbookOrders(
+  chainId: number,
+  uids: Hex[],
+  signal?: AbortSignal,
+) {
   if (uids.length > 128)
     throw new ErrorException("CoW order lookup exceeds 128 UIDs");
   if (!uids.length) return [];
   const result = await cowJson(
     `${orderbookUrl(chainId)}/api/v1/orders/by_uids`,
     uids,
+    { signal },
   );
   if (!Array.isArray(result) || result.length > 128)
     throw new ErrorException("Invalid CoW orderbook response");
@@ -170,9 +203,12 @@ export async function accountTrades(
   chainId: number,
   owner: Address,
   offset: number,
+  signal?: AbortSignal,
 ) {
   const data = await cowJson(
     `${orderbookUrl(chainId)}/api/v2/trades?owner=${owner}&offset=${offset}&limit=100`,
+    undefined,
+    { signal },
   );
   if (!Array.isArray(data) || data.length > 100)
     throw new ErrorException("Invalid CoW trade page");

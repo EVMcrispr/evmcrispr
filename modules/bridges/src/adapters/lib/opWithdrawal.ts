@@ -5,9 +5,10 @@ import {
   compactAmount,
   ErrorException,
   isNear,
+  matchingLogs,
   optionalRead,
+  phrase,
   utcLabel,
-  words,
 } from "@evmcrispr/sdk";
 import type { Address, Hex, PublicClient, TransactionReceipt } from "viem";
 import { encodeFunctionData, formatEther, parseAbi } from "viem";
@@ -17,9 +18,11 @@ import {
   publicActionsL1,
   publicActionsL2,
 } from "viem/op-stack";
-import { OP_ROUTES } from "../../addresses";
+import { OP_L2_MESSAGE_PASSER, OP_ROUTES } from "../../addresses";
+import { checkSourceReceipt } from "../../utils/receipts";
 import { NotClaimableYet } from "../../utils/wait";
 import type { ClaimPlan, SentTransfer, TransferStage } from "../types";
+import { messageDelivered, withdrawalCheck } from "./opMessenger";
 
 /**
  * OP Stack L2 → L1 withdrawals: prove, then finalize. The rules differ from
@@ -276,11 +279,19 @@ async function openWithdrawal(module: Module, l2ChainId: number, txHash: Hex) {
   const l2 = (await clientFor(module, l2ChainId)).extend(publicActionsL2());
   const l1Plain = await l1Client(module);
   const l1 = l1Plain.extend(publicActionsL1()) as any;
-  const receipt: TransactionReceipt = await l2.getTransactionReceipt({
+  const source: TransactionReceipt = await l2.getTransactionReceipt({
     hash: txHash,
   });
-  // A function of viem's op-stack, not an action of the client.
-  const [withdrawal] = getWithdrawals(receipt);
+  checkSourceReceipt(source, txHash);
+  // viem selects MessagePassed by topic. Give every subsequent proof
+  // and status read the same receipt restricted to the message passer.
+  const receipt = {
+    ...source,
+    logs: matchingLogs(source.logs, { address: OP_L2_MESSAGE_PASSER }),
+  };
+  const [withdrawal, other] = getWithdrawals(receipt);
+  if (other)
+    throw new ErrorException("Several withdrawals share this transaction hash");
   if (!withdrawal) {
     throw new ErrorException(
       `transaction ${txHash} starts no withdrawal from ${chainLabel(l2ChainId)}`,
@@ -323,7 +334,10 @@ async function provable(
 
 const provingWait = (l2ChainId: number, until?: number): TransferStage => ({
   over: 0,
-  detail: words`Sent on ${chainLabel(l2ChainId)}. Next, prove it on ${chainLabel(mainnet.id)}`,
+  detail: phrase("Sent on $l2. Next, prove it on $mainnet", {
+    l2: chainLabel(l2ChainId),
+    mainnet: chainLabel(mainnet.id),
+  }),
   ...(until === undefined
     ? {}
     : {
@@ -337,7 +351,7 @@ const provingWait = (l2ChainId: number, until?: number): TransferStage => ({
 
 const finalizingWait = (until: number): TransferStage => ({
   over: 2,
-  detail: words`Proven. Waiting to finalize`,
+  detail: phrase("Proven. Waiting to finalize"),
   eta: {
     label: "Finalizable in",
     due: "Finalizable any moment",
@@ -361,18 +375,29 @@ export async function opWithdrawalStage(
   const on = chainLabel(mainnet.id);
   switch (phase.kind) {
     case "finalized": {
+      const check = withdrawalCheck(opened.withdrawal);
+      if (check && !(await messageDelivered(opened.l1, check)))
+        return {
+          over: 2,
+          end: "failed",
+          detail: phrase("Finalized. The message did not execute on Ethereum"),
+        };
       const amount = sent.amount ?? nativeValue(opened.withdrawal.value);
       return {
         over: 3,
         end: "done",
-        detail: words`Finalized${amount ? words`. ${amount} received` : ""}`,
+        detail: phrase("Finalized$received", {
+          received: amount ? phrase(". $amount received", { amount }) : "",
+        }),
       };
     }
     case "ready-to-finalize":
       return {
         over: 2,
         end: "done",
-        detail: words`Proven. Run \`bridges:claim\` on ${on} to finalize it`,
+        detail: phrase("Proven. Run `bridges:claim` on $on to finalize it", {
+          on,
+        }),
       };
     case "waiting-to-finalize":
       return {
@@ -380,8 +405,12 @@ export async function opWithdrawalStage(
         end: "done",
         detail:
           phase.finalizableAt !== undefined
-            ? words`Proven. It can be finalized from ${utcLabel(phase.finalizableAt)}`
-            : words`Proven. Its proof matures on ${utcLabel(phase.maturesAt)}`,
+            ? phrase("Proven. It can be finalized from $date", {
+                date: utcLabel(phase.finalizableAt),
+              })
+            : phrase("Proven. Its proof matures on $date", {
+                date: utcLabel(phase.maturesAt),
+              }),
       };
     case "needs-proof": {
       const { ready, at } = await provable(opened);
@@ -389,13 +418,16 @@ export async function opWithdrawalStage(
         return {
           over: 1,
           end: "done",
-          detail: words`Ready to prove. Run \`bridges:claim\` on ${on}`,
+          detail: phrase("Ready to prove. Run `bridges:claim` on $on", { on }),
         };
       if (at === undefined || isNear(at)) return provingWait(l2ChainId, at);
       return {
         over: 0,
         end: "done",
-        detail: words`Sent. \`bridges:claim\` can prove it on ${on} from around ${utcLabel(at)}`,
+        detail: phrase(
+          "Sent. `bridges:claim` can prove it on $on from around $date",
+          { on, date: utcLabel(at) },
+        ),
       };
     }
   }
@@ -440,6 +472,7 @@ export async function buildOpWithdrawalClaim(
       actions: [
         {
           to: route.portal,
+          receiptCheck: withdrawalCheck(withdrawal),
           data: encodeFunctionData({
             abi: portalAbi,
             functionName: "finalizeWithdrawalTransactionExternalProof",
@@ -495,16 +528,22 @@ export async function getOpWithdrawalStatus(
   module: Module,
   l2ChainId: number,
   txHash: Hex,
-): Promise<"pending" | "claimable" | "done" | "unknown"> {
+): Promise<"pending" | "claimable" | "done" | "failed" | "unknown"> {
   if (!OP_ROUTES[l2ChainId]) return "unknown";
   try {
     const opened = await openWithdrawal(module, l2ChainId, txHash);
     const phase = withdrawalPhase(opened.facts);
-    if (phase.kind === "finalized") return "done";
+    if (phase.kind === "finalized") {
+      const check = withdrawalCheck(opened.withdrawal);
+      return check && !(await messageDelivered(opened.l1, check))
+        ? "failed"
+        : "done";
+    }
     if (phase.kind === "ready-to-finalize") return "claimable";
     if (phase.kind === "waiting-to-finalize") return "pending";
     return (await provable(opened)).ready ? "claimable" : "pending";
   } catch {
+    module.context?.signal?.throwIfAborted();
     return "unknown";
   }
 }

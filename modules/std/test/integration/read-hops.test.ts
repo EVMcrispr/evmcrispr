@@ -1,12 +1,12 @@
 import "../setup";
 import { beforeAll, describe, it } from "bun:test";
+import { type Data, Num } from "@evmcrispr/sdk";
 import { expect, getPublicClient } from "@evmcrispr/test-utils";
 import {
   compileExpression,
   installAssertionsCore,
   installMockTarget,
   MOCK_TARGET_ADDRESS,
-  type Norm,
   resolveValue,
 } from "@evmcrispr/test-utils/onchain";
 import type { Address } from "viem";
@@ -56,7 +56,7 @@ let CORE: Address;
 let OPERATIONS: Address;
 let COLLECTIONS: Address;
 
-async function read(expression: string, module?: string): Promise<Norm> {
+async function read(expression: string, module?: string): Promise<Data> {
   const { operand } = await compileExpression(expression, {
     core: CORE,
     operators: OPERATIONS,
@@ -69,20 +69,24 @@ async function read(expression: string, module?: string): Promise<Norm> {
 /** Every shape here resolves to a single word. */
 async function num(expression: string, module?: string): Promise<bigint> {
   const value = await read(expression, module);
-  if (value.t !== "num") {
-    throw new Error(`expected a number from ${expression}, got ${value.t}`);
+  if (!(value instanceof Num)) {
+    throw new Error(`expected a number from ${expression}`);
   }
-  return BigInt(value.v.toString());
+  return value.toBigInt();
 }
 
 /** Every shape here that resolves to a string goes through the lang
  *  helpers, so the module is loaded for it. */
 async function str(expression: string): Promise<string> {
   const value = await read(expression, "lang");
-  if (value.t !== "str") {
-    throw new Error(`expected a string from ${expression}, got ${value.t}`);
+  if (
+    typeof value !== "object" ||
+    !("kind" in value) ||
+    value.kind !== "Text"
+  ) {
+    throw new Error(`expected a string from ${expression}`);
   }
-  return value.v;
+  return value.value;
 }
 
 describe("std > ::! read hops (resolved)", () => {
@@ -178,4 +182,24 @@ describe("std > ::! read hops (resolved)", () => {
       ),
     ).to.equal(BigInt(SHORT.length + LONG.length));
   }, 30_000);
+});
+
+it("@bool! converts a quoted boolean to the same constant as @bool", async () => {
+  for (const value of [true, false]) {
+    const { operand } = await compileExpression(`@bool!("${value}")`);
+    expect(operand).to.equal(value);
+  }
+});
+
+it("@bool! converts known text from bindings and nested helpers", async () => {
+  for (const input of [
+    "$word",
+    "@str(false)",
+    '@ifElse!(true ? "false" : "true")',
+  ]) {
+    const { operand } = await compileExpression(`@bool!(${input})`, {
+      preamble: 'set $word "false"',
+    });
+    expect(operand).to.equal(false);
+  }
 });

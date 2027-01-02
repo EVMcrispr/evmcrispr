@@ -33,6 +33,7 @@ if (!existsSync(stdCommandsDir)) {
 const commandNames = readdirSync(stdCommandsDir)
   .filter((f) => f.endsWith(".ts") && !f.startsWith("_"))
   .map((f) => f.replace(/\.ts$/, ""))
+  .concat("else") // a word of `if`, not a command
   .sort((a, b) => b.length - a.length || a.localeCompare(b));
 
 if (commandNames.length === 0) {

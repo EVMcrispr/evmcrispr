@@ -5,6 +5,7 @@ import type { CompletionItem } from "@evmcrispr/sdk";
 import type { CompletionItemKind } from "@evmcrispr/sdk/host";
 import { expect } from "@evmcrispr/test-utils";
 import { type EvmlWorkspace, evml } from "@evmcrispr/test-utils/evml";
+import { jsonPathCompletions } from "../../src/utils";
 
 const onlyKind = (
   items: CompletionItem[],
@@ -30,6 +31,29 @@ describe("Completions – @json json-path autocomplete", () => {
 
   beforeAll(() => {
     evm = evml.workspace();
+  });
+
+  it("completes chained and negative indices, including a root array", () => {
+    const data = [[{ first: 1 }, { last: 2 }]];
+    const items = jsonPathCompletions(data, "$[0][-1].la");
+    expect(items.map((i) => [i.label, i.insertText])).to.deep.equal([
+      ["$[0][-1].last", ".last"],
+    ]);
+    expect(hasLabel(jsonPathCompletions(data, "$["), "$[0]")).to.be.true;
+    expect(
+      hasLabel(
+        jsonPathCompletions({ data }, "$.data[0][0]"),
+        "$.data[0][0].first",
+      ),
+    ).to.be.true;
+  });
+
+  it("suggests only wildcard paths available on every selected item", () => {
+    const data = { orders: [{ id: 1, extra: true }, { id: 2 }] };
+    for (const path of ["$.orders[*].", "$.orders.*."])
+      expect(jsonPathCompletions(data, path).map((i) => i.label)).to.deep.equal(
+        [`${path}id`],
+      );
   });
 
   it('@json(@fetch(url) "$.<cursor>") should suggest root-level keys without suffix', async () => {

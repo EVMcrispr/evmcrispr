@@ -85,8 +85,9 @@ of the chain's sources. A V4 pool is given by its key: the token it pays
 out, its fee, its tick spacing and its hooks (`in:` too, when it takes the
 other form of the native currency than the one the path holds); it must
 be initialised. A split route is an array of `[share:<weight> hops:[...]]`
-paths: the input is divided in proportion to the shares, and the
-recipient is paid what all paths deliver, at least the minimum.
+paths. Weights must be positive whole numbers. Each path must receive at
+least one base unit, and the last gets any remainder from rounding. The
+recipient receives the combined output, subject to the minimum.
 @swaps:uniswapRoute returns the route Uniswap's API finds in this form, so
 its splits and hooked pools can be checked, quoted and run here (with no
 bound, the given route is quoted for `--slippage`):
@@ -106,6 +107,11 @@ Inside a smart batch, the amount, the bound, the recipient and the
 deadline may come from earlier calls (`@balance!(...)`, captured
 outputs). The route cannot be searched then: give it with `--via`, and
 the bound with `--min`.
+
+The minimum output must be at least one base unit, including after applying
+slippage. A fixed deadline that has already passed on the chain stops the
+command before approval. In a smart batch, live options are read before
+approval and the router enforces the deadline when the swap runs.
 
 ## See Also
 

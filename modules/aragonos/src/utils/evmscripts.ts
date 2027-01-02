@@ -1,5 +1,10 @@
 import type { Module, TransactionAction } from "@evmcrispr/sdk";
-import { asCalls, ErrorException, getEncodedCall } from "@evmcrispr/sdk";
+import {
+  asCalls,
+  ErrorException,
+  getEncodedCall,
+  wholeBytes,
+} from "@evmcrispr/sdk";
 import {
   byteLenParamOf,
   canonicalBytesParam,
@@ -8,7 +13,7 @@ import {
   guardAbiInteger,
   type InputParam,
   isRuntimeValue,
-  type RuntimeValue,
+  type Live,
   rawParam,
   runtimeValue,
   smartFunctionData,
@@ -36,33 +41,6 @@ export interface CallScriptAction {
   data: `0x${string}`;
 }
 
-interface Segment {
-  segment: CallScriptAction;
-  scriptLeft: string;
-}
-
-function decodeSegment(script: string): Segment {
-  // Get address
-  const to: Address = `0x${script.substring(0, 40)}`;
-  script = script.substring(40);
-
-  // Get data
-  const dataLength = parseInt(`0x${script.substring(0, 8)}`, 16) * 2;
-  script = script.substring(8);
-  const data: `0x${string}` = `0x${script.substring(0, dataLength)}`;
-
-  // Return rest of script for processing
-  script = script.substring(dataLength);
-
-  return {
-    segment: {
-      to,
-      data,
-    },
-    scriptLeft: script,
-  };
-}
-
 /**
  * Checks whether a EVMScript bytes string is a call script.
  */
@@ -86,13 +64,21 @@ export function decodeCallScript(script: string): CallScriptAction[] {
     throw new Error(`Not a call script: ${script}`);
   }
 
-  let scriptData = script.substring(10);
-  const segments = [];
-
-  while (scriptData.length > 0) {
-    const { segment, scriptLeft } = decodeSegment(scriptData);
-    segments.push(segment);
-    scriptData = scriptLeft;
+  wholeBytes(script);
+  const segments: CallScriptAction[] = [];
+  let cursor = CALLSCRIPT_ID.length;
+  while (cursor < script.length) {
+    // Each header is a 20-byte target and a 4-byte calldata length.
+    if (script.length - cursor < 48)
+      throw new ErrorException("Truncated call script header");
+    const to: Address = `0x${script.slice(cursor, cursor + 40)}`;
+    const length = Number.parseInt(script.slice(cursor + 40, cursor + 48), 16);
+    cursor += 48;
+    const end = cursor + length * 2;
+    if (end > script.length)
+      throw new ErrorException("Truncated call script calldata");
+    segments.push({ to, data: `0x${script.slice(cursor, end)}` });
+    cursor = end;
   }
   return segments;
 }
@@ -123,8 +109,8 @@ export function encodeCallScript(actions: CallScriptAction[]): string {
       parseAbiParameters(["address"]),
       [to as `0x${string}`],
     );
-    const dataLength = encodeAbiParameters(parseAbiParameters(["uint256"]), [
-      BigInt((data.length - 2) / 2),
+    const dataLength = encodeAbiParameters(parseAbiParameters(["uint32"]), [
+      (wholeBytes(data).length - 2) / 2,
     ]);
 
     return script + address.slice(26) + dataLength.slice(58) + data.slice(2);
@@ -135,9 +121,9 @@ export function encodeCallScript(actions: CallScriptAction[]): string {
 export function encodeSmartCallScript(
   module: Module,
   actions: TransactionAction[],
-): string | RuntimeValue {
-  for (const { operation, value } of actions)
-    if (operation === 1 || value)
+): string | Live {
+  for (const { operation, value, plannedCall } of actions)
+    if (operation === 1 || value || plannedCall?.value)
       throw new ErrorException(
         "a forwarder's script cannot hold delegatecalls, or calls that send native value",
       );
@@ -167,8 +153,8 @@ export function encodeSmartCallScript(
       ),
     );
     const length = isRuntimeValue(data)
-      ? byteLenParamOf(ctx, data.operand.param)
-      : rawParam(toWord(BigInt((data.length - 2) / 2)));
+      ? byteLenParamOf(ctx, data.param)
+      : rawParam(toWord(BigInt((wholeBytes(data).length - 2) / 2)));
     parts.push(
       unwrapBytesParam(
         ctx,
@@ -182,7 +168,7 @@ export function encodeSmartCallScript(
     );
     parts.push(
       isRuntimeValue(data)
-        ? unwrapBytesParam(ctx, data.operand.param)
+        ? unwrapBytesParam(ctx, data.param)
         : rawParam(data as `0x${string}`),
     );
   }

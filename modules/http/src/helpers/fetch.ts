@@ -1,9 +1,14 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import {
+  defineHelper,
+  ErrorException,
+  text as evmlText,
+  requireLive,
+} from "@evmcrispr/sdk";
 import type Http from "..";
 
 const METHODS_WITH_BODY = new Set(["POST", "PUT", "PATCH"]);
 
-export default defineHelper<Http>({
+export default defineHelper({
   name: "fetch",
   description:
     "Fetch an HTTP(S) URL or return explicitly supplied stdin: text.",
@@ -33,7 +38,14 @@ export default defineHelper<Http>({
       optional: true,
     },
   ],
-  async run(module, { url, method, body, auth }) {
+  async run(
+    module: Http,
+    { url: { value: url }, method: methodArg, body: bodyArg, auth: authArg },
+  ) {
+    const method = methodArg?.value;
+    const body = bodyArg?.value;
+    const auth = authArg?.value;
+
     if (url === "stdin:") {
       if (method !== undefined || body !== undefined || auth !== undefined)
         throw new ErrorException(
@@ -44,7 +56,7 @@ export default defineHelper<Http>({
         throw new ErrorException(
           "No script input supplied: pipe text into evmcrispr run <script.evml>, or choose an input file in the terminal. With run -, stdin is used for the script itself.",
         );
-      return input;
+      return evmlText(input);
     }
     let parsed: URL;
     try {
@@ -60,6 +72,18 @@ export default defineHelper<Http>({
       );
     const httpMethod = method ? String(method).toUpperCase() : "GET";
 
+    const read = httpMethod === "GET" || httpMethod === "HEAD";
+    if (module.context.preview && (!read || auth))
+      throw new ErrorException(
+        "@fetch: only unauthenticated reads are available while editing",
+      );
+    if (!read)
+      requireLive(
+        module,
+        `@fetch: ${httpMethod}`,
+        "Use GET or HEAD, or supply the response through stdin:",
+      );
+
     const headers: Record<string, string> = {
       Accept: "application/json",
     };
@@ -70,23 +94,30 @@ export default defineHelper<Http>({
       headers["Content-Type"] = "application/json";
     }
 
+    const { signal } = module.context;
+    signal?.throwIfAborted();
     let res: Response;
     try {
       res = await fetch(String(url), {
         method: httpMethod,
+        ...(signal ? { signal } : {}),
         headers,
         body: body !== undefined ? String(body) : undefined,
       });
     } catch (err: unknown) {
+      signal?.throwIfAborted();
       throw new ErrorException(
         `@fetch: network error – ${err instanceof Error ? err.message : err}`,
       );
     }
 
+    signal?.throwIfAborted();
     if (!res.ok) {
       throw new ErrorException(`@fetch: ${res.status} ${res.statusText}`);
     }
 
-    return res.text();
+    const result = await res.text();
+    signal?.throwIfAborted();
+    return evmlText(result);
   },
 });

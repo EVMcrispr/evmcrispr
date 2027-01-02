@@ -25,8 +25,8 @@ import {
 import type { EvmlConfig } from "./types";
 
 export interface InterpretOptions {
-  /** Escape hatch: receive every resolved action as the run progresses
-   *  (e.g. to send transactions with custom logic). `report.sent(hash)`
+  /** Execution hook for a custom host. Supplying this enables service writes
+   *  even if the callback itself only logs actions. `report.sent(hash)`
    *  shows the sent hash on the action's transaction box. */
   onAction?: (action: Action, report?: ActionReport) => Promise<unknown>;
   /** Cancels the run between nodes (and inside abort-aware commands). */
@@ -100,8 +100,8 @@ export class EvmlScript {
     return { diagnostics, valid, unfetched: workspace.unfetchedModules };
   }
 
-  /** Resolve the script into its list of actions (dry run: nothing is
-   *  sent anywhere unless `onAction` does so). */
+  /** Resolve actions in a dry run unless an execution hook is supplied.
+   *  A dry run still performs network reads, including quote requests. */
   async interpret(options: InterpretOptions = {}): Promise<Action[]> {
     const interpreter = new Interpreter(this.#registry, this.#config);
     return interpreter.interpret(this.source, options.onAction, {

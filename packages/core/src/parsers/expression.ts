@@ -5,21 +5,24 @@ import type {
   CommandArgExpressionNode,
   EnclosingNodeParser,
   NodeParser,
+  NodeParserState,
 } from "@evmcrispr/sdk/host";
 import { buildParserError, regex } from "@evmcrispr/sdk/host";
+import type { Err } from "arcsecond";
 import {
   char,
   choice,
   coroutine,
   fail,
   lookAhead,
+  Parser,
   possibly,
   recursiveParser,
 } from "arcsecond";
 import { arrayExpressionParser } from "./array";
 import { blockExpressionParser } from "./block";
 
-import { callExpressionParser } from "./call";
+import { CALL_PARSER_ERROR, callExpressionParser } from "./call";
 import { destructurePatternParser } from "./destructure";
 import { helperFunctionParser } from "./helper";
 import { namedArgParser } from "./namedArg";
@@ -38,25 +41,55 @@ export const EXPRESSION_PARSER_ERROR_MSG =
   'Expected a value: a literal (1e18, 0x…, "text", true), $variable, ' +
   "@helper(...), [array], (block) or !(smart block)";
 
-export const argumentExpressionParser: EnclosingNodeParser<
-  ArgumentExpressionNode
-> = (enclosingParsers = []) =>
-  recursiveParser(() =>
-    choice([
-      callExpressionParser,
-      helperFunctionParser,
-      destructurePatternParser,
-      arrayExpressionParser,
-      primaryParser(enclosingParsers),
-      variableIdentifierParser(enclosingParsers),
-      barewordParser(enclosingParsers),
-    ]).errorMap((err) =>
-      buildParserError(
+/** What is wrong with a call says more than that a value is expected. */
+const expectedValue = (err: Err<string, NodeParserState>) =>
+  err.error.startsWith(CALL_PARSER_ERROR)
+    ? err.error
+    : buildParserError(
         err,
         "ExpressionParserError",
         EXPRESSION_PARSER_ERROR_MSG,
-      ),
-    ),
+      );
+
+const stepsLeft = new WeakMap<DataView, number>();
+
+/**
+ * Of a script that is wrong, a part may be read again as something else, and
+ * inside it another, twice as many times at every level. A right one takes
+ * half a step for each character at most.
+ */
+function hasStepsLeft(text: DataView): boolean {
+  const left = (stepsLeft.get(text) ?? 64 + 4 * text.byteLength) - 1;
+  stepsLeft.set(text, left);
+  return left >= 0;
+}
+
+const tooManySteps = fail("").errorMap((err) =>
+  buildParserError(
+    err as Err<string, NodeParserState>,
+    "ExpressionParserError",
+    "This cannot be read: check that each parenthesis and bracket is closed",
+  ),
+);
+
+export const argumentExpressionParser: EnclosingNodeParser<
+  ArgumentExpressionNode
+> = (enclosingParsers = []) =>
+  new Parser((state) =>
+    state.isError
+      ? state
+      : (hasStepsLeft(state.dataView)
+          ? choice([
+              callExpressionParser,
+              helperFunctionParser,
+              destructurePatternParser,
+              arrayExpressionParser,
+              primaryParser(enclosingParsers),
+              variableIdentifierParser(enclosingParsers),
+              barewordParser(enclosingParsers),
+            ]).errorMap(expectedValue)
+          : tooManySteps
+        ).p(state),
   );
 
 export const expressionParser: EnclosingNodeParser<CommandArgExpressionNode> = (
@@ -80,13 +113,7 @@ export const expressionParser: EnclosingNodeParser<CommandArgExpressionNode> = (
           barewordParser(enclosingParsers),
         ]),
       );
-    }).errorMap((err) =>
-      buildParserError(
-        err,
-        "ExpressionParserError",
-        EXPRESSION_PARSER_ERROR_MSG,
-      ),
-    ),
+    }).errorMap(expectedValue),
   );
 
 const parenToken = (c: "(" | ")") =>

@@ -1,0 +1,6 @@
+def module acl (
+  # Current default admin of an AccessControlDefaultAdminRules contract.
+  def @defaultAdmin! [
+    contract!: address    # AccessControlDefaultAdminRules contract address
+  ] address $contract!::{defaultAdmin()(address)}
+)

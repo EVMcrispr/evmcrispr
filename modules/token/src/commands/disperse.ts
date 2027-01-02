@@ -1,9 +1,13 @@
-import type { Param } from "@evmcrispr/sdk";
 import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  isTagged,
+  phrase,
+  tokenAmount,
+  tokenSymbol,
+  unwrap,
+  type Value,
 } from "@evmcrispr/sdk";
 import {
   assertSmartComparison,
@@ -18,7 +22,7 @@ import {
 import { isAddress } from "viem";
 import type Token from "..";
 
-export default defineCommand<Token>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "disperse",
   description:
@@ -27,6 +31,7 @@ export default defineCommand<Token>({
     {
       name: "token",
       runtime: true,
+      snapshot: true,
       type: "address",
       description: "Token address",
     },
@@ -52,7 +57,14 @@ export default defineCommand<Token>({
         "Maximum recipients for a runtime array (default 32, at most 256); exceeding it reverts the batch",
     },
   ],
-  async run(module, { token, recipients, amounts }, { opts, node, report }) {
+  async run(
+    module: Token,
+    { token: tokenArg, recipients, amounts: inputAmounts },
+    { opts, node, report },
+  ) {
+    const token = unwrap(tokenArg);
+    let amounts: Value = inputAmounts;
+
     if (isRuntimeValue(recipients) && recipients.abiType.type === "address[]") {
       const count = smartArrayLength(module, recipients);
       await assertSmartComparison(
@@ -63,11 +75,16 @@ export default defineCommand<Token>({
         "disperse recipients must not be empty",
       );
       const arrayAmounts =
-        isRuntimeValue(amounts) && /\[\d*\]$/.test(amounts.abiType.type);
-      if (arrayAmounts || Array.isArray(amounts)) {
-        const n = arrayAmounts
-          ? smartArrayLength(module, amounts)
-          : BigInt(amounts.length);
+        isRuntimeValue(inputAmounts) &&
+        /\[\d*\]$/.test(inputAmounts.abiType.type);
+      let limit = smartIterationLimit(opts["max-recipients"]);
+      if (arrayAmounts || Array.isArray(inputAmounts)) {
+        const n = Array.isArray(inputAmounts)
+          ? BigInt(inputAmounts.length)
+          : smartArrayLength(module, inputAmounts);
+        // A fixed-size live array has no element beyond its ABI length,
+        // even in a branch the length check will skip at execution.
+        if (typeof n === "bigint") limit = Math.min(Number(n), limit);
         await assertSmartComparison(
           module,
           count,
@@ -88,12 +105,7 @@ export default defineCommand<Token>({
       await forEachSmartArray(
         module,
         recipients,
-        Array.isArray(amounts)
-          ? Math.min(
-              amounts.length,
-              smartIterationLimit(opts["max-recipients"]),
-            )
-          : smartIterationLimit(opts["max-recipients"]),
+        limit,
         async ([to, amount]) => {
           await state.append(module, node, {
             actions: [
@@ -106,10 +118,10 @@ export default defineCommand<Token>({
           await snapshotSmartValue(
             module,
             arrayAmounts
-              ? smartValueElement(module, amounts, i)
-              : Array.isArray(amounts)
-                ? amounts[i]
-                : amounts,
+              ? smartValueElement(module, inputAmounts, i)
+              : Array.isArray(inputAmounts)
+                ? inputAmounts[i]
+                : inputAmounts,
           ),
         ],
       );
@@ -117,7 +129,8 @@ export default defineCommand<Token>({
     }
     if (isRuntimeValue(recipients)) {
       const length = recipients.abiType.type.match(/^address\[(\d+)\]$/)?.[1];
-      if (length && Number(length) <= 10_000) {
+      if (length) {
+        smartIterationLimit(opts["max-recipients"], Number(length));
         const source = recipients;
         recipients = Array.from({ length: Number(length) }, (_, i) =>
           smartValueElement(module, source, i),
@@ -128,23 +141,26 @@ export default defineCommand<Token>({
       throw new ErrorException(
         "disperse requires a build-time recipient list; its elements may be runtime addresses",
       );
-    const recipientList = (await snapshotSmartValue(
-      module,
-      recipients,
-    )) as unknown[];
-    if (recipientList.length === 0) {
+    if (!recipients.length)
       throw new ErrorException("<recipients> must not be empty");
-    }
-    for (const recipient of recipientList) {
-      if (
-        !isRuntimeValue(recipient) &&
-        (typeof recipient !== "string" || !isAddress(recipient))
+    const addresses = recipients.map((recipient) => {
+      if (isRuntimeValue(recipient)) {
+        if (recipient.abiType.type === "address") return recipient;
+      } else if (
+        isTagged(recipient) &&
+        recipient.kind === "Address" &&
+        isAddress(recipient.value)
       ) {
-        throw new ErrorException(
-          `<recipients> must contain addresses, got ${recipient}`,
-        );
+        return recipient.value;
       }
-    }
+      throw new ErrorException(
+        `<recipients> must contain addresses, got ${isRuntimeValue(recipient) ? recipient.abiType.type : recipient}`,
+      );
+    });
+    const recipientList: typeof addresses = await snapshotSmartValue(
+      module,
+      addresses,
+    );
 
     if (isRuntimeValue(amounts) && /\[\d*\]$/.test(amounts.abiType.type)) {
       const length = smartArrayLength(module, amounts);
@@ -179,15 +195,19 @@ export default defineCommand<Token>({
 
     const count = recipientList.length;
     const task = report.task(
-      words`Send ${words.token(token)} to ${count} account${count === 1 ? "" : "s"}`,
+      phrase("Send $token to $count account$plural", {
+        token: tokenSymbol(token),
+        count,
+        plural: count === 1 ? "" : "s",
+      }),
     );
     recipientList.forEach((to, i) => {
       task.send(
-        words`transfer ${words.amount(token, amountList[i])} to ${words.or(to, "an account")}`,
-        encodeAction(token, "transfer(address,uint256)", [
-          to as string,
-          amountList[i] as Param,
-        ]),
+        phrase("transfer $amount to $account", {
+          amount: tokenAmount(token, amountList[i]),
+          account: to,
+        }),
+        encodeAction(token, "transfer(address,uint256)", [to, amountList[i]]),
         { noun: "transfer" },
       );
     });

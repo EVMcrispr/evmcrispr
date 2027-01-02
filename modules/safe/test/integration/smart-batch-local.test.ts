@@ -397,6 +397,18 @@ exec ${target} "setValue(uint256)" @calc!($x + $y)`,
       ).toBe(16n);
     });
 
+    it("accepts a fixed assertion that reads the chain inside a child Safe", async () => {
+      const child = await deploySafe(safe);
+      const action = await compile(
+        `exec ${target} "setValue(uint256)" 17
+safe:execute ${child} (
+  assert ${target}::!{getValue()(uint256)} == 17
+)`,
+      );
+      expect((await submit(action)).status).toBe("success");
+      expect(await nonceOf(child)).toBe(1n);
+    });
+
     it("refuses a value the batch resolves on-chain inside the Safe's block", async () => {
       const child = await deploySafe(safe);
       await expect(

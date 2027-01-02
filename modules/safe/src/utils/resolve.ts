@@ -1,4 +1,5 @@
-import type { Address } from "@evmcrispr/sdk";
+import type { Address } from "viem";
+
 import type Safe from "..";
 import { acceptSafeInput, classifySafeInput } from "./index";
 import type { SafeSignable } from "./signables";

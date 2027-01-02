@@ -1,3 +1,5 @@
+import { declaringFiles } from "./solc";
+
 /** The licenses Etherscan's numeric `licenseType` can say, by SPDX id. */
 const ETHERSCAN_LICENSES: Record<string, number> = {
   UNLICENSE: 2,
@@ -41,11 +43,7 @@ export function etherscanLicenseType(
   // the name may not be: look for the definition then.
   const content =
     sources[contractName.slice(0, Math.max(sep, 0))]?.content ??
-    Object.values(sources).find((source) =>
-      new RegExp(
-        `\\b(contract|library)\\s+${name.replaceAll("$", "\\$&")}(?![\\w$])`,
-      ).test(source.content ?? ""),
-    )?.content;
+    sources[declaringFiles(sources, name)[0]]?.content;
 
   const spdx = content
     ?.match(/SPDX-License-Identifier:[ \t]*([^\r\n]*)/)?.[1]

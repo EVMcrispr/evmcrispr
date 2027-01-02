@@ -35,6 +35,7 @@ const ROOT =
 const PROOF: Hex[] = [LEAF_B as Hex, LEAF_C as Hex];
 
 /** Any address with no code on the fork; the mock is installed here. */
+const SOURCE = "0x00000000000000000000000000000000000d1542";
 const DIST = "0x00000000000000000000000000000000000d1541";
 /** The mock ignores the selector, so the signature only has to declare the
  *  return type the face needs. */
@@ -43,13 +44,21 @@ const PROOF_CALL = `${DIST}::{proofOf(address)(bytes32[]) ${LEAF_A.slice(0, 42)}
 describeParity("@crypto", {
   module: "crypto",
   helpers,
-  setup: (client) =>
-    installConstantMock(
-      client,
-      DIST,
-      encodeBytes32ArrayReturn(PROOF),
-    ) as Promise<void>,
+  setup: async (client) => {
+    await installConstantMock(client, DIST, encodeBytes32ArrayReturn(PROOF));
+    await installConstantMock(client, SOURCE, LEAF_A as Hex);
+  },
   cases: [
+    {
+      name: "a folded integer leaf uses the same bytes32 conversion as a literal",
+      run: `@crypto:merkle.verify(1 1 [])`,
+      compile: `@crypto:merkle.verify!(1 @ifElse!(true ? 1 : 2) [])`,
+    },
+    {
+      name: "live leaf seeds a live proof",
+      run: `@crypto:merkle.verify(${ROOT} ${LEAF_A} [${LEAF_B} ${LEAF_C}])`,
+      compile: `@crypto:merkle.verify!(${ROOT} ${SOURCE}::{leaf()(bytes32)} ${PROOF_CALL})`,
+    },
     {
       // The off-chain side builds the tree from the leaves and verifies it;
       // the on-chain side folds the same proof read live from a contract.

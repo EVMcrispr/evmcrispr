@@ -27,7 +27,15 @@ export class EntryLines {
     this.#listed.set(id, done.length);
   }
 
-  #text({ id, title, detail, state, severity, exact }: Entry): void {
+  #text({
+    id,
+    title,
+    detail,
+    state,
+    severity,
+    exact,
+    fields = [],
+  }: Entry): void {
     // A box that has nothing to say yet is no line.
     if (!detail && (state === "active" || state === "pending")) return;
     const text = detail ? `${title}: ${detail}` : title;
@@ -35,6 +43,8 @@ export class EntryLines {
     const first = !this.#said.has(id);
     this.#said.set(id, text);
     this.#write(severity === "warning" ? `Warning: ${text}` : text);
+    if (first)
+      for (const [name, value] of fields) this.#write(`  ${name}: ${value}`);
     if (exact && first) this.#write(exact);
   }
 }

@@ -44,6 +44,8 @@ print $d
 - A fallback that papers over a failure weakens whatever is asserted on the
   result. Reach for [@reverts](reverts.md) when the failure itself is the
   thing worth observing.
+- In the title of a definition it also stands in for a value that only the chain
+  knows: `# Pay @orElse($who "an account").`
 
 ## See Also
 
@@ -56,8 +58,9 @@ revert inside it select `b`.
 
 Both branches must resolve to the same kind of value, since the core passes
 whichever one resolved through as raw bytes and the judge compares it
-without knowing which branch it came from. Signed and unsigned are the one
-pair that mixes freely, because they share a word encoding. A constant
+without knowing which branch it came from. Numeric branches must have the same decimal scale
+and signedness. A nonnegative constant that fits in `int256` can accompany
+a signed read. The result keeps the scale of its branches. A constant
 fallback is spliced as one raw word, so it can be a number, a bool, an
 address or a `bytes32` — a string or bytes fallback has to be read
 on-chain.

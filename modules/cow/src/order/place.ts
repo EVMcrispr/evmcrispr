@@ -12,8 +12,10 @@ import {
   encodeAction,
   isContract,
   lowerFirst,
+  phrase,
+  requireLive,
+  tokenAmount,
   tokenMeta,
-  words,
 } from "@evmcrispr/sdk";
 import { buildApprovalActions } from "@evmcrispr/sdk/onchain";
 import type { Address, Hex } from "viem";
@@ -22,6 +24,7 @@ import {
   formatUnits,
   isAddressEqual,
   keccak256,
+  maxUint256,
   parseAbi,
   stringToHex,
   zeroAddress,
@@ -40,6 +43,7 @@ import {
   explorerLink,
   fetchCowOrder,
   fetchCowQuote,
+  orderbookAmount,
   postOrder,
 } from "./api";
 import { registerSimCowSolver, simCowFill } from "./sim";
@@ -80,8 +84,26 @@ const MAX_UINT32 = 0xffffffff;
  *  The orderbook sets no maximum for pre-signed orders. */
 const PRESIGN_VALIDITY = 7n * 24n * 3600n;
 
-function toValidTo(deadline: bigint): number {
-  return deadline > BigInt(MAX_UINT32) ? MAX_UINT32 : Number(deadline);
+export function toValidTo(deadline: bigint): number {
+  if (deadline <= 0n || deadline > BigInt(MAX_UINT32))
+    throw new ErrorException("--deadline must be a positive uint32 timestamp");
+  return Number(deadline);
+}
+
+/** A quote or a wallet prompt can outlast the order. */
+export async function checkDeadline(module: Cow, validTo: number) {
+  const client = await module.getLiveClient();
+  if ((await client.getBlock()).timestamp > BigInt(validTo))
+    throw new ErrorException(
+      "The CoWSwap --deadline has already passed. The order was not posted.",
+    );
+}
+
+export function checkOrderAmount(amount: bigint, label: string) {
+  if (amount <= 0n)
+    throw new ErrorException(`${label} must be greater than zero`);
+  if (amount > maxUint256)
+    throw new ErrorException(`${label} must fit in uint256`);
 }
 
 /** A contract owner (a Safe, a DAO, a smart wallet) cannot sign the order:
@@ -112,10 +134,18 @@ async function orderTask(
   const amount = (value: bigint, decimals: number) =>
     compactAmount(formatUnits(value, decimals));
   const title = !tokens
-    ? words`CoWSwap order`
+    ? phrase("CoWSwap order")
     : req.kind === "exactIn"
-      ? words`CoWSwap ${amount(req.amount, tokens.sell.decimals)} ${tokens.sell.symbol} → ${tokens.buy.symbol}`
-      : words`CoWSwap ${tokens.sell.symbol} → ${amount(req.amount, tokens.buy.decimals)} ${tokens.buy.symbol}`;
+      ? phrase("CoWSwap $amount $sold → $bought", {
+          amount: amount(req.amount, tokens.sell.decimals),
+          sold: tokens.sell.symbol,
+          bought: tokens.buy.symbol,
+        })
+      : phrase("CoWSwap $sold → $amount $bought", {
+          sold: tokens.sell.symbol,
+          amount: amount(req.amount, tokens.buy.decimals),
+          bought: tokens.buy.symbol,
+        });
   const task = report.task(title, { showWhenConfirmed: false });
 
   const follow = (
@@ -133,7 +163,11 @@ async function orderTask(
     return task.wait(
       1,
       orderReading({
-        read: () => fetchCowOrder(req.chainId, uid, { onchain }),
+        read: () =>
+          fetchCowOrder(req.chainId, uid, {
+            onchain,
+            signal: module.context.signal,
+          }),
         failure: onchain
           ? "Not placed"
           : presign
@@ -159,7 +193,7 @@ const PLAIN_APP_DATA = new Set([
 /** The quote answers the order asked for, or the order is not placed. */
 export function checkQuote(
   quote: CowQuote,
-  req: OrderRequest,
+  req: Pick<OrderRequest, "tokenIn" | "kind" | "amount">,
   buyToken: Address,
 ) {
   const mismatch = (what: string) =>
@@ -171,14 +205,20 @@ export function checkQuote(
   if (!isAddressEqual(quote.buyToken, buyToken)) throw mismatch("a buy token");
   if (quote.kind !== (req.kind === "exactIn" ? "sell" : "buy"))
     throw mismatch("an order kind");
-  if (
-    req.kind === "exactIn" &&
-    BigInt(quote.sellAmount) + BigInt(quote.feeAmount) !== req.amount
-  )
+  const spend =
+    orderbookAmount(quote.sellAmount, "sellAmount") +
+    orderbookAmount(quote.feeAmount, "feeAmount", true);
+  const bought = orderbookAmount(quote.buyAmount, "buyAmount");
+  if (spend > maxUint256)
+    throw new ErrorException("CoWSwap quoted a total spend exceeding uint256");
+  if (req.kind === "exactIn" && spend !== req.amount)
     throw mismatch("a sell amount");
-  if (req.kind === "exactOut" && BigInt(quote.buyAmount) !== req.amount)
+  if (req.kind === "exactOut" && bought !== req.amount)
     throw mismatch("a buy amount");
-  if (!PLAIN_APP_DATA.has(quote.appData.toLowerCase()))
+  if (
+    typeof quote.appData !== "string" ||
+    !PLAIN_APP_DATA.has(quote.appData.toLowerCase())
+  )
     throw mismatch("app data");
 }
 
@@ -203,16 +243,22 @@ export async function quoteOrder(
   const from = req.from ?? (await module.getConnectedAccount(true));
   const client = await module.getClient();
   const block = await client.getBlock();
-  const quote = await fetchCowQuote(req.chainId, {
-    sellToken,
-    buyToken: req.tokenOut === zeroAddress ? COW_NATIVE_BUY : req.tokenOut,
-    from,
-    receiver: from,
-    kind: req.kind === "exactIn" ? "sell" : "buy",
-    amount: req.amount,
-    validTo: toValidTo(block.timestamp + 1200n),
-    signingScheme: await signingSchemeFor(module, from),
-  });
+  const buyToken = req.tokenOut === zeroAddress ? COW_NATIVE_BUY : req.tokenOut;
+  const quote = await fetchCowQuote(
+    req.chainId,
+    {
+      sellToken,
+      buyToken,
+      from,
+      receiver: from,
+      kind: req.kind === "exactIn" ? "sell" : "buy",
+      amount: req.amount,
+      validTo: toValidTo(block.timestamp + 1200n),
+      signingScheme: await signingSchemeFor(module, from),
+    },
+    module.context.signal,
+  );
+  checkQuote(quote, { ...req, tokenIn: sellToken }, buyToken);
   // The fee is taken from the sell side, so the total spend is
   // sellAmount + feeAmount for both order kinds.
   return {
@@ -246,7 +292,7 @@ export async function placeOrder(
         `CoWSwap signs and posts an off-chain order and cannot run inside a ${interpreters.batchContext.name}`,
       );
     }
-    if (!interpreters.actionCallback && !simulated) {
+    if ((!interpreters.actionCallback || report.simulation) && !simulated) {
       throw new ErrorException(
         "CoWSwap orders require an execution context with wallet access",
       );
@@ -260,16 +306,20 @@ export async function placeOrder(
       : req.deadline,
   );
   const buyToken = req.tokenOut === zeroAddress ? COW_NATIVE_BUY : req.tokenOut;
-  const quote = await fetchCowQuote(req.chainId, {
-    sellToken: req.tokenIn,
-    buyToken,
-    from: owner,
-    receiver: req.recipient,
-    kind: req.kind === "exactIn" ? "sell" : "buy",
-    amount: req.amount,
-    validTo,
-    signingScheme,
-  });
+  const quote = await fetchCowQuote(
+    req.chainId,
+    {
+      sellToken: req.tokenIn,
+      buyToken,
+      from: owner,
+      receiver: req.recipient,
+      kind: req.kind === "exactIn" ? "sell" : "buy",
+      amount: req.amount,
+      validTo,
+      signingScheme,
+    },
+    module.context.signal,
+  );
 
   checkQuote(quote, req, buyToken);
   // Orders must carry feeAmount 0 with the quoted fee folded into the
@@ -305,7 +355,22 @@ export async function placeOrder(
   if (signingScheme === "presign") {
     // The order is only valid once the owner, sending the actions below,
     // approves the relayer and pre-signs its uid.
-    const uid = cowOrderUid(req.chainId, order, owner);
+    await checkDeadline(module, validTo);
+    if (module.context.dryRun && !report.simulation)
+      report.warn(
+        "This dry run only prepares the pre-signature. Execute the script to post the order before submitting it.",
+      );
+    const uid =
+      report.simulation || module.context.dryRun
+        ? cowOrderUid(req.chainId, order, owner)
+        : await postOrder(
+            req.chainId,
+            order,
+            owner,
+            "presign",
+            owner,
+            module.context.signal,
+          );
     if (simulated) {
       module.simCowOrders.set(uid.toLowerCase(), {
         chainId: req.chainId,
@@ -314,18 +379,6 @@ export async function placeOrder(
         order,
       });
       registerSimCowSolver(module);
-    } else {
-      const posted = await postOrder(
-        req.chainId,
-        order,
-        owner,
-        "presign",
-        owner,
-      );
-      if (posted.toLowerCase() !== uid.toLowerCase())
-        throw new ErrorException(
-          `the CoWSwap orderbook answered ${posted}, which is not the uid of the order to pre-sign (${uid})`,
-        );
     }
     task
       .send("approve", approvals, { noun: "approval" })
@@ -359,7 +412,8 @@ export async function placeOrder(
   // CoW simulates a transfer of the sell token when the order is posted,
   // and rejects an account's order the relayer may not move: its approval
   // is mined before the order is signed.
-  await approveNow(task, req, approvals, order.sellAmount);
+  await approveNow(module, task, req, approvals, order);
+  await checkDeadline(module, validTo);
   const signature = await task.ask(
     "sign the order",
     {
@@ -369,36 +423,43 @@ export async function placeOrder(
     },
     {
       uncounted: true,
-      say: (status) => words`Signature of the order: ${words.lower(status)}`,
+      say: (status) => phrase("Signature of the order: $status", { status }),
     },
   );
+  await checkDeadline(module, validTo);
+  requireLive(module, "Placing a CoWSwap order");
   const uid = await postOrder(
     req.chainId,
     order,
     owner,
     "eip712",
     signature as Hex,
+    module.context.signal,
   );
   // Nothing is left to send: the order settles off-chain.
-  return follow(order, uid as Hex);
+  return follow(order, uid);
 }
 
 /** Sends the approvals an account's order needs and waits for them. The
  *  fill is the step after them. */
 async function approveNow(
+  module: Cow,
   task: Task,
   req: OrderRequest,
   approvals: Action[],
-  amount: bigint,
+  order: CowOrder,
 ): Promise<void> {
   const many = approvals.length;
   const steps = approvals.map((_, i) =>
     i < many - 1
-      ? words`clear the old allowance`
-      : words`approve ${words.amount(req.tokenIn, amount)}`,
+      ? phrase("clear the old allowance")
+      : phrase("approve $amount", {
+          amount: tokenAmount(req.tokenIn, order.sellAmount),
+        }),
   );
-  task.plan([...steps, words`fill`].map((title) => ({ title })));
+  task.plan([...steps, phrase("fill")].map((title) => ({ title })));
   for (const [i, approval] of approvals.entries()) {
+    await checkDeadline(module, order.validTo);
     (approval as TransactionAction).chainId = req.chainId;
     await task.ask(steps[i], approval, {
       failed: (reason) =>
@@ -406,7 +467,12 @@ async function approveNow(
       say: (status) =>
         many === 1
           ? status
-          : words`${i + 1} of ${many}, ${steps[i]}: ${words.lower(status)}`,
+          : phrase("$turn of $many, $step: $status", {
+              turn: i + 1,
+              many,
+              step: steps[i],
+              status,
+            }),
     });
   }
 }
@@ -441,18 +507,23 @@ export async function placeEthFlowOrder(
           PRESIGN_VALIDITY
       : req.deadline,
   );
-  const quote = await fetchCowQuote(req.chainId, {
-    sellToken: wrapped,
-    buyToken: req.tokenOut,
-    from: req.from,
-    receiver: req.recipient,
-    kind: "sell",
-    amount: req.amount,
-    validTo,
-    signingScheme: "eip1271",
-    onchainOrder: true,
-  });
+  const quote = await fetchCowQuote(
+    req.chainId,
+    {
+      sellToken: wrapped,
+      buyToken: req.tokenOut,
+      from: req.from,
+      receiver: req.recipient,
+      kind: "sell",
+      amount: req.amount,
+      validTo,
+      signingScheme: "eip1271",
+      onchainOrder: true,
+    },
+    module.context.signal,
+  );
   checkQuote(quote, { ...req, tokenIn: wrapped }, req.tokenOut);
+  await checkDeadline(module, validTo);
 
   // The order the settlement sees: EthFlow sells the wrapped token, owns
   // the order, and keeps the owner's deadline to itself.
@@ -486,7 +557,7 @@ export async function placeEthFlowOrder(
           feeAmount: 0n,
           validTo,
           partiallyFillable: false,
-          quoteId: BigInt(quote.id ?? 0),
+          quoteId: quote.id ?? 0n,
         },
       ],
     }),

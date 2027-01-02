@@ -2,7 +2,18 @@ import type { AbiParameter, PublicClient } from "viem";
 import { createPublicClient, getAddress } from "viem";
 import { mainnet } from "viem/chains";
 import type { Address } from "../types";
-import type { Param } from "./encoders";
+import { quoteString } from "./serialize";
+import {
+  address,
+  type Bytes,
+  bytes,
+  type Address as EvmlAddress,
+  type Text,
+  text,
+} from "./value";
+
+type Rendered = string | Rendered[];
+type RenderedData = Text | Bytes | EvmlAddress | RenderedData[];
 
 /**
  * Render a bigint as an EVML number literal, compacting only to the eth
@@ -66,17 +77,17 @@ export function makeEnsResolver(module: {
  * become `@ens(name)` when a primary name exists, numbers compact to
  * e18/e9 notation, arrays and tuples recurse into nested arrays.
  */
-export async function renderAbiValue(
+export async function renderAbiData(
   param: AbiParameter,
   value: unknown,
   resolveEns: EnsResolver,
-): Promise<Param> {
+): Promise<RenderedData> {
   const arrayMatch = param.type.match(/^(.*)\[\d*\]$/);
   if (arrayMatch) {
     const elements = Array.isArray(value) ? value : [];
     return Promise.all(
       elements.map((element) =>
-        renderAbiValue({ ...param, type: arrayMatch[1] }, element, resolveEns),
+        renderAbiData({ ...param, type: arrayMatch[1] }, element, resolveEns),
       ),
     );
   }
@@ -89,29 +100,42 @@ export async function renderAbiValue(
         const field = Array.isArray(value)
           ? value[i]
           : (value as Record<string, unknown>)?.[component.name ?? i];
-        return renderAbiValue(component, field, resolveEns);
+        return renderAbiData(component, field, resolveEns);
       }),
     );
   }
 
   if (param.type === "address") {
-    const address = getAddress(value as string);
-    const name = await resolveEns(address);
-    return name ? `@ens(${name})` : address;
+    const target = getAddress(value as string);
+    const name = await resolveEns(target);
+    return name ? text(`@ens(${name})`) : address(target);
   }
 
   if (param.type.startsWith("uint") || param.type.startsWith("int")) {
-    return formatCompactNumber(value as bigint);
+    return text(formatCompactNumber(BigInt(value as number | bigint)));
   }
 
   if (param.type === "bool") {
-    return value ? "true" : "false";
+    return text(value ? "true" : "false");
   }
 
   if (param.type === "string") {
-    return `"${value}"`;
+    return text(quoteString(String(value), '"'));
   }
 
-  // bytes/bytesN and anything else: hex or plain string form as-is
-  return String(value);
+  // A twenty-byte payload must not be reclassified as an address.
+  return param.type.startsWith("bytes")
+    ? bytes(String(value))
+    : text(String(value));
+}
+
+/** Receipt summaries consume the rendered spelling, without EVML tags. */
+export async function renderAbiValue(
+  param: AbiParameter,
+  value: unknown,
+  resolveEns: EnsResolver,
+): Promise<Rendered> {
+  const spelling = (item: RenderedData): Rendered =>
+    Array.isArray(item) ? item.map(spelling) : item.value;
+  return spelling(await renderAbiData(param, value, resolveEns));
 }

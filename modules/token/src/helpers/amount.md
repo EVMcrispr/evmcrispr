@@ -4,7 +4,7 @@ title: "@token:amount"
 
 Convert a human-readable token amount to its base unit (applying decimals).
 
-**On-chain (`@token:amount!`)**: Scales against a live `decimals()` read rather than a build-time constant.
+**On-chain (`@token:amount!`)**: Uses the input’s decimal scale and a live `decimals()` read, dropping any fraction of a base unit after conversion.
 
 **Returns**: `number`
 
@@ -44,17 +44,15 @@ What is smaller than a base unit is dropped, never rounded up:
 
 ## On-chain face (@amount!)
 
-Scale a human-readable amount into base units against the LIVE
-decimals() read: `mul(amount, exp(10, decimals))`, or, for an amount with
-decimals, one exact `mulDiv` that drops what is smaller than a base unit. The native token's decimals are a chain
-constant, so a native @amount! folds at build time.
+The token address and amount can both come from a live read. A raw unsigned
+integer counts whole tokens. A scaled helper result carries its own unit.
+For example, a value of 1.23456789 at 18 decimals becomes 1234567 base
+units at six decimals. A single `mulDiv` drops only the final remainder.
 
-The token may also be a `::!` call that returns its address: the read
-is then made against whatever address that call returns when the
-assertion runs.
-
-The amount may be live too, a `::!` call or an on-chain helper yielding
-a whole number of tokens: base units are then `mul(amount, exp(10,
-decimals))`. A fractional amount has to be written out.
+An ERC-20 supplies its decimals at assertion time. Only the first word
+is used and powers of ten above 10^77 cannot fit in one word. The chain
+supplies native currency decimals, so a known native amount folds when
+the script is built. A live token address that resolves to zero also
+uses the native currency decimals.
 
 #

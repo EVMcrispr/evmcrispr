@@ -11,25 +11,20 @@ export interface AaveStyleMarket {
   providers: Record<number, Address>;
 }
 
-interface ResolvedMarket {
+export interface ResolvedMarket {
   pool: Address;
-  oracle: Address;
+  name: string;
+  chainId: number;
+  provider: Address;
 }
 
-// Keyed by market name + chainId; a fork shares its chain's id and resolves
-// the same market, so caching across interpreters is safe.
-const markets = new Map<string, ResolvedMarket>();
-
-/** Resolve a market's Pool and Oracle through its pinned provider. */
+/** Resolve once per operation. A fork or a provider upgrade can change
+ * the pool even when the market name and chain id stay the same. */
 export async function getMarket(
   module: Module,
   market: AaveStyleMarket,
   chainId: number,
 ): Promise<ResolvedMarket> {
-  const key = `${market.name}:${chainId}`;
-  const cached = markets.get(key);
-  if (cached) return cached;
-
   const provider = market.providers[chainId];
   if (!provider) {
     throw new ErrorException(
@@ -37,41 +32,48 @@ export async function getMarket(
     );
   }
   const client = await module.getClient();
-  const [pool, oracle] = await Promise.all([
-    client.readContract({
-      address: provider,
-      abi: providerAbi,
-      functionName: "getPool",
-    }),
-    client.readContract({
-      address: provider,
-      abi: providerAbi,
-      functionName: "getPriceOracle",
-    }),
-  ]);
-  const resolved = { pool, oracle };
-  markets.set(key, resolved);
-  return resolved;
+  const pool = await client.readContract({
+    address: provider,
+    abi: providerAbi,
+    functionName: "getPool",
+  });
+  if (pool === zeroAddress)
+    throw new ErrorException(
+      `No pool for ${market.name} on ${chainLabel(chainId)}`,
+    );
+  return { pool, name: market.name, chainId, provider };
+}
+
+/** Only price-dependent helpers need the oracle. */
+export async function getOracle(module: Module, market: ResolvedMarket) {
+  const oracle = await (await module.getClient()).readContract({
+    address: market.provider,
+    abi: providerAbi,
+    functionName: "getPriceOracle",
+  });
+  if (oracle === zeroAddress)
+    throw new ErrorException(
+      `No price oracle for ${market.name} on ${chainLabel(market.chainId)}`,
+    );
+  return oracle;
 }
 
 /** Read a token's reserve data, failing clearly when it is not listed. */
 export async function readReserve(
   module: Module,
-  market: AaveStyleMarket,
-  chainId: number,
+  market: ResolvedMarket,
   token: Address,
 ) {
-  const { pool } = await getMarket(module, market, chainId);
   const client = await module.getClient();
   const reserve = await client.readContract({
-    address: pool,
+    address: market.pool,
     abi: poolAbi,
     functionName: "getReserveData",
     args: [token],
   });
   if (reserve.aTokenAddress === zeroAddress) {
     throw new ErrorException(
-      `${await tokenLabel(module, token)} is not listed on ${market.name} on ${chainLabel(chainId)}`,
+      `${await tokenLabel(module, token)} is not listed on ${market.name} on ${chainLabel(market.chainId)}`,
     );
   }
   return reserve;
@@ -80,12 +82,11 @@ export async function readReserve(
 /** Current variable debt of `account` in `token`, in base units. */
 export async function readVariableDebt(
   module: Module,
-  market: AaveStyleMarket,
-  chainId: number,
+  market: ResolvedMarket,
   account: Address,
   token: Address,
 ): Promise<bigint> {
-  const reserve = await readReserve(module, market, chainId, token);
+  const reserve = await readReserve(module, market, token);
   const client = await module.getClient();
   return client.readContract({
     address: reserve.variableDebtTokenAddress,

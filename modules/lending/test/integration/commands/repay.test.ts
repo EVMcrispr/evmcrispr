@@ -1,7 +1,15 @@
 import "../../setup";
-import { expect, TEST_ACCOUNT_ADDRESS } from "@evmcrispr/test-utils";
-import { describeCommand } from "@evmcrispr/test-utils/evml";
-import { decodeFunctionData, parseAbi } from "viem";
+import { it } from "bun:test";
+import {
+  expect,
+  getPublicClient,
+  getTransports,
+  getWalletClients,
+  TEST_ACCOUNT_ADDRESS,
+} from "@evmcrispr/test-utils";
+import { describeCommand, evml, Interpreter } from "@evmcrispr/test-utils/evml";
+import { decodeFunctionData, maxUint256, parseAbi } from "viem";
+import { withNexus } from "../../../../../packages/test-utils/src/onchain/smart-account";
 import { AAVE_POOL, SOME_ADDRESS, WXDAI } from "../../fixtures";
 
 const poolAbi = parseAbi([
@@ -20,6 +28,20 @@ describeCommand("repay", {
   module: "lending",
   preamble: "load lending",
   cases: [
+    {
+      name: "repays the numeric full-debt sentinel with a bounded allowance",
+      script: `load sim
+sim:fork --using revm (
+  sim:set-balance @me 20000e18
+  exec ${WXDAI} deposit() --value 10000e18
+  lending:supply 5000e18 ${WXDAI}
+  lending:borrow 1000e18 ${WXDAI}
+  lending:repay ${maxUint256} ${WXDAI}
+  sim:expect @bool(@lending:debt(@me ${WXDAI}) == 0)
+  sim:expect @bool(@get(${WXDAI} "allowance(address,address)(uint256)" @me ${AAVE_POOL}) < 2e18)
+)`,
+      validate: () => {},
+    },
     {
       name: "repays an explicit amount with an exact auto-approve",
       script: `lending:repay 100e18 ${WXDAI}`,
@@ -56,6 +78,16 @@ describeCommand("repay", {
   ],
   errorCases: [
     {
+      name: "checks decimal text before approving a partial repayment",
+      script: `lending:repay "2.5" ${WXDAI}`,
+      error: "whole number",
+    },
+    {
+      name: "checks the numeric full-debt sentinel before approving on behalf of someone else",
+      script: `lending:repay ${maxUint256} ${WXDAI} --on-behalf-of ${SOME_ADDRESS}`,
+      error: "does not accept `max` together with --on-behalf-of",
+    },
+    {
       name: "should reject `max` when the account has no variable debt",
       script: `lending:repay max ${WXDAI}`,
       error: "no variable",
@@ -78,3 +110,32 @@ describeCommand("repay", {
     },
   ],
 });
+
+it("an explicit live repayment cannot turn into an unlimited approval", async () => {
+  await withNexus(getPublicClient(), getWalletClients()[0], async (address) => {
+    const interpreter = new Interpreter(evml.registry, {
+      account: address,
+      chainId: 100,
+      transports: getTransports(),
+    });
+    await interpreter.interpret(`load lending
+load sim
+sim:fork --using revm (
+  sim:set-balance @me 20000e18
+  exec ${WXDAI} deposit() --value 10000e18
+  lending:supply 5000e18 ${WXDAI}
+  lending:borrow 1000e18 ${WXDAI}
+  exec ${WXDAI} approve(address,uint256) ${SOME_ADDRESS} ${maxUint256}
+  batch !(
+    lending:repay ${WXDAI}::!{allowance(address,address)(uint256) @sender ${SOME_ADDRESS}} ${WXDAI}
+  ) -?!> $failed
+  sim:expect $failed
+  sim:expect @bool(@lending:debt(@me ${WXDAI}) >= 1000e18)
+  sim:expect @bool(@get(${WXDAI} "allowance(address,address)(uint256)" @me ${AAVE_POOL}) == 0)
+  batch !(
+    lending:repay max ${WXDAI}
+  )
+  sim:expect @bool(@lending:debt(@me ${WXDAI}) == 0)
+)`);
+  });
+}, 30000);

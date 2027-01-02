@@ -69,6 +69,8 @@ bridges:bridge 1e18 0x0000000000000000000000000000000000000000 to optimism --usi
 
 `LayerZero` and `CCIP` are never chosen implicitly — whether a given token is an OFT or has a CCIP pool is only knowable at runtime — so request them with `--using`.
 
+`--max-fee` limits the fee deducted from the bridged token. Native messaging charges are separate. Across uses known equivalent tokens with the same base units. Its quote must agree with the requested token, source pool and amount after fees. LayerZero uses the quoted delivery amount as the minimum and refuses a zero output.
+
 ## Tracking a transfer
 
 Once the transaction is mined, the command's status box follows the transfer until it arrives, until it needs a `bridges:claim`, or until the only thing left is a wait of more than an hour, which it gives the date of. The rest of the script does not wait for it, but the run stays open while it follows: stop it whenever you like, the transfer goes on.

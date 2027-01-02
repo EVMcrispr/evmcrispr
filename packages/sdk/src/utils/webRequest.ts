@@ -14,6 +14,7 @@ export interface WebRequest {
   /** Sent as a form, with POST unless `method` says otherwise. */
   form?: URLSearchParams;
   timeout?: number;
+  signal?: AbortSignal;
 }
 
 /** A service answered with an error, or with something that is not JSON. */
@@ -55,12 +56,15 @@ export async function fetchJson<T = any>(
     json,
     form,
     timeout = ANSWER_TIMEOUT,
+    signal,
   }: WebRequest,
 ): Promise<T> {
+  signal?.throwIfAborted();
   const sent = json === undefined ? form : JSON.stringify(json);
   let response: Response;
   let body: string;
   try {
+    const deadline = AbortSignal.timeout(timeout);
     response = await fetch(url, {
       method: method ?? (sent === undefined ? "GET" : "POST"),
       headers: {
@@ -69,16 +73,18 @@ export async function fetchJson<T = any>(
         ...headers,
       },
       ...(sent === undefined ? {} : { body: sent }),
-      signal: AbortSignal.timeout(timeout),
+      signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
     });
     body = await response.text();
   } catch (err) {
+    signal?.throwIfAborted();
     throw new ErrorException(
       (err as Error)?.name === "TimeoutError"
         ? `${service} did not answer in ${timeout / 1000} seconds`
         : `${service} could not be reached: ${err instanceof Error ? err.message : err}`,
     );
   }
+  signal?.throwIfAborted();
   if (!response.ok)
     throw new WebRequestError(
       `${service} answered with an error (HTTP ${response.status})${detailOf(body)}`,
@@ -98,7 +104,7 @@ export async function fetchJson<T = any>(
 export async function fetchGraphql<T = any>(
   url: string,
   query: { query: string; variables?: Record<string, unknown> },
-  request: Pick<WebRequest, "service" | "headers" | "timeout">,
+  request: Pick<WebRequest, "service" | "headers" | "timeout" | "signal">,
 ): Promise<T> {
   const answer = await fetchJson<{
     data: T;

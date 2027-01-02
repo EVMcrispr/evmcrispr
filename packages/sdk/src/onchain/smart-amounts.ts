@@ -1,25 +1,38 @@
 import type { AbiFunction, AbiParameter, Address } from "viem";
-import { parseAbiItem } from "viem";
+import { maxUint256, parseAbiItem } from "viem";
 import { ErrorException } from "../errors";
 import type { Module } from "../Module";
 import { Num } from "../utils/Num";
+import { isTagged, named, tupleNames } from "../utils/value";
 import { canonicalArgSpec } from "./collections";
-import { formatParamType, lensSelectData } from "./compile";
+import { constOperand, formatParamType, lensSelectData } from "./compile";
 import { buildCall, callParam, headWords, isDynamicParam } from "./construct";
 import { encodeNav, encodePick, encodeResolve, LEN_STEP } from "./core";
 import { constraint, staticCallParam, targetParam } from "./erc8211";
-import { getSmartCompileContext, runtimeValue, smartValueParam } from "./smart";
-import { isRuntimeValue, type RuntimeValue } from "./smart-types";
+import { scopeLive } from "./live";
+import {
+  checkBatch,
+  getSmartCompileContext,
+  runtimeValue,
+  smartValueParam,
+} from "./smart";
+import { isRuntimeValue, type Live } from "./smart-types";
+import type { CompileCtx } from "./types";
 import { constrainWord } from "./word-constraints";
+export type SmartAmount = bigint | Live;
 
-export type SmartAmount = bigint | RuntimeValue;
+export function amountOperand(ctx: CompileCtx, value: SmartAmount) {
+  if (!isRuntimeValue(value)) return constOperand(Num.fromBigInt(value));
+  checkBatch(value, ctx.interpreters.batchContext?.smartState?.plan.salt);
+  return value;
+}
 
 /** Select a typed runtime tuple/array element without evaluating it at build time. */
 export function smartValueElement(
   module: Module,
-  value: RuntimeValue,
+  value: Live,
   index: number,
-): RuntimeValue {
+): Live {
   const match = value.abiType.type.match(/\[(\d*)\]$/);
   const element =
     value.abiType.type === "tuple"
@@ -45,10 +58,11 @@ export function smartValueElement(
     );
   const ctx = getSmartCompileContext(module);
   if (!ctx) throw new ErrorException("runtime arrays require a smart batch");
+  checkBatch(value, ctx.interpreters.batchContext?.smartState?.plan.salt);
   return runtimeValue(
     staticCallParam(
       ctx.core,
-      encodeNav(value.operand.param, `(${formatParamType(value.abiType)})`, [
+      encodeNav(value.param, `(${formatParamType(value.abiType)})`, [
         0n,
         BigInt(index),
       ]),
@@ -58,19 +72,17 @@ export function smartValueElement(
   );
 }
 
-export function smartArrayLength(
-  module: Module,
-  value: RuntimeValue,
-): SmartAmount {
+export function smartArrayLength(module: Module, value: Live): SmartAmount {
   const match = value.abiType.type.match(/\[(\d*)\]$/);
   if (!match) throw new ErrorException("expected a runtime array");
-  if (match[1]) return BigInt(match[1]);
   const ctx = getSmartCompileContext(module);
   if (!ctx) throw new ErrorException("runtime arrays require a smart batch");
+  checkBatch(value, ctx.interpreters.batchContext?.smartState?.plan.salt);
+  if (match[1]) return BigInt(match[1]);
   return runtimeValue(
     staticCallParam(
       ctx.core,
-      encodeNav(value.operand.param, `(${formatParamType(value.abiType)})`, [
+      encodeNav(value.param, `(${formatParamType(value.abiType)})`, [
         0n,
         LEN_STEP,
       ]),
@@ -86,16 +98,29 @@ export async function snapshotSmartValue(
   value: any,
 ): Promise<any> {
   if (isRuntimeValue(value)) {
-    if (value.output) return value;
+    if (value.output) {
+      checkBatch(
+        value,
+        getSmartCompileContext(module)?.interpreters.batchContext?.smartState
+          ?.plan.salt,
+      );
+      return value;
+    }
     return snapshotSmartAmount(module, value);
   }
   if (Array.isArray(value)) {
     const result = [];
     for (const item of value)
       result.push(await snapshotSmartValue(module, item));
-    return result;
+    const names = tupleNames(value);
+    return names ? named(result, names) : result;
   }
-  if (value && typeof value === "object" && !(value instanceof Num)) {
+  if (
+    value &&
+    typeof value === "object" &&
+    !(value instanceof Num) &&
+    !isTagged(value)
+  ) {
     const result: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value))
       result[key] = await snapshotSmartValue(module, item);
@@ -103,10 +128,21 @@ export async function snapshotSmartValue(
   }
   return value;
 }
-export function positiveRuntimeAmount(
+
+/** A live value as the EVM type a definition declares. One that may not fit is
+ *  checked when the batch runs, which reverts if it does not. */
+export function smartValueAs(
   module: Module,
-  value: RuntimeValue,
-): RuntimeValue {
+  type: AbiParameter,
+  value: Live,
+): Live {
+  if (formatParamType(type) === formatParamType(value.abiType)) return value;
+  const ctx = getSmartCompileContext(module);
+  if (!ctx) throw new ErrorException("runtime values require a smart batch");
+  return runtimeValue(smartValueParam(ctx, type, value), type, value.batchId);
+}
+
+export function positiveRuntimeAmount(module: Module, value: Live): Live {
   const ctx = getSmartCompileContext(module);
   if (!ctx) throw new ErrorException("runtime amounts require a smart batch");
   const param = smartValueParam(ctx, { type: "uint256" }, value);
@@ -170,9 +206,13 @@ function amountOf(
   } catch {
     throw new ErrorException(`${name} must be ${expected}, got ${value}`);
   }
+  if ((typeof value === "string" || isTagged(value)) && !number.isInteger())
+    throw new ErrorException(`${name} must be a whole number, got ${value}`);
   const amount = number.toBigInt();
   if (amount <= 0n)
     throw new ErrorException(`${name} must be greater than zero`);
+  if (amount > maxUint256)
+    throw new ErrorException(`${name} must fit in a uint256`);
   return amount;
 }
 
@@ -182,7 +222,7 @@ export function smartRead(
   signature: string,
   args: unknown[],
   output: AbiParameter = { type: "uint256" },
-): RuntimeValue {
+): Live {
   const ctx = getSmartCompileContext(module);
   if (!ctx) throw new ErrorException("runtime reads require a smart batch");
   const fn = parseAbiItem(`function ${signature}`) as AbiFunction;
@@ -223,39 +263,29 @@ export async function smartArithmetic(
   const ctx = getSmartCompileContext(module);
   if (!ctx)
     throw new ErrorException("runtime arithmetic requires a smart batch");
-  const { compileCheckedExpr, operandNode, constOperand } = await import(
-    "./compile"
-  );
+  const { compileCheckedExpr, operandNode } = await import("./compile");
   const { NodeType } = await import("../types");
   const operand = await compileCheckedExpr(ctx, [
-    operandNode(
-      isRuntimeValue(left) ? left.operand : constOperand(Num.fromBigInt(left)),
-    ),
+    operandNode(amountOperand(ctx, left)),
     { type: NodeType.Bareword, value: operator === "/" ? "//" : operator },
-    operandNode(
-      isRuntimeValue(right)
-        ? right.operand
-        : constOperand(Num.fromBigInt(right)),
-    ),
+    operandNode(amountOperand(ctx, right)),
   ]);
-  if (operand.kind !== "call")
+  if (!isRuntimeValue(operand))
     throw new ErrorException("expected a runtime arithmetic result");
-  return runtimeValue(
-    operand.param,
-    { type: operand.cat === "Int" ? "int256" : "uint256" },
-    ctx.interpreters.batchContext!.smartState!.plan.salt,
+  return scopeLive(
     operand,
+    ctx.interpreters.batchContext!.smartState!.plan.salt,
   );
 }
 
 /** Apply a protocol range to the resolved word without evaluating a preview. */
 export function boundedRuntimeAmount(
   module: Module,
-  value: RuntimeValue,
+  value: Live,
   min: bigint,
   max: bigint,
   abiType = "uint256",
-): RuntimeValue {
+): Live {
   const ctx = getSmartCompileContext(module);
   if (!ctx) throw new ErrorException("runtime amounts require a smart batch");
   const param = smartValueParam(ctx, { type: abiType }, value);
@@ -282,7 +312,7 @@ export function smartReadOutput(
   signature: string,
   args: unknown[],
   index: number,
-): RuntimeValue {
+): Live {
   const ctx = getSmartCompileContext(module);
   if (!ctx) throw new ErrorException("runtime reads require a smart batch");
   const fn = parseAbiItem(`function ${signature}`) as AbiFunction;
@@ -298,7 +328,7 @@ export function smartReadOutput(
     .reduce((total, p) => total + (isDynamicParam(p) ? 1 : headWords(p)), 0);
   // Pick validates returndata length; it cannot turn short data into a stale value.
   return runtimeValue(
-    staticCallParam(ctx.core, encodePick(base.operand.param, BigInt(word))),
+    staticCallParam(ctx.core, encodePick(base.param, BigInt(word))),
     output,
     base.batchId,
   );
@@ -338,12 +368,12 @@ export function smartReadLens(
   signature: string,
   args: unknown[],
   slots: unknown[],
-): RuntimeValue {
+): Live {
   const ctx = getSmartCompileContext(module);
   if (!ctx) throw new ErrorException("runtime reads require a smart batch");
   const fn = parseAbiItem(`function ${signature}`) as AbiFunction;
   const base = smartRead(module, target, signature, args);
-  const lens = lensSelectData(base.operand.param, fn.outputs, slots, signature);
+  const lens = lensSelectData(base.param, fn.outputs, slots, signature);
   return runtimeValue(
     staticCallParam(ctx.core, lens.data),
     lens.terminal,
@@ -375,14 +405,9 @@ export async function assertSmartComparison(
   if (!ctx)
     throw new ErrorException("runtime assertions require a smart batch");
   const { compileAssertion, assertionAction } = await import("./assertion");
-  const { operandNode, constOperand } = await import("./compile");
+  const { operandNode } = await import("./compile");
   const { NodeType } = await import("../types");
-  const node = (value: SmartAmount) =>
-    operandNode(
-      isRuntimeValue(value)
-        ? value.operand
-        : constOperand(Num.fromBigInt(value)),
-    );
+  const node = (value: SmartAmount) => operandNode(amountOperand(ctx, value));
   const compiled = await compileAssertion(ctx, {
     call: node(left),
     operator,

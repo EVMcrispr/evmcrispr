@@ -285,6 +285,7 @@ describe("collectSuggestions", () => {
 
 describe("amount helpers", () => {
   it("lowers the floor by the tolerance on the change, rounded against the user", () => {
+    expect(floorAfter(0n, 10000n, 1.005)).toBe(9899n);
     expect(floorAfter(1000n, 900n, 1)).toBe(899n); // lost 100, allow 1 more
     expect(floorAfter(900n, 1000n, 1)).toBe(999n); // gained 100, allow 1 less
     expect(floorAfter(500n, 500n, 1)).toBe(500n); // unmoved: no decrease
@@ -1364,6 +1365,9 @@ describe("the token list", () => {
   ];
 
   it("resolves a symbol to the first entry of the chain", () => {
+    expect(
+      symbolInList(tokens, 100, "XDAI", "0x1234" as Address),
+    ).toBeUndefined();
     expect(tokenInList(tokens, 100, "DAI")).toBe(OTHER);
     expect(tokenInList(tokens, 1, "DAI")).toBe(TOKEN);
     expect(tokenInList(tokens, 100, "WETH")).toBeUndefined();

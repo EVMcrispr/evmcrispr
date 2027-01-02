@@ -1,6 +1,6 @@
 import "../setup";
 import { beforeAll, describe, it } from "bun:test";
-import type { Action, Address } from "@evmcrispr/sdk";
+import type { Action } from "@evmcrispr/sdk";
 import {
   BindingsSpace,
   isTransactionAction,
@@ -20,7 +20,7 @@ import {
   Interpreter,
   progressOf,
 } from "@evmcrispr/test-utils/evml";
-import type { Hex, PublicClient, WalletClient } from "viem";
+import type { Address, Hex, PublicClient, WalletClient } from "viem";
 import {
   concatHex,
   encodeFunctionData,
@@ -37,8 +37,10 @@ import { gnosis } from "viem/chains";
 import {
   COMPATIBILITY_FALLBACK_HANDLER,
   DELAY_MASTERCOPIES,
+  MODULE_PROXY_FACTORY,
   ROLES_MASTERCOPIES,
   SAFE_L2_SINGLETON,
+  SAFE_MIGRATION,
   SAFE_PROXY_FACTORY,
   SCOPE_GUARD_MASTERCOPIES,
 } from "../../src/addresses";
@@ -292,6 +294,22 @@ describe("Safe > integration", () => {
 
     expect(await getOwners()).to.eql([ownerB, ownerA]);
     expect(await getThreshold()).to.equal(1n);
+  });
+
+  it("does not round a Delay cooldown or expiration into a disabled limit", async () => {
+    const target = await deploy141(handler141, deploySalt + 301n);
+    for (const [args, label] of [
+      ["@num(1 / 2)", "<cooldown>"],
+      ["3600 @num(-1 / 2)", "[expiration]"],
+    ]) {
+      const error = await run(
+        `load safe\nsafe:propose-offline $tx ${target} (\n  safe:install-delay ${args}\n)`,
+      ).then(
+        () => "",
+        (e: Error) => e.message,
+      );
+      expect(error).to.include(`${label} must not round to zero`);
+    }
   });
 
   it("executes a multi-action block via MultiSendCallOnly and installs a Delay modifier", async () => {
@@ -883,10 +901,20 @@ describe("Safe > integration", () => {
     expect(serviceState.proposals).to.have.lengthOf(0);
     // Anyone can post locally signed JSON to the queue: the first owner
     // signature proposes, the rest become confirmations — no wallet prompt.
-    await run(
-      `load safe\nsafe:propose ${localSafe} ${JSON.stringify(second)}`,
-      ownerD,
+    const proposal = `load safe\nsafe:propose ${localSafe} ${JSON.stringify(second)}`;
+    const dry = new Interpreter(evml.registry, {
+      chainId: gnosis.id,
+      account: ownerD,
+      transports: getTransports(),
+    });
+    const error = await dry.interpret(proposal).then(
+      () => "",
+      (e: Error) => e.message,
     );
+    expect(serviceState.proposals).to.have.length(0);
+    expect(serviceState.confirmations).to.have.length(0);
+    expect(error).to.include("dry run");
+    await run(proposal, ownerD);
     expect(serviceState.proposals).to.have.length(1);
     expect(serviceState.proposals[0].contractTransactionHash).to.equal(
       onChainHash,
@@ -1654,6 +1682,50 @@ describe("Safe > integration", () => {
     );
   });
 
+  async function withoutCode(address: Address, check: () => Promise<void>) {
+    const code = await client.getCode({ address });
+    if (!code || code === "0x")
+      throw new Error(`Fixture missing at ${address}`);
+    const setCode = (value: Hex) =>
+      client.request({
+        method: "anvil_setCode",
+        params: [address, value],
+      } as never);
+    await setCode("0x");
+    try {
+      await check();
+    } finally {
+      await setCode(code);
+    }
+  }
+
+  for (const [part, address, salt] of [
+    ["SafeMigration", SAFE_MIGRATION, 451n],
+    ["L2 singleton", SAFE_L2_SINGLETON, 452n],
+    ["fallback handler", COMPATIBILITY_FALLBACK_HANDLER, 453n],
+  ] as const) {
+    it(`refuses an upgrade without the ${part}`, async () => {
+      const target = await deploy141(handler141, deploySalt + salt);
+      await withoutCode(address, async () => {
+        const error = await run(
+          `load safe\nsafe:execute ${target} (\n  safe:upgrade\n)`,
+          ownerA,
+        ).then(
+          () => "",
+          (e) => String(e.message),
+        );
+        expect(error).to.include(part);
+        expect(
+          await client.readContract({
+            address: target,
+            abi: safeAbi,
+            functionName: "nonce",
+          }),
+        ).to.equal(0n);
+      });
+    });
+  }
+
   it("upgrades a v1.4.1 Safe to v1.5.0 through SafeMigration", async () => {
     const slot = async (address: Address, s: Hex) =>
       getAddress(
@@ -1878,6 +1950,24 @@ describe("Safe > integration", () => {
       expect(await moduleEnabled(target, module)).to.be.false;
       await run(`${script} --allow-new-modules ${module}`);
       expect(await moduleEnabled(target, module)).to.be.true;
+    });
+
+    it("refuses a module installation without the Zodiac factory", async () => {
+      const target = await deploy141(handler141, deploySalt + 454n);
+      const roles = predictZodiacModuleAddress(
+        await pickDeployedMastercopy(client, ROLES_MASTERCOPIES, "Roles"),
+        encodeSetUp("address owner, address avatar, address target", [
+          target,
+          target,
+          target,
+        ]),
+        7n,
+      );
+      await withoutCode(MODULE_PROXY_FACTORY, async () => {
+        const script = `load safe\nsafe:execute ${target} (\n  safe:install-roles --salt 7\n) --allow-new-modules ${roles}`;
+        expect(await refusal(script)).to.include("ModuleProxyFactory");
+        expect(await moduleEnabled(target, roles)).to.be.false;
+      });
     });
 
     it("installs a Roles modifier that only the Safe controls", async () => {

@@ -3,17 +3,31 @@ import {
   BindingsSpace,
   chainArgType,
   ErrorException,
+  isTagged,
   readConfigValue,
   tokenSymbolCompletions,
   viemChainById,
 } from "@evmcrispr/sdk";
+import { isAddress } from "viem";
 
 export { resolveChainId } from "@evmcrispr/sdk";
 
 const { MODULE } = BindingsSpace;
 
 export const tokenSymbolArgType: CustomArgTypes[string] = {
-  validate(name, value) {
+  validate(name, input) {
+    if (
+      isTagged(input) &&
+      input.kind === "Text" &&
+      isAddress(input.value, { strict: false })
+    )
+      throw new ErrorException(
+        `${name} must be a token symbol or an address, got text`,
+      );
+    const value =
+      isTagged(input) && (input.kind === "Text" || input.kind === "Address")
+        ? input.value
+        : input;
     if (typeof value !== "string") {
       throw new ErrorException(`${name} must be a string, got ${value}`);
     }
@@ -40,7 +54,9 @@ export const types: CustomArgTypes = {
   chain: chainArgType,
   "token-symbol": tokenSymbolArgType,
   module: {
-    validate(name, value) {
+    validate(name, input) {
+      const value =
+        isTagged(input) && input.kind === "Text" ? input.value : input;
       if (typeof value !== "string") {
         throw new ErrorException(`${name} must be a string, got ${value}`);
       }
@@ -70,7 +86,7 @@ export const types: CustomArgTypes = {
       }
     },
     async resolve(rawValue, ctx) {
-      const moduleData = ctx.cache.getBindingValue(rawValue, MODULE);
+      const moduleData = ctx.bindings.getBindingValue(rawValue, MODULE);
       if (!moduleData) return [];
 
       return [{ type: MODULE, identifier: rawValue, value: moduleData }];

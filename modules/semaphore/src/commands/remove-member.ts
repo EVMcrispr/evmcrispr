@@ -8,13 +8,13 @@ import {
   ErrorException,
   encodeAction,
   Num,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import type Semaphore from "..";
 import { getGroupMembers } from "../utils/members";
 import { parseGroupId, requireSemaphore } from "../utils/semaphore";
 
-export default defineCommand<Semaphore>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -32,7 +32,7 @@ export default defineCommand<Semaphore>({
     { name: "from", type: "keyword" },
     { name: "group", type: "number", description: "Group id" },
   ],
-  async run(module, { commitment, group }, { report }) {
+  async run(module: Semaphore, { commitment, group }, { report }) {
     const { address } = await requireSemaphore(module);
     const groupId = parseGroupId(group);
     const target = parseFieldInput(commitment, "commitment");
@@ -46,7 +46,7 @@ export default defineCommand<Semaphore>({
     }
     const { siblings } = leanProof(members, index, h);
     return report
-      .task(words`Remove a member from group ${groupId}`)
+      .task(phrase("Remove a member from group $group", { group: groupId }))
       .send(
         "remove the member",
         encodeAction(address, "removeMember(uint256,uint256,uint256[])", [

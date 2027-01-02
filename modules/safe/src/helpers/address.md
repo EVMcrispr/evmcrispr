@@ -2,7 +2,7 @@
 title: "@safe:address"
 ---
 
-Predict the single-owner Safe address for safe:new with a deployment salt nonce, without RPC access. The address is the same on every chain.
+Predict the single-owner Safe address for safe:new using the deployment contracts on the selected chain.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
@@ -51,19 +51,16 @@ routed block, `@sender` supplies that block's execution account.
 ## Deployment configuration
 
 This helper predicts `safe:new owner --salt salt` with one owner and
-threshold 1. It uses the same Safe 1.5.0 L2 singleton, factory,
-compatibility fallback handler, and proxy creation code as the command.
-It does not predict deployments with multiple owners or another threshold.
+threshold 1. It reads singleton code over RPC to choose the same Safe
+1.5.0 deployment as the command. The canonical deployment takes priority.
+A chain with only the alternate CREATE2 deployment gives a different address.
+When neither singleton is present, prediction uses the canonical addresses.
+A prediction alone does not establish that the chain can deploy the Safe.
 
-The salt is a uint256 deployment value, **not** the Safe's transaction nonce
-returned by `@safe:nonce`. Changing the owner or salt changes the predicted
-address. Chains using the same deployment profile give the same address;
-EEZ's alternate factory, singleton and handler produce a different address.
-
-Prediction requires no RPC access and works inside batches and proposals.
-It does not deploy the Safe, check whether it exists, discover an official
-DAO treasury, or verify current ownership. Owners and threshold may change
-after deployment without changing this address.
+The salt is a uint256 deployment value, separate from the Safe transaction
+nonce returned by `@safe:nonce`. Prediction works inside batches and proposals.
+It does not check whether the Safe exists or who owns it now. Owners and
+threshold may change after deployment without changing this address.
 
 ## See Also
 

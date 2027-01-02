@@ -359,7 +359,7 @@ for (const modName of readdirSync(join(ROOT, "modules"))) {
       // Length: only bounded where the over-explanation grows, so a rich
       // off-chain description (the circom and noir helpers) stays free.
       const hasCompile =
-        content.startsWith("defineReadHelper") ||
+        /^define(Read|Value)Helper\b/.test(content) ||
         /(?<!\.)\bcompile\s*[:(]/.test(topLevel);
       if (hasCompile && desc && desc.length > DESC_MAX) {
         reportDesc(

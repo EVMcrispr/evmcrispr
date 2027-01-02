@@ -1,9 +1,9 @@
-import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
-import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
+import { defineCommand, ErrorException, phrase } from "@evmcrispr/sdk";
 import type AragonOSx from "..";
 import { resolveAdapter } from "../plugins/registry";
+import { proposalNumber } from "../utils/encode";
 
-export default defineCommand<AragonOSx>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "execute-proposal",
   description: "Execute a passed proposal on a governance plugin.",
@@ -15,12 +15,19 @@ export default defineCommand<AragonOSx>({
     },
     {
       name: "proposalId",
+      exactInteger: true,
       type: "number",
       runtime: true,
       description: "Proposal id",
     },
   ],
-  async run(module, { plugin: pluginIdentifier, proposalId }, { report }) {
+  async run(
+    module: AragonOSx,
+    { plugin: pluginIdentifierArg, proposalId },
+    { report },
+  ) {
+    const pluginIdentifier = String(pluginIdentifierArg);
+
     const { plugin } = module.resolvePlugin(
       pluginIdentifier,
       "execute-proposal",
@@ -35,14 +42,13 @@ export default defineCommand<AragonOSx>({
 
     return report
       .task(
-        words`Execute ${isRuntimeValue(proposalId) ? "a proposal" : `proposal ${proposalId}`}`,
+        phrase("Execute proposal $proposal", {
+          proposal: proposalId,
+        }),
       )
       .send(
         "execute",
-        adapter.buildExecute(
-          plugin.address,
-          isRuntimeValue(proposalId) ? proposalId : BigInt(proposalId),
-        ),
+        adapter.buildExecute(plugin.address, proposalNumber(proposalId)),
         { noun: "execution" },
       );
   },

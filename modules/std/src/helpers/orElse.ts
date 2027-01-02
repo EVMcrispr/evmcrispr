@@ -1,18 +1,15 @@
 import {
+  dataOf,
   defineHelper,
   ErrorException,
   isChainFailure,
   type Node,
   NodeType,
 } from "@evmcrispr/sdk";
-import {
-  compileOperand,
-  coreCall,
-  encodeOrElse,
-  materializeWord,
-} from "@evmcrispr/sdk/onchain";
-import { branchCompatible } from "@evmcrispr/sdk/onchain/compiler";
+import { encodeOrElse, isRuntimeValue, kindOf } from "@evmcrispr/sdk/onchain";
+import { compileTypedOperand } from "@evmcrispr/sdk/onchain/compiler";
 import type Std from "..";
+import { branchResult } from "../utils/branches";
 
 /** The first branch has to be something that can fail — a constant cannot,
  *  so its fallback would be unreachable code that reads as a safety net. */
@@ -21,8 +18,9 @@ const PROBEABLE = new Set<string>([
   NodeType.HelperFunctionExpression,
 ]);
 
-export default defineHelper<Std>({
+export default defineHelper({
   name: "orElse",
+  inTitles: true,
   description:
     "The value of the first read, or the second one when the first reverts.",
   compileDescription:
@@ -45,7 +43,7 @@ export default defineHelper<Std>({
       description: "The value to use when the first read reverts",
     },
   ],
-  async run(_module, { primary, fallback }, { interpreters }) {
+  async run(_module: Std, { primary, fallback }, { interpreters }) {
     const first = primary as Node | undefined;
     const second = fallback as Node | undefined;
     if (!first || !second) {
@@ -59,13 +57,13 @@ export default defineHelper<Std>({
       );
     }
     try {
-      return await interpreters.interpretNode(first);
+      return dataOf(await interpreters.interpretNode(first));
     } catch (err) {
       // A revert is the case this helper exists for. Anything else (no ABI,
       // unknown variable, unreachable node) is the script or the setup being
       // wrong, and silently taking the fallback would bury it.
       if (!isChainFailure(err)) throw err;
-      return await interpreters.interpretNode(second);
+      return dataOf(await interpreters.interpretNode(second));
     }
   },
   compile: async (ctx, node) => {
@@ -74,29 +72,16 @@ export default defineHelper<Std>({
         "@orElse! expects two branches, e.g. @orElse!($vault::!{previewRedeem(uint256)(uint256) 1e18} $vault::!{convertToAssets(uint256)(uint256) 1e18})",
       );
     }
-    const first = await compileOperand(ctx, node.args[0]);
-    if (first.kind !== "call") {
+    const read = await compileTypedOperand(ctx, node.args[0]);
+    if (!isRuntimeValue(read)) {
       throw new ErrorException(
         "@orElse! needs a live read as its first branch, got a build-time constant — a constant cannot revert, so the fallback would be unreachable",
       );
     }
-    const second = await compileOperand(ctx, node.args[1]);
+    const second = await compileTypedOperand(ctx, node.args[1]);
     if (
-      (first.cat === "Int" && second.cat === "Uint") ||
-      (first.cat === "Uint" && second.cat === "Int")
-    ) {
-      throw new ErrorException(
-        "@orElse! cannot mix signed and unsigned numeric branches; explicitly convert both branches to the same integer type",
-      );
-    }
-    if (!branchCompatible(first.cat, second.cat)) {
-      throw new ErrorException(
-        `@orElse! branches must resolve to the same kind of value, got ${first.cat} and ${second.cat} — the judge compares whichever one resolved`,
-      );
-    }
-    if (
-      second.kind === "const" &&
-      (second.cat === "String" || second.cat === "Bytes")
+      !isRuntimeValue(second) &&
+      (kindOf(second) === "String" || kindOf(second) === "Bytes")
     ) {
       // materializeWord encodes a constant as one raw word; a string or
       // bytes literal is not word-shaped, and the core splices words.
@@ -104,10 +89,6 @@ export default defineHelper<Std>({
         "@orElse! cannot use a string or bytes constant as its fallback — read it on-chain instead",
       );
     }
-    return coreCall(
-      ctx,
-      encodeOrElse(first.param, materializeWord(ctx, second)),
-      first.cat,
-    );
+    return branchResult(ctx, "@orElse!", read, second, encodeOrElse);
   },
 });

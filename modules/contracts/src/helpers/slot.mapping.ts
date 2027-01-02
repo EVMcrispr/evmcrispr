@@ -1,25 +1,20 @@
 import {
+  bytes,
   coerceArgType,
   defineHelper,
   ErrorException,
   isHexString,
-  NodeType,
+  isString,
   Num,
 } from "@evmcrispr/sdk";
-import type { BytesPart } from "@evmcrispr/sdk/onchain";
-import {
-  compileOperand,
-  concatParam,
-  hashParamOf,
-  isBangHelperNode,
-  wordPartParam,
-} from "@evmcrispr/sdk/onchain";
+import { kindOf, wordPartParam } from "@evmcrispr/sdk/onchain";
 import type { Hex } from "viem";
-import { concat, keccak256, pad, toHex } from "viem";
+import { pad, toHex } from "viem";
 import type Contracts from "..";
+import { compileMappingSlot, mappingSlot } from "../utils/mappingSlot";
 
 /** Encode a mapping key the way Solidity's storage layout does: value types
- *  are left-padded to 32 bytes; string/bytes keys hash as their raw bytes. */
+ *  are left-padded to 32 bytes. A string has a helper of its own. */
 function encodeKey(key: unknown): Hex {
   if (key instanceof Num) {
     if (!key.isInteger()) throw new ErrorException("key must be an integer");
@@ -29,23 +24,26 @@ function encodeKey(key: unknown): Hex {
   if (typeof key === "boolean") {
     return toHex(key ? 1n : 0n, { size: 32 });
   }
-  if (typeof key === "string" && isHexString(key)) {
+  if (isHexString(key)) {
     // Hex up to 32 bytes is a value-type key (address, bytes32, uintN);
-    // longer hex is a bytes-type key and hashes raw.
-    return key.length > 66 ? (key as Hex) : pad(key as Hex, { size: 32 });
+    // longer hex is a bytes-type key and hashes raw. A shorter bytes key
+    // cannot be told from a number, and is padded like one.
+    const hex = String(key) as Hex;
+    return hex.length > 66 ? hex : pad(hex, { size: 32 });
   }
-  if (typeof key === "string") {
-    return toHex(key);
-  }
+  if (isString(key))
+    throw new ErrorException(
+      "the key is a string: use @contracts:slot.mapping.string",
+    );
   throw new ErrorException("Cannot encode mapping key");
 }
 
-export default defineHelper<Contracts>({
+export default defineHelper({
   name: "slot.mapping",
   description:
     "Derive the storage slot of mapping[key] for a mapping declared at a base slot: keccak256(h(key) . base).",
   compileDescription:
-    "The base slot must be a constant; the key may be live. Reading the slot on-chain needs a target with an extsload-style getter.",
+    "The base slot must be a constant; the key may be a live word. Reading the slot needs an extsload-style getter.",
   returnType: "bytes32",
   args: [
     {
@@ -53,60 +51,36 @@ export default defineHelper<Contracts>({
       type: "bytes32",
       description: "Declared slot of the mapping",
     },
-    { name: "key", type: "any", description: "Mapping key" },
+    {
+      name: "key",
+      type: "any",
+      description: "Mapping key, of any type but string",
+    },
   ],
-  async run(_, { base, key }) {
-    return keccak256(concat([encodeKey(key), base as Hex]));
+  async run(_: Contracts, { base: { value: base }, key }) {
+    return bytes(mappingSlot(encodeKey(key), base as Hex));
   },
   // A live word key is ABI left-padded like encodeKey pads value types
-  // (two's-complement words match asUintN); a live string/bytes key
-  // contributes its decoded payload, like encodeKey hashing raw bytes.
-  // Either way the slot is keccak over one concatenation.
-  compile: async (ctx, node) => {
-    const [baseNode, keyNode] = node.args;
-    if (
-      !baseNode ||
-      baseNode.type === NodeType.CallExpression ||
-      isBangHelperNode(baseNode)
-    ) {
-      throw new ErrorException(
-        "@slot.mapping! base slot must be a constant — it names a position in a declared storage layout",
-      );
-    }
-    const base = pad(
-      String(
-        coerceArgType(
-          await ctx.interpreters.interpretNode(baseNode),
-          "bytes32",
-        ),
-      ) as Hex,
-      { size: 32 },
-    );
-    if (
-      !keyNode ||
-      (keyNode.type !== NodeType.CallExpression && !isBangHelperNode(keyNode))
-    ) {
-      const key = await ctx.interpreters.interpretNode(keyNode);
-      return {
-        kind: "const",
-        cat: "Bytes32",
-        value: keccak256(concat([encodeKey(key), base])),
-      };
-    }
-    const o = await compileOperand(ctx, keyNode);
-    if (o.kind !== "call") {
-      throw new ErrorException(
-        "@slot.mapping! could not compile the key — pass it as a plain constant",
-      );
-    }
-    const keyPart: BytesPart =
-      o.cat === "String" || o.cat === "Bytes"
-        ? o.param
-        : { param: wordPartParam(ctx, o.param), size: 32 };
-    return {
-      kind: "call",
-      param: hashParamOf(ctx, concatParam(ctx, [keyPart, base])),
-      cat: "Bytes32",
-    };
-  },
+  // (two's-complement words match asUintN). A live string or bytes key is
+  // refused: off-chain its type is not known, and one that reads as short
+  // hex would be padded there and hashed as it is here.
+  compile: (ctx, node) =>
+    compileMappingSlot(
+      ctx,
+      "slot.mapping",
+      node.args[0],
+      node.args[1],
+      encodeKey,
+      (key) => {
+        if (kindOf(key) === "String")
+          throw new ErrorException(
+            "@slot.mapping! the key is a string: use @contracts:slot.mapping.string!",
+          );
+        if (kindOf(key) === "Bytes")
+          throw new ErrorException(
+            "@slot.mapping! cannot take a live key of type bytes",
+          );
+        return { param: wordPartParam(ctx, key.param), size: 32 };
+      },
+    ),
 });

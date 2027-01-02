@@ -1,9 +1,20 @@
-import { defineHelper, ErrorException, isContract } from "@evmcrispr/sdk";
-import type { InputParam, Operand } from "@evmcrispr/sdk/onchain";
+import {
+  assertTypedDataIntegers,
+  defineHelper,
+  ErrorException,
+  isContract,
+} from "@evmcrispr/sdk";
+import type { InputParam, Scalar } from "@evmcrispr/sdk/onchain";
 import {
   compileOperand,
   encodeOrElse,
   encodePick,
+  firstWordParam,
+  fixedArg,
+  isLiveArg,
+  isRuntimeValue,
+  kindOf,
+  liveRead,
   rawParam,
   staticCallParam,
   toWord,
@@ -19,14 +30,12 @@ import {
   type Hex,
   hashMessage,
   hashTypedData,
-  isHex,
   parseAbi,
   type TypedDataDomain,
   verifyMessage,
   verifyTypedData,
 } from "viem";
 import type Std from "..";
-import { isLiveNode } from "../utils/abiParts";
 
 interface TypedDataPayload {
   types: Record<string, unknown>;
@@ -36,22 +45,24 @@ interface TypedDataPayload {
 }
 
 function tryParseTypedData(data: string): TypedDataPayload | null {
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(data) as Record<string, unknown>;
-    if (
-      parsed &&
-      typeof parsed === "object" &&
-      "types" in parsed &&
-      "primaryType" in parsed &&
-      "message" in parsed &&
-      typeof parsed.types === "object" &&
-      typeof parsed.primaryType === "string" &&
-      typeof parsed.message === "object"
-    ) {
-      return parsed as unknown as TypedDataPayload;
-    }
+    parsed = JSON.parse(data);
   } catch {
-    // not JSON, fall through to plain message
+    return null;
+  }
+  if (
+    parsed &&
+    typeof parsed === "object" &&
+    "types" in parsed &&
+    "primaryType" in parsed &&
+    "message" in parsed &&
+    typeof parsed.types === "object" &&
+    typeof parsed.primaryType === "string" &&
+    typeof parsed.message === "object"
+  ) {
+    assertTypedDataIntegers(data);
+    return parsed as TypedDataPayload;
   }
   return null;
 }
@@ -63,12 +74,14 @@ const ERC1271_ABI = parseAbi([
 // The ERC-1271 magic value, left-aligned in the returned bytes4 word.
 const ERC1271_MAGIC = `0x1626ba7e${"00".repeat(28)}` as Hex;
 
-export default defineHelper<Std>({
+export default defineHelper({
   name: "sigValid",
   description:
     "Verify a signature against an expected signer address. Auto-detects EIP-712 typed data (JSON) vs. plain message.",
   compileDescription:
     "Contract signers verify through ERC-1271 (the plain face cannot); the signer and message must be constants, and a delegated account verifies against its key.",
+  facesDiffer:
+    "off-chain it checks only the key of the signer, and on-chain it asks a signer that is a contract",
   returnType: "bool",
   args: [
     {
@@ -88,7 +101,14 @@ export default defineHelper<Std>({
       description: "Hex-encoded signature to verify",
     },
   ],
-  async run(_, { address, data, signature }) {
+  async run(
+    _: Std,
+    {
+      address: { value: address },
+      data: { value: data },
+      signature: { value: signature },
+    },
+  ) {
     const sig = signature as Hex;
     const addr = address as Hex;
     try {
@@ -128,13 +148,16 @@ export default defineHelper<Std>({
     if (!addrNode || !dataNode || !sigNode) {
       throw new ErrorException("@sigValid! expects (signer message signature)");
     }
-    if (isLiveNode(addrNode) || isLiveNode(dataNode)) {
+    if (isLiveArg(ctx, addrNode) || isLiveArg(ctx, dataNode)) {
       throw new ErrorException(
         "@sigValid! signer and message must be constants",
       );
     }
-    const address = getAddress(
-      String(await ctx.interpreters.interpretNode(addrNode)),
+    const address = await fixedArg(
+      ctx,
+      addrNode,
+      "@sigValid! signer",
+      "address",
     );
     const data = String(await ctx.interpreters.interpretNode(dataNode));
     const typed = tryParseTypedData(data);
@@ -149,22 +172,16 @@ export default defineHelper<Std>({
 
     let sigParam: InputParam | null = null;
     let sigConst: Hex | null = null;
-    if (isLiveNode(sigNode)) {
+    if (isLiveArg(ctx, sigNode)) {
       const o = await compileOperand(ctx, sigNode);
-      if (o.kind !== "call" || (o.cat !== "Bytes" && o.cat !== "String")) {
+      if (!isRuntimeValue(o) || kindOf(o) !== "Bytes") {
         throw new ErrorException(
           "@sigValid! a live signature must resolve a bytes value",
         );
       }
       sigParam = o.param;
     } else {
-      const v = await ctx.interpreters.interpretNode(sigNode);
-      if (typeof v !== "string" || !isHex(v)) {
-        throw new ErrorException(
-          "@sigValid! signature must be a hex bytes value",
-        );
-      }
-      sigConst = v as Hex;
+      sigConst = await fixedArg(ctx, sigNode, "@sigValid! signature", "bytes");
     }
 
     const client = await ctx.module.getClient();
@@ -176,11 +193,11 @@ export default defineHelper<Std>({
     // this is not a theoretical case.)
     const hasCode = await isContract(client, address);
 
-    const asBool = (eq: InputParam): Operand => ({
-      kind: "call",
-      param: staticCallParam(ctx.core, encodeOrElse(eq, rawParam(toWord(0n)))),
-      cat: "Bool",
-    });
+    const asBool = (eq: InputParam): Scalar =>
+      liveRead(
+        staticCallParam(ctx.core, encodeOrElse(eq, rawParam(toWord(0n)))),
+        "bool",
+      );
 
     if (hasCode) {
       const call = sigParam
@@ -202,7 +219,13 @@ export default defineHelper<Std>({
             }),
           );
       return asBool(
-        wordOpParam(ctx, "eq", false, call, rawParam(ERC1271_MAGIC)),
+        wordOpParam(
+          ctx,
+          "eq",
+          false,
+          firstWordParam(ctx, call),
+          rawParam(ERC1271_MAGIC),
+        ),
       );
     }
 
@@ -212,7 +235,7 @@ export default defineHelper<Std>({
       );
     }
     const sigHex = (sigConst as Hex).slice(2);
-    const falseConst: Operand = { kind: "const", cat: "Bool", value: false };
+    const falseConst: Scalar = false;
     if (sigHex.length !== 130) return falseConst;
     const r = sigHex.slice(0, 64);
     const s = sigHex.slice(64, 128);

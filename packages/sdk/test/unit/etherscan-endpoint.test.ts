@@ -164,6 +164,111 @@ describe("Etherscan lookups through the proxy", () => {
     expect(requested[0].searchParams.has("apikey")).to.be.false;
   });
 
+  it("refreshes transaction history after changing explorer", async () => {
+    stubFetch({ txlist: TXLIST });
+    expect(await fetchAddressTransactions(100, WXDAI)).to.have.length(1);
+    setEtherscanProxy("https://second.example/api");
+    stubFetch({ txlist: { status: "0", result: [] } });
+    expect(await fetchAddressTransactions(100, WXDAI)).to.deep.equal([]);
+  });
+
+  it("keeps an outage distinct from an empty transaction history", async () => {
+    stubFetch({
+      txlist: { status: "0", message: "Max rate limit reached", result: [] },
+    });
+    expect(await fetchAddressTransactions(100, WXDAI)).to.be.null;
+    stubFetch({
+      txlist: { status: "0", message: "No transactions found", result: [] },
+    });
+    expect(await fetchAddressTransactions(100, WXDAI)).to.deep.equal([]);
+  });
+
+  it("does not share mutable history with the caller", async () => {
+    stubFetch({ txlist: TXLIST });
+    const first = (await fetchAddressTransactions(100, WXDAI))!;
+    first[0].isError = true;
+    first.length = 0;
+    expect((await fetchAddressTransactions(100, WXDAI))?.[0]?.isError).to.equal(
+      false,
+    );
+    expect(requested).to.have.length(1);
+  });
+
+  it("does not fall back or cache an answer after the run is cancelled", async () => {
+    const controller = new AbortController();
+    globalThis.fetch = (async (input: string) => {
+      requested.push(new URL(input));
+      controller.abort(new Error("cancelled"));
+      return Response.json(TXLIST);
+    }) as typeof fetch;
+    let failure: unknown;
+    try {
+      await fetchAddressTransactions(100, WXDAI, 10, controller.signal);
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).to.equal(controller.signal.reason);
+    expect(requested).to.have.length(1);
+    stubFetch({ txlist: TXLIST });
+    await fetchAddressTransactions(100, WXDAI);
+    expect(requested).to.have.length(2);
+  });
+
+  it("applies the limit locally after ordering by block and transaction index", async () => {
+    const tx = TXLIST.result[0];
+    const newer = {
+      ...tx,
+      hash: `0x${"22".repeat(32)}`,
+      blockNumber: "2",
+      transactionIndex: "9",
+    };
+    const newest = {
+      ...newer,
+      hash: `0x${"33".repeat(32)}`,
+      transactionIndex: "10",
+    };
+    stubFetch({ txlist: { ...TXLIST, result: [tx, newer, newest] } });
+    expect(
+      (await fetchAddressTransactions(100, WXDAI, 1))?.map((tx) => tx.hash),
+    ).to.deep.equal([newest.hash]);
+  });
+
+  it("does not fetch an empty page", async () => {
+    stubFetch({ txlist: TXLIST });
+    expect(await fetchAddressTransactions(100, WXDAI, 0)).to.deep.equal([]);
+    expect(requested).to.have.length(0);
+  });
+
+  it("accepts a contract's own creation entry", async () => {
+    stubFetch({
+      txlist: {
+        ...TXLIST,
+        result: [{ ...TXLIST.result[0], to: "", contractAddress: WXDAI }],
+      },
+    });
+    expect((await fetchAddressTransactions(100, WXDAI))?.[0]?.hash).to.equal(
+      TXLIST.result[0].hash,
+    );
+  });
+
+  for (const [label, fields] of [
+    ["unrelated account", { to: TXLIST.result[0].from }],
+    ["malformed hash", { hash: "0x11" }],
+    ["missing sender", { from: undefined }],
+    ["invalid recipient", { from: WXDAI, to: "0x00" }],
+    ["invalid block", { blockNumber: "NaN" }],
+    ["rounded value", { value: 1e28 }],
+  ] as const) {
+    it(`rejects an explorer's ${label} and retries on the next lookup`, async () => {
+      stubFetch({
+        txlist: { ...TXLIST, result: [{ ...TXLIST.result[0], ...fields }] },
+      });
+      expect(await fetchAddressTransactions(100, WXDAI)).to.be.null;
+      stubFetch({ txlist: TXLIST });
+      expect(await fetchAddressTransactions(100, WXDAI)).to.have.length(1);
+    });
+  }
+
   it("reads a contract's creation code", async () => {
     stubFetch({ getcontractcreation: CREATION });
 
@@ -172,6 +277,30 @@ describe("Etherscan lookups through the proxy", () => {
     expect(requested[0].origin + requested[0].pathname).to.equal(PROXY);
     expect(requested[0].searchParams.get("contractaddresses")).to.equal(WXDAI);
     expect(requested[0].searchParams.has("apikey")).to.be.false;
+  });
+
+  it("requires one creation record for the requested contract", async () => {
+    const [entry] = CREATION.result;
+    for (const result of [
+      [{ ...entry, contractAddress: entry.contractCreator }],
+      [{ ...entry, contractAddress: undefined }],
+      [entry, entry],
+    ]) {
+      stubFetch({ getcontractcreation: { ...CREATION, result } });
+      expect(await fetchContractCreation(100, WXDAI)).to.be.null;
+    }
+  });
+
+  it("does not attribute source records to the wrong address", async () => {
+    stubFetch({
+      getsourcecode: {
+        ...SOURCE,
+        result: [
+          { ...SOURCE.result[0], Address: CREATION.result[0].contractCreator },
+        ],
+      },
+    });
+    expect(await fetchVerifiedContract(100, WXDAI)).to.be.null;
   });
 
   it("still falls back to Blockscout when the proxy has no answer", async () => {

@@ -22,7 +22,7 @@ export default defineCommand<Module, typeof ERRORS>({
   args: [{ name: "amount", type: "number" }],
   errors: ERRORS,
   async run(_, { amount }, { fail }) {
-    if (amount < 1) {
+    if (Number(amount) < 1) {
       fail("BelowMinimum", { minimum: 1n }, "each part is below the minimum");
     }
   },

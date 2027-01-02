@@ -19,7 +19,7 @@ Look up an entry by name in a record (`[a:1 b:2]` or `[name value]` pairs).
 | Name | Type | Description |
 |------|------|-------------|
 | `record` | `record` | Record (entries array) to look the name up in |
-| `name` | `string` | Entry name to look up |
+| `name` | `string \| number \| address \| bytes` | Entry key to look up by kind and value |
 
 <!-- HAND-WRITTEN -->
 
@@ -44,7 +44,7 @@ load lang
 set $vault 0x44fA8E6f47987339850636F88629646662444217
 
 # The cap at index 2 of the enumeration
-assert @lookup!(@enumerate!($vault::!{caps()(uint256[])}) 2) >= 100
+assert @lang:lookup!(@lang:enumerate!($vault::!{caps()(uint256[])}) 2) >= 100
 ```
 
 ### Notes

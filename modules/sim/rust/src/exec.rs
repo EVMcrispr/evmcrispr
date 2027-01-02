@@ -194,6 +194,16 @@ impl Fork {
         }
     }
 
+    pub fn get_nonce(&mut self, addr: &str) -> String {
+        match parse_addr(addr) {
+            Ok(a) => match self.db.basic(a) {
+                Ok(info) => value_env(&format!("0x{:x}", info.map(|i| i.nonce).unwrap_or_default())),
+                Err(m) => miss_env(&m),
+            },
+            Err(e) => error_env(&e),
+        }
+    }
+
     pub fn get_code(&mut self, addr: &str) -> String {
         match parse_addr(addr) {
             Ok(a) => match self.db.basic(a) {
@@ -243,11 +253,10 @@ impl Fork {
         // An explicit nonce override (--nonce) also rewrites the cached
         // account nonce so revm's CREATE-address derivation and the tx agree,
         // whichever of the two it consults.
-        if tx.nonce.is_some() {
-            if let Some(acc) = self.db.cache.accounts.get_mut(&tx_env.caller) {
-                acc.info.nonce = tx_env.nonce;
-            }
-        }
+        let previous_nonce = tx.nonce.as_ref().and_then(|_| {
+            let acc = self.db.cache.accounts.get_mut(&tx_env.caller)?;
+            Some(std::mem::replace(&mut acc.info.nonce, tx_env.nonce))
+        });
 
         // No blanket `Database for &mut T` in revm 42, so hand the CacheDB to the
         // EVM by value and take it back out of the context afterwards.
@@ -265,6 +274,13 @@ impl Fork {
         let res = evm.transact(tx_env.clone());
         self.db = evm.ctx.journaled_state.database;
         self.db.db.record(false);
+        // The override belongs to this attempt only. On success the
+        // journal below commits the new nonce along with the other writes.
+        if let Some(nonce) = previous_nonce {
+            if let Some(acc) = self.db.cache.accounts.get_mut(&tx_env.caller) {
+                acc.info.nonce = nonce;
+            }
+        }
 
         // A run that met cold state ran on empty answers for it: its result
         // is discarded, and what those answers put in the cache with it.

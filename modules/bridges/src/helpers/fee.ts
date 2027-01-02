@@ -5,11 +5,12 @@ import {
   Num,
   resolveChainId,
 } from "@evmcrispr/sdk";
+import { parseAmount } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
 import type Bridges from "..";
 import { resolveAdapter } from "../adapters/registry";
 
-export default defineHelper<Bridges>({
+export default defineHelper({
   name: "fee",
   batchable: false,
   description:
@@ -35,11 +36,14 @@ export default defineHelper<Bridges>({
         "Adapter to quote (default: the best adapter for the token and lane)",
     },
   ],
-  async run(module, { amount, token, destChain, adapter }, { report }) {
-    const amountIn = Num(amount).toBigInt();
-    if (amountIn <= 0n) {
-      throw new ErrorException("<amount> must be greater than zero");
-    }
+  async run(
+    module: Bridges,
+    { amount, token: { value: token }, destChain, adapter: adapterArg },
+    { report },
+  ) {
+    const adapter = adapterArg?.toString();
+
+    const amountIn = parseAmount(amount);
     const srcChainId = await module.getChainId();
     const dstChainId = resolveChainId(destChain);
     if (srcChainId === dstChainId) {
@@ -56,7 +60,7 @@ export default defineHelper<Bridges>({
 
     let from: Address | undefined;
     try {
-      from = await module.getConnectedAccount();
+      from = await module.getSender();
     } catch {
       // Fee quotes work without a connected account.
     }

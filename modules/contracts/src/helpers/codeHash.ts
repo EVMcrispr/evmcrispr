@@ -1,5 +1,11 @@
-import { defineHelper, ErrorException, NodeType } from "@evmcrispr/sdk";
-import type { Operand } from "@evmcrispr/sdk/onchain";
+import {
+  bytes,
+  defineHelper,
+  ErrorException,
+  isTagged,
+  NodeType,
+} from "@evmcrispr/sdk";
+import type { Scalar } from "@evmcrispr/sdk/onchain";
 import {
   chainParam,
   coreCall,
@@ -12,7 +18,7 @@ import {
 import { getAddress, isAddress, keccak256 } from "viem";
 import type Contracts from "..";
 
-export default defineHelper<Contracts>({
+export default defineHelper({
   name: "codeHash",
   batchable: false,
   description:
@@ -27,10 +33,10 @@ export default defineHelper<Contracts>({
       description: "Address to read",
     },
   ],
-  async run(module, { address }) {
+  async run(module: Contracts, { address: { value: address } }) {
     const client = await module.getClient();
     const code = await client.getCode({ address });
-    if (code && code !== "0x") return keccak256(code);
+    if (code && code !== "0x") return bytes(keccak256(code));
     // EXTCODEHASH distinguishes an existing code-less account (keccak256(""))
     // from a nonexistent one per EIP-161 (bytes32(0)).
     const [nonce, balance] = await Promise.all([
@@ -38,10 +44,12 @@ export default defineHelper<Contracts>({
       client.getBalance({ address }),
     ]);
     if (nonce === 0 && balance === 0n)
-      return "0x0000000000000000000000000000000000000000000000000000000000000000";
-    return keccak256("0x");
+      return bytes(
+        "0x0000000000000000000000000000000000000000000000000000000000000000",
+      );
+    return bytes(keccak256("0x"));
   },
-  compile: async (ctx, node): Promise<Operand> => {
+  compile: async (ctx, node): Promise<Scalar> => {
     if (node.args.length !== 1) {
       throw new ErrorException(
         "@codeHash! expects (account), e.g. @codeHash!(@me) or @codeHash!($proxy::!{implementation()(address)})",
@@ -64,11 +72,13 @@ export default defineHelper<Contracts>({
         encodeOpRead(ctx.operators, OP_SELECTORS.codeHash, [
           chainParam(ctx, chain),
         ]),
-        "Bytes32",
+        "bytes32",
       );
     }
 
-    const account = await ctx.interpreters.interpretNode(accountNode);
+    const value = await ctx.interpreters.interpretNode(accountNode);
+    const account =
+      isTagged(value) && value.kind === "Address" ? value.value : value;
     if (typeof account !== "string" || !isAddress(account)) {
       throw new ErrorException(
         `@codeHash! account must resolve to an address, got ${account}`,
@@ -79,7 +89,7 @@ export default defineHelper<Contracts>({
     return opsCall(
       ctx,
       encodeOperator("codeHash", [getAddress(account)]),
-      "Bytes32",
+      "bytes32",
     );
   },
 });

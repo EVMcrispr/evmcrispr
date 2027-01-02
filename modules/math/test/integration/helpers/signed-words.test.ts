@@ -1,3 +1,4 @@
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import "../../setup";
 import { expect, test } from "bun:test";
 import { encodeResolve } from "@evmcrispr/sdk/onchain";
@@ -32,7 +33,7 @@ test("an unsigned value beside a signed one is not read as a negative", async ()
     const { operand, ctx } = await compileExpression(expression, {
       module: "math",
     });
-    if (operand.kind !== "call") throw new Error("expected a live operand");
+    if (!isRuntimeValue(operand)) throw new Error("expected a live operand");
     const { data } = await client.call({
       to: ctx.core,
       data: encodeResolve(operand.param),

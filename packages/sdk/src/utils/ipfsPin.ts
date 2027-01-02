@@ -28,6 +28,7 @@ export class ErrorTooLargeToPin extends ErrorException {
 }
 
 export interface PinOptions {
+  signal?: AbortSignal;
   /** A Pinata token: with one, the pin goes straight to Pinata. */
   jwt?: string;
   /** Another deployment of the pin route (local development, self-hosting). */
@@ -60,10 +61,12 @@ export interface PinJsonBody {
  */
 export async function pinToIpfs(
   body: FormData | PinJsonBody,
-  { jwt, pinUrl, singleBlock }: PinOptions = {},
+  { jwt, pinUrl, singleBlock, signal }: PinOptions = {},
 ): Promise<string> {
+  signal?.throwIfAborted();
   const isForm = body instanceof FormData;
   const sent = await singleBlockContent(body);
+  signal?.throwIfAborted();
   if (singleBlock && !sent) {
     throw new ErrorTooLargeToPin();
   }
@@ -82,15 +85,18 @@ export async function pinToIpfs(
   try {
     response = await fetch(url, {
       method: "POST",
+      signal,
       headers,
       body: isForm ? body : JSON.stringify(body),
     });
   } catch (_) {
+    signal?.throwIfAborted();
     throw new ErrorConnection(`Couldn't reach the IPFS pinning service.`);
   }
 
   const answer = await response.json().catch(() => undefined);
-  if (!response.ok) {
+  signal?.throwIfAborted();
+  if (!response.ok || answer?.error) {
     throw new ErrorConnection(
       `Couldn't pin to IPFS (${response.status}): ${refusal(answer) ?? response.statusText}`,
     );

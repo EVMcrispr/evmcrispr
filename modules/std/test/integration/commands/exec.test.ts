@@ -215,7 +215,7 @@ describe("Std > commands > exec > event capture", () => {
     await evm.interpret(script, actionCallback);
 
     const amount = evm.getBinding("$amount", BindingsSpace.USER);
-    expect(amount).to.equal("1000000000000000");
+    expect(String(amount)).to.equal("1000000000000000");
   });
 
   it("captures the native currency by its symbol, on a chain that logs it", async () => {
@@ -362,6 +362,6 @@ batch (
     await evm.interpret(script, actionCallback);
 
     const amount = evm.getBinding("$amount", BindingsSpace.USER);
-    expect(amount).to.equal("1000000000000000");
+    expect(String(amount)).to.equal("1000000000000000");
   });
 });

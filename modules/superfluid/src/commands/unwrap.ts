@@ -4,7 +4,8 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
-  words,
+  phrase,
+  tokenAmount,
 } from "@evmcrispr/sdk";
 import {
   getSmartCompileContext,
@@ -24,7 +25,7 @@ import {
   resolveSuperToken,
 } from "../utils/supertoken";
 
-export default defineCommand<Superfluid>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "unwrap",
   description:
@@ -45,7 +46,9 @@ export default defineCommand<Superfluid>({
     },
   ],
   completions: { amount: () => [fieldItem("max")] },
-  async run(module, { amount, token }, { report }) {
+  async run(module: Superfluid, { amount, token: tokenArg }, { report }) {
+    const token = String(tokenArg);
+
     await requireCore(module);
     const superToken = await resolveSuperToken(module, token);
 
@@ -72,7 +75,9 @@ export default defineCommand<Superfluid>({
     } else parsed = parseAmount(amount, module);
     const send = (actions: Action | Action[]) =>
       report
-        .task(words`Unwrap ${words.amount(superToken, parsed)}`)
+        .task(
+          phrase("Unwrap $amount", { amount: tokenAmount(superToken, parsed) }),
+        )
         .send("unwrap", actions, { noun: "unwrap" });
 
     const chainId = await module.getChainId();

@@ -1,33 +1,30 @@
-import { type AbiParameter, encodeAbiParameters, type Hex } from "viem";
+import { type AbiParameter, encodeAbiParameters } from "viem";
 import { ErrorException } from "../errors";
 import { type HelperFunctionNode, type Node, NodeType } from "../types";
 import { encodeParams } from "../utils/encoders";
 import { guardAbiInteger } from "./abi-guards";
 import type { CollectionCallback } from "./collections";
-import {
-  categoryFromAbiType,
-  compileCallValue,
-  compileOperand,
-  PRECOMPILED_OPERAND,
-} from "./compile";
+import { compileTypedOperand, PRECOMPILED_OPERAND } from "./compile";
 import type { ArgSpec } from "./construct";
+import { convertible } from "./def-types";
 import { compileDefCall, lookupOnchainDef } from "./defs";
 import { compileDirectCollectionCallback } from "./direct-callback";
 import { rawParam } from "./erc8211";
-import {
-  abiDescriptor,
-  encodeExpression,
-  expressionsAddress,
-} from "./expressions";
+import { abiDescriptor } from "./expressions";
 import { GraphBuilder } from "./graph";
-import type { CompileCtx, Operand } from "./types";
+import { ACCUMULATOR_MARKER, ELEMENT_MARKER } from "./lambda";
+import { abiOf, kindOf, liveRead } from "./live";
+import { isRuntimeValue } from "./smart-types";
+import type { CompileCtx, Scalar } from "./types";
 
 /** Parameters bind canonical whole values. Repeated references share one graph node. */
 export async function compileCollectionCallback(
   ctx: CompileCtx,
   node: Node,
   inputs: readonly AbiParameter[],
+  { wordTemplate = false } = {},
 ): Promise<{
+  operand?: Scalar;
   callback: CollectionCallback;
   callbackSpec: ArgSpec;
   output: AbiParameter;
@@ -37,7 +34,7 @@ export async function compileCollectionCallback(
       "Generic collection callback must be a named definition",
     );
   const call = node as HelperFunctionNode,
-    def = lookupOnchainDef(ctx, call.name);
+    def = lookupOnchainDef(ctx, call);
   if (!def || def.argDefs.length !== inputs.length)
     throw new ErrorException(
       "Generic collection callback needs a named definition with matching parameter count",
@@ -47,7 +44,11 @@ export async function compileCollectionCallback(
       "Collection callbacks do not accept arguments at the reference site",
     );
   // Retain the compact direct-call path when no expression graph is required.
-  if (def.bodyNode.type === NodeType.CallExpression) {
+  const converts = inputs.some((type, i) => {
+    const { abiType } = def.argDefs[i];
+    return abiType && abiDescriptor(abiType) !== abiDescriptor(type);
+  });
+  if (!converts && def.bodyNode.type === NodeType.CallExpression) {
     const body = def.bodyNode as import("../types").CallExpressionNode;
     const names = def.argDefs.map((p) => `$${p.name}`);
     const seen = new Set<string>();
@@ -72,37 +73,38 @@ export async function compileCollectionCallback(
         return names.every((name) => !text.includes(JSON.stringify(name)));
       });
     if (simple && seen.size === names.length) {
-      const direct = await compileDirectCollectionCallback(ctx, node, inputs);
-      // Narrow integer results need an explicit range guard in the graph.
-      const integer = /^u?int(\d+)$/.exec(direct.output.type);
-      if (!integer || Number(integer[1]) === 256) return direct;
+      const direct = await compileDirectCollectionCallback(
+        ctx,
+        node,
+        inputs,
+        wordTemplate,
+      );
+      if (direct) return direct;
     }
   }
   const markers = new Map<string, { index: number; type: AbiParameter }>();
   const args = inputs.map((type, index) => {
     const annotation = def.argDefs[index].abiType;
-    if (annotation && abiDescriptor(annotation) !== abiDescriptor(type))
+    if (annotation && !convertible(type, annotation))
       throw new ErrorException(
         `Callback annotation for $${def.argDefs[index].name} does not match ${abiDescriptor(type)}`,
       );
-    const marker = encodeAbiParameters(
-      [{ type: "uint256" }],
-      [
-        BigInt(
-          `0xfacefeed${"0".repeat(54)}${index.toString(16).padStart(2, "0")}`,
-        ),
-      ],
-    );
+    // Both representations use the same compiled operand, including any
+    // build-time helper calls captured by the definition.
+    const marker = wordTemplate
+      ? inputs.length === 2 && index === 0
+        ? ACCUMULATOR_MARKER
+        : ELEMENT_MARKER
+      : encodeAbiParameters(
+          [{ type: "uint256" }],
+          [
+            BigInt(
+              `0xfacefeed${"0".repeat(54)}${index.toString(16).padStart(2, "0")}`,
+            ),
+          ],
+        );
     markers.set(marker, { index, type });
-    const operand: Operand = {
-      kind: "call",
-      param: rawParam(marker),
-      cat:
-        type.type.startsWith("tuple") || type.type.includes("[")
-          ? "Bytes"
-          : categoryFromAbiType(type.type),
-      abiType: type,
-    };
+    const operand: Scalar = liveRead(rawParam(marker), type);
     if (type.type.endsWith("[]"))
       operand.collection = {
         element: { ...type, type: type.type.slice(0, -2) } as AbiParameter,
@@ -119,44 +121,12 @@ export async function compileCollectionCallback(
     ctx,
     def,
     { ...call, args: args as HelperFunctionNode["args"] },
-    async (innerCtx, body) => {
-      if (body.type === NodeType.CallExpression) {
-        const value = await compileCallValue(
-          innerCtx,
-          body as import("../types").CallExpressionNode,
-        );
-        return {
-          kind: "call",
-          param: value.param,
-          abiType: value.terminal,
-          cat:
-            value.terminal.type.startsWith("tuple") ||
-            value.terminal.type.includes("[")
-              ? "Bytes"
-              : categoryFromAbiType(value.terminal.type),
-        } as Operand;
-      }
-      return compileOperand(innerCtx, body);
-    },
-  )) as Operand;
-  const output = def.returnAbiType ??
-    (operand.kind === "call" ? operand.abiType : undefined) ?? {
-      type:
-        operand.cat === "Bool"
-          ? "bool"
-          : operand.cat === "String"
-            ? "string"
-            : operand.cat === "Bytes"
-              ? "bytes"
-              : operand.cat === "Address"
-                ? "address"
-                : operand.cat === "Int"
-                  ? "int256"
-                  : "uint256",
-    };
+    compileTypedOperand,
+    compileTypedOperand,
+  )) as Scalar;
+  const output = def.returnAbiType ?? abiOf(operand);
   if (
-    operand.kind === "call" &&
-    operand.abiType &&
+    isRuntimeValue(operand) &&
     abiDescriptor(output) !== abiDescriptor(operand.abiType)
   )
     throw new ErrorException(
@@ -165,28 +135,21 @@ export async function compileCollectionCallback(
   const graph = new GraphBuilder(ctx, markers);
   const result = graph.asType(
     graph.fragment(
-      operand.kind === "call"
-        ? guardAbiInteger(ctx, operand.param, operand.cat, output.type)
+      isRuntimeValue(operand)
+        ? guardAbiInteger(ctx, operand.param, kindOf(operand), output.type)
         : rawParam(
             encodeParams(
               [output],
-              [operand.value] as never,
+              [operand] as never,
               "collection callback result",
             ),
           ),
     ),
     output,
   );
-  const callback: CollectionCallback = {
-    target: expressionsAddress(ctx),
-    selector: "0x00000000",
-    arguments: `(${inputs.map(abiDescriptor).join(",")})`,
-    constants: inputs.map(() => "0x" as Hex),
-    first: 0n,
-    second: inputs.length > 1 ? 1n : 0n,
-    expression: encodeExpression(graph.build(result)),
-  };
+  const callback = graph.callback(inputs, result);
   return {
+    operand,
     callback,
     callbackSpec: { kind: "value", value: callback as never },
     output,
@@ -199,18 +162,8 @@ export function abiEqualityCallback(
   type: AbiParameter,
 ): ArgSpec {
   const graph = new GraphBuilder(ctx);
-  const hashes = [0, 1].map((i) =>
-    graph.operation("hash", [graph.wrap(graph.parameter(type, i))], "uint256"),
-  );
+  const hashes = [0, 1].map((i) => graph.abiHash(graph.parameter(type, i)));
   const result = graph.operation("eq", hashes, "bool");
-  const callback: CollectionCallback = {
-    target: expressionsAddress(ctx),
-    selector: "0x00000000",
-    arguments: `(${abiDescriptor(type)},${abiDescriptor(type)})`,
-    constants: ["0x", "0x"],
-    first: 0n,
-    second: 1n,
-    expression: encodeExpression(graph.build(result)),
-  };
+  const callback = graph.callback([type, type], result);
   return { kind: "value", value: callback as never };
 }

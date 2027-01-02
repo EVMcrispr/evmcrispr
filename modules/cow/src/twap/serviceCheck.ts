@@ -1,5 +1,5 @@
 import { ErrorException } from "@evmcrispr/sdk";
-import { isAddress, isHash, isHex, size } from "viem";
+import { isAddress, isHash, isHex } from "viem";
 import { cowJson, indexedOrders, orderbookOrders, record } from "./api";
 import {
   PROGRAMMATIC_API,
@@ -11,19 +11,27 @@ import {
 export async function checkTwapService(chainId: number) {
   const parents = await indexedOrders(chainId);
   for (const parent of parents.slice(0, 5)) {
-    const createdAt = Number(parent.creationDate) * 1000;
+    const seconds = parent.creationDate;
+    if (
+      typeof seconds !== "number" &&
+      !(typeof seconds === "string" && /^\d+$/.test(seconds))
+    )
+      continue;
+    const createdAt = Number(seconds) * 1000;
     if (
       parent.chainId !== chainId ||
       typeof parent.eventId !== "string" ||
+      !parent.eventId.trim() ||
       typeof parent.owner !== "string" ||
       !isAddress(parent.owner, { strict: false }) ||
       typeof parent.txHash !== "string" ||
       !isHash(parent.txHash) ||
-      !Number.isFinite(createdAt) ||
+      !Number.isSafeInteger(Number(seconds)) ||
       createdAt > Date.now() ||
       Date.now() - createdAt > 7 * 86400_000
     )
       continue;
+    const owner = parent.owner.toLowerCase();
     const response = record(
       await cowJson(PROGRAMMATIC_API, {
         query: `query Parts($chainId:Int!,$id:String!){partOrders(where:{chainId:$chainId,conditionalOrderGeneratorId:$id},limit:100,orderBy:"sortKey",orderDirection:"desc"){items{orderUid status}totalCount}}`,
@@ -42,7 +50,9 @@ export async function checkTwapService(chainId: number) {
           part.status === "fulfilled" &&
           typeof part.orderUid === "string" &&
           isHex(part.orderUid, { strict: true }) &&
-          size(part.orderUid) === 56,
+          // A UID packs a 32-byte digest, the owner and a 4-byte expiry.
+          part.orderUid.length === 114 &&
+          part.orderUid.slice(66, 106).toLowerCase() === owner.slice(2),
       )
       .map((part) => part.orderUid as `0x${string}`);
     const orders = await orderbookOrders(chainId, uids);
@@ -50,8 +60,8 @@ export async function checkTwapService(chainId: number) {
       (order) =>
         order.status === "fulfilled" &&
         order.signingScheme === "eip1271" &&
-        String(order.owner).toLowerCase() ===
-          String(parent.owner).toLowerCase() &&
+        typeof order.owner === "string" &&
+        order.owner.toLowerCase() === owner &&
         uids.includes(order.uid as `0x${string}`),
     );
     if (order)

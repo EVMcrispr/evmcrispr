@@ -1,8 +1,10 @@
 import "../../setup";
 import { beforeAll, describe, expect, it } from "bun:test";
 import { BindingsSpace } from "@evmcrispr/sdk";
+import { CORE_ADDRESS } from "@evmcrispr/sdk/onchain";
 import { getPublicClient, TEST_ACCOUNT_ADDRESS } from "@evmcrispr/test-utils";
 import { createInterpreter } from "@evmcrispr/test-utils/evml";
+import { installAssertionsCore } from "@evmcrispr/test-utils/onchain";
 import { getContractAddress, type PublicClient } from "viem";
 import { getForkBlockNumber } from "../../../../../scripts/anvil-config";
 
@@ -16,6 +18,7 @@ const INIT_CODE = "0x600160005360016000f3";
 const BACKENDS = [
   `--using revm --block-number ${FORK_BLOCK_NUMBER}`,
   `--using ethereumjs --block-number ${FORK_BLOCK_NUMBER}`,
+  `--using rpc --block-number ${FORK_BLOCK_NUMBER}`,
 ];
 
 for (const forkOpts of BACKENDS) {
@@ -23,6 +26,8 @@ for (const forkOpts of BACKENDS) {
     let client: PublicClient;
     let first: string;
     let second: string;
+    let forkFirst: string;
+    let forkSecond: string;
 
     beforeAll(async () => {
       client = getPublicClient();
@@ -37,6 +42,116 @@ for (const forkOpts of BACKENDS) {
         from: TEST_ACCOUNT_ADDRESS,
         nonce: BigInt(nonce + 1),
       });
+      // Another test can mine on the node after the pinned fork block.
+      const pinned = await client.getTransactionCount({
+        address: TEST_ACCOUNT_ADDRESS,
+        blockNumber: BigInt(FORK_BLOCK_NUMBER),
+      });
+      forkFirst = getContractAddress({
+        from: TEST_ACCOUNT_ADDRESS,
+        nonce: BigInt(pinned),
+      });
+      forkSecond = getContractAddress({
+        from: TEST_ACCOUNT_ADDRESS,
+        nonce: BigInt(pinned + 1),
+      });
+    });
+
+    it("@block follows the fork across waits and retains the previous timestamp", async () => {
+      await createInterpreter(
+        `load sim
+sim:fork ${forkOpts} (
+  set [$pin $start] @block()
+  sim:expect @bool($pin == ${FORK_BLOCK_NUMBER})
+  wait 1h
+  set [$height $time] @block()
+  sim:expect @bool($height == @num($pin + 1))
+  sim:expect @bool($time == @num($start + 3600))
+  wait 0.1
+  set [$next $end] @block()
+  sim:expect @bool($end == @num($time + 1))
+  set [$previous $then] @block($height)
+  sim:expect @bool($then == $time)
+)`,
+        client,
+      ).interpret();
+    });
+
+    it("estimates on fork-only code without consuming the next deployment nonce", async () => {
+      const interpreter = createInterpreter(
+        `load sim
+load contracts
+sim:fork ${forkOpts} (
+  sim:set-balance @me 100e18
+  set $target 0x00000000000000000000000000000000000a5101
+  sim:set-code $target 0x600760005500
+  set $gas @gas.estimate($target "write()")
+  sim:expect @bool($gas > 40000)
+  sim:expect @bool(@contracts:next(@me) == ${forkFirst})
+  exec $target "write()" --gas $gas
+  sim:expect @bool(@gas.estimate($target "write()") < 30000)
+)`,
+        client,
+      );
+      await interpreter.interpret();
+    });
+
+    it("a standalone live assertion leaves the deployment nonce alone", async () => {
+      await installAssertionsCore(client);
+      const interpreter = createInterpreter(
+        `load sim
+load contracts
+sim:fork ${forkOpts} (
+  sim:set-balance @me 100e18
+  assert @balance!(XDAI @me) >= 1
+  sim:expect @bool(@contracts:next(@me) == ${forkFirst})
+)`,
+        client,
+      );
+      await interpreter.interpret();
+    });
+
+    it("reports the standalone check's own reason when it fails", async () => {
+      await installAssertionsCore(client);
+      const interpreter = createInterpreter(
+        `load sim
+sim:fork ${forkOpts} (
+  sim:set-balance @me 100e18
+  assert @balance!(XDAI @me) >= 1e30 "Too little XDAI"
+)`,
+        client,
+      );
+      await expect(interpreter.interpret()).rejects.toThrow("Too little XDAI");
+    });
+
+    it("a missing assertions core cannot silently pass a false check", async () => {
+      const interpreter = createInterpreter(
+        `load sim
+sim:fork ${forkOpts} (
+  sim:set-code ${CORE_ADDRESS} 0x
+  assert @balance!(XDAI @me) >= 1e30
+)`,
+        client,
+      );
+      await expect(interpreter.interpret()).rejects.toThrow(
+        /core.*not deployed/i,
+      );
+    });
+
+    it("a missing assertions core also stops a batch before its calls", async () => {
+      const interpreter = createInterpreter(
+        `load sim
+sim:fork ${forkOpts} (
+  sim:set-code ${CORE_ADDRESS} 0x
+  batch (
+    assert @balance!(XDAI @me) >= 1e30
+  )
+)`,
+        client,
+      );
+      await expect(interpreter.interpret()).rejects.toThrow(
+        /core.*not deployed/i,
+      );
     });
 
     it("a deployment rehearsed in the fork reserves no nonce outside it", async () => {
@@ -52,6 +167,26 @@ contracts:deploy $c ${INIT_CODE}`,
       );
       await interpreter.interpret();
       expect(interpreter.getBinding("$c", BindingsSpace.USER)).toBe(first);
+    });
+
+    it("keeps prepared sends outside the fork and mined transfers inside it", async () => {
+      const interpreter = createInterpreter(
+        `load sim
+load contracts
+send @me --value 1
+sim:fork ${forkOpts} (
+  sim:set-balance @me 100e18
+  sim:expect @bool(@contracts:next(@me) == ${forkFirst})
+  send @me --value 1
+  contracts:deploy $b ${INIT_CODE}
+  sim:expect @bool($b == ${forkSecond})
+  sim:expect @bool(@contracts:codeAt($b) == 0x01)
+)
+contracts:deploy $c ${INIT_CODE}`,
+        client,
+      );
+      await interpreter.interpret();
+      expect(interpreter.getBinding("$c", BindingsSpace.USER)).toBe(second);
     });
 
     it("a deployment queued before the fork is not counted in it, and still is after it", async () => {

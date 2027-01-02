@@ -4,7 +4,7 @@ import type { Entry } from "@evmcrispr/sdk/host";
 import { expect, getPublicClient, getTransports } from "@evmcrispr/test-utils";
 import {
   boxListener,
-  createInterpreter,
+  createInterpreter as createTestInterpreter,
   describeCommand,
   evml,
   Interpreter,
@@ -69,6 +69,10 @@ function escapeForDslString(s: string): string {
 }
 
 describe("Contracts > commands > verify", () => {
+  // Enable submissions to the mock explorer without broadcasting any calls.
+  const onAction = async () => undefined;
+  const createInterpreter = (script: string, client: PublicClient) =>
+    createTestInterpreter(script, client, { onAction });
   let client: PublicClient;
 
   beforeAll(() => {
@@ -91,18 +95,41 @@ describe("Contracts > commands > verify", () => {
     }
   });
 
-  function boxed(script: string) {
+  function boxed(script: string, cancelOn?: string) {
     const boxes: Entry[] = [];
+    const controller = new AbortController();
     const interpreter = new Interpreter(evml.registry, {
       account: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
       transports: getTransports(),
-      onEntry: boxListener((snapshot) => boxes.push(snapshot)),
+      onEntry: boxListener((snapshot) => {
+        boxes.push(snapshot);
+        if (cancelOn && snapshot.detail?.includes(cancelOn)) controller.abort();
+      }),
     });
     interpreter.switchChainId(TARGET_CHAIN_ID);
-    return { boxes, done: interpreter.interpret(script) };
+    return {
+      boxes,
+      done: interpreter.interpret(script, onAction, {
+        signal: controller.signal,
+      }),
+    };
   }
 
   // ── Mirror happy paths ────────────────────────────────────────────
+
+  it("never submits source to the explorer during a dry run", async () => {
+    const script = `load contracts\ncontracts:verify ${VERIFIED_ADDR} --mirror-chain 1 --poll-interval 0`;
+    const dry = new Interpreter(evml.registry, {
+      transports: getTransports(),
+      chainId: TARGET_CHAIN_ID,
+    });
+    const error = await dry.interpret(script).then(
+      () => "",
+      (e: Error) => e.message,
+    );
+    expect(etherscanVerifyState.lastSubmit).to.equal(undefined);
+    expect(error).to.include("dry run");
+  });
 
   it("mirror — same address, different chain: re-submits the verified source on the current chain", async () => {
     const script = `load contracts\ncontracts:verify ${VERIFIED_ADDR} --mirror-chain 1 --poll-interval 0`;
@@ -211,7 +238,7 @@ describe("Contracts > commands > verify", () => {
       sources: {
         "src/Wrapped.sol": {
           content:
-            "// SPDX-License-Identifier: Apache-2.0\npragma solidity ^0.8.0;\ncontract Wrapped {}",
+            "// SPDX-License-Identifier: Apache-2.0\npragma solidity ^0.8.0;\ncontract Wrapped { constructor(uint256 n) {} }",
         },
       },
       settings: { optimizer: { enabled: false, runs: 200 } },
@@ -227,7 +254,7 @@ describe("Contracts > commands > verify", () => {
           CompilerVersion: "v0.8.21+commit.d9974bed",
           OptimizationUsed: "0",
           Runs: "200",
-          ConstructorArguments: "",
+          ConstructorArguments: "ab".repeat(32),
           EVMVersion: "shanghai",
           Library: "",
           LicenseType: "Unknown", // the header of the source says it
@@ -255,6 +282,8 @@ describe("Contracts > commands > verify", () => {
       expect(parsed.sources["src/Wrapped.sol"].content).to.contain(
         "contract Wrapped",
       );
+      expect(submitted.get("contractname")).to.equal("src/Wrapped.sol:Wrapped");
+      expect(submitted.get("constructorArguements")).to.equal("ab".repeat(32));
       expect(submitted.get("compilerversion")).to.equal(
         "v0.8.21+commit.d9974bed",
       );
@@ -262,6 +291,185 @@ describe("Contracts > commands > verify", () => {
     } finally {
       delete etherscanVerifiedFixtures[ADDR_DOUBLE];
     }
+  });
+
+  it("mirror: keeps unwrapped Standard JSON settings and finds the source declaring the contract", async () => {
+    const source = "0x0000000000000000000000000000000000002035";
+    const standard = {
+      language: "Solidity",
+      sources: {
+        "imports/Lib.sol": {
+          content:
+            '// contract Foo {}\nlibrary Lib { string constant info = "contract Foo"; }',
+        },
+        "src/File.sol": { content: "contract /* version 2 */ Foo {}" },
+      },
+      settings: { viaIR: true, optimizer: { enabled: true, runs: 0 } },
+    };
+    etherscanVerifiedFixtures[source] = {
+      status: "1",
+      message: "OK",
+      result: [
+        {
+          SourceCode: JSON.stringify(standard),
+          ContractName: "Foo",
+          CompilerVersion: "v0.8.20+commit.a1b79de6",
+          ABI: "[]",
+        },
+      ],
+    };
+    try {
+      await boxed(
+        `load contracts\ncontracts:verify ${VERIFIED_ADDR} --mirror-address ${source}`,
+      ).done;
+      const body = etherscanVerifyState.lastSubmit!;
+      expect(JSON.parse(body.get("sourceCode")!)).to.eql(standard);
+      expect(body.get("contractname")).to.equal("src/File.sol:Foo");
+    } finally {
+      delete etherscanVerifiedFixtures[source];
+    }
+  });
+
+  it("mirror: links unqualified libraries under each real source file", async () => {
+    const source = "0x0000000000000000000000000000000000002037";
+    const files = {
+      "src/A.sol": { content: "contract A {}" },
+      "lib/Lib.sol": { content: "library Lib {}" },
+    };
+    etherscanVerifiedFixtures[source] = {
+      status: "1",
+      message: "OK",
+      result: [
+        {
+          SourceCode: JSON.stringify(files),
+          ContractName: "A",
+          CompilerVersion: "v0.8.20+commit.a1b79de6",
+          ABI: "[]",
+          Library: `Lib:${VERIFIED_ADDR}`,
+        },
+      ],
+    };
+    try {
+      await boxed(
+        `load contracts\ncontracts:verify ${VERIFIED_ADDR} --mirror-address ${source}`,
+      ).done;
+      const body = etherscanVerifyState.lastSubmit!;
+      expect(JSON.parse(body.get("sourceCode")!).settings.libraries).to.eql({
+        "src/A.sol": { Lib: VERIFIED_ADDR },
+        "lib/Lib.sol": { Lib: VERIFIED_ADDR },
+      });
+    } finally {
+      delete etherscanVerifiedFixtures[source];
+    }
+  });
+
+  for (const [field, value, message] of [
+    ["Runs", "9007199254740993", "optimizer runs"],
+    ["CompilerVersion", "", "--compiler"],
+    ["SourceCode", "{{broken}}", "Standard JSON"],
+  ]) {
+    it(`mirror: refuses invalid ${field} before submission`, async () => {
+      const source = "0x0000000000000000000000000000000000002038";
+      etherscanVerifiedFixtures[source] = {
+        status: "1",
+        message: "OK",
+        result: [
+          {
+            SourceCode: "contract A {}",
+            ContractName: "A",
+            CompilerVersion: "v0.8.20+commit.a1b79de6",
+            ABI: "[]",
+            OptimizationUsed: "1",
+            [field]: value,
+          },
+        ],
+      };
+      try {
+        const error = await boxed(
+          `load contracts\ncontracts:verify ${VERIFIED_ADDR} --mirror-address ${source}`,
+        ).done.then(
+          () => "",
+          (e: Error) => e.message,
+        );
+        expect(error).to.include(message);
+        expect(etherscanVerifyState.lastSubmit).to.equal(undefined);
+      } finally {
+        delete etherscanVerifiedFixtures[source];
+      }
+    });
+  }
+
+  for (const [file, version, runs, reason] of [
+    ["Other.sol:Foo", "0.8.26+commit.8a97fa7a", 0, "Other.sol"],
+    ["Foo", "0.8.26+commit.8a97fa7a", 0, "qualified"],
+    ["A.sol:Foo", "0.8.26", 0, "long version"],
+    ["A.sol:Foo", "   ", 0, "--compiler"],
+    ["A.sol:Foo", "0.8.26+commit.8a97fa7a", -1, "optimizer runs"],
+  ] as const) {
+    it(`refuses invalid Standard JSON verification before submission (${reason})`, async () => {
+      const source = JSON.stringify({
+        language: "Solidity",
+        sources: { "A.sol": { content: "contract Foo {}" } },
+        settings: { optimizer: { enabled: true, runs } },
+      });
+      const error = await boxed(
+        `load contracts\ncontracts:verify ${VERIFIED_ADDR} --source '${source}' --contract-name "${file}" --compiler "${version}" --poll-interval 0`,
+      ).done.then(
+        () => "",
+        (e: Error) => e.message,
+      );
+      expect(error).to.include(reason);
+      expect(etherscanVerifyState.lastSubmit).to.equal(undefined);
+    });
+  }
+
+  it("mirror: refuses ambiguous names unless the explorer names the source file", async () => {
+    const source = "0x0000000000000000000000000000000000002036";
+    const contract = {
+      SourceCode: JSON.stringify({
+        "one/A.sol": { content: "contract A {}" },
+        "two/A.sol": { content: "contract A {}" },
+      }),
+      ContractName: "A",
+      CompilerVersion: "v0.8.20+commit.a1b79de6",
+      ABI: "[]",
+      OptimizationUsed: "1",
+      Runs: "0",
+    };
+    const script = `load contracts\ncontracts:verify ${VERIFIED_ADDR} --mirror-address ${source}`;
+    etherscanVerifiedFixtures[source] = {
+      status: "1",
+      message: "OK",
+      result: [contract],
+    };
+    try {
+      const error = await boxed(script).done.then(
+        () => "",
+        (e: Error) => e.message,
+      );
+      expect(error).to.include("--contract-name");
+      expect(etherscanVerifyState.lastSubmit).to.equal(undefined);
+      Object.assign(contract, { ContractFileName: "two/A.sol" });
+      await boxed(script).done;
+      const body = etherscanVerifyState.lastSubmit!;
+      expect(body.get("contractname")).to.equal("two/A.sol:A");
+      expect(
+        JSON.parse(body.get("sourceCode")!).settings.optimizer.runs,
+      ).to.equal(0);
+    } finally {
+      delete etherscanVerifiedFixtures[source];
+    }
+  });
+
+  it("does not submit half a byte of pre-encoded constructor data", async () => {
+    const error = await boxed(
+      `load contracts\ncontracts:verify ${VERIFIED_ADDR} --mirror-chain 1 --constructor-args-hex @bytes(1)`,
+    ).done.then(
+      () => "",
+      (e: Error) => e.message,
+    );
+    expect(error).to.include("whole bytes");
+    expect(etherscanVerifyState.lastSubmit).to.equal(undefined);
   });
 
   it("mirror normalisation: wraps a flat multi-file dict into a Standard JSON Input", async () => {
@@ -567,6 +775,81 @@ contracts:verify ${VERIFIED_ADDR} --source @contracts:solidity('https://sources.
   });
 
   // ── Polling: pending → pass, and timeout ──────────────────────────
+
+  it("stops polling as soon as the run is cancelled", async () => {
+    const pending = {
+      status: "0",
+      message: "NOTOK",
+      result: "Pending in queue",
+    };
+    etherscanVerifyState.statusQueue = [pending, pending];
+    const { done } = boxed(
+      `load contracts\ncontracts:verify ${VERIFIED_ADDR} --mirror-chain 1 --poll-interval 0.1`,
+      "Pending in queue",
+    );
+    await done.catch(() => {});
+    // The host can return while the command is still sleeping.
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(etherscanVerifyState.statusQueue).to.have.length(1);
+  });
+
+  for (const result of [
+    "Fail - did not pass verification",
+    "Fail - unable to check if already verified",
+  ]) {
+    it(`does not report success for "${result}"`, async () => {
+      etherscanVerifyState.statusResponse = {
+        status: "0",
+        message: "NOTOK",
+        result,
+      };
+      const error = await boxed(
+        `load contracts\ncontracts:verify ${VERIFIED_ADDR} --mirror-chain 1 --poll-interval 0`,
+      ).done.then(
+        () => "",
+        (e: Error) => e.message,
+      );
+      expect(error).to.include(result);
+    });
+  }
+
+  it("refuses invalid timing before submitting the source", async () => {
+    for (const [option, value] of [
+      ["timeout", "0"],
+      ["timeout", "-1"],
+      ["poll-interval", "-1"],
+      ["timeout", "1e13"],
+      ["poll-interval", "1e13"],
+      ["timeout", "1e400"],
+    ]) {
+      etherscanVerifyState.reset();
+      const error = await boxed(
+        `load contracts\ncontracts:verify ${VERIFIED_ADDR} --mirror-chain 1 --${option} ${value}`,
+      ).done.then(
+        () => "",
+        (e: Error) => e.message,
+      );
+      expect(error).to.include(`--${option}`);
+      expect(etherscanVerifyState.lastSubmit).to.equal(undefined);
+    }
+  });
+
+  it("limits the delay before the next status poll to the remaining timeout", async () => {
+    etherscanVerifyState.statusResponse = {
+      status: "0",
+      message: "NOTOK",
+      result: "Pending in queue",
+    };
+    const started = Date.now();
+    const error = await boxed(
+      `load contracts\ncontracts:verify ${VERIFIED_ADDR} --mirror-chain 1 --poll-interval 2 --timeout 0.1`,
+    ).done.then(
+      () => "",
+      (e: Error) => e.message,
+    );
+    expect(error).to.include("timed out after 0.1s");
+    expect(Date.now() - started).to.be.lessThan(1500);
+  });
 
   it("polling: keeps polling on `Pending in queue` and succeeds on subsequent `Pass - Verified`", async () => {
     etherscanVerifyState.statusQueue = [

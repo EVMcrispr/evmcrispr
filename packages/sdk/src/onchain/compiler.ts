@@ -32,6 +32,7 @@ export {
   compileAssertion,
   defaultCompileCtx,
   isAssertionAction,
+  prepareAssertion,
 } from "./assertion";
 export { COLLECTION_SELECTORS, COLLECTIONS_ABI } from "./collection-abi";
 export {
@@ -46,16 +47,18 @@ export {
 export {
   applyValueLens,
   branchCompatible,
-  categoryFromAbiType,
   chainArgWithLens,
   cmpCombine,
   compileArgSpecs,
+  compileCallSelection,
   compileCallValue,
   compileChain,
   compileCheckedExpr,
   compileTopCall,
+  compileTypedOperand,
   constIntArg,
   constOperand,
+  decimalScale,
   formatParamType,
   formatReturnTuple,
   lenParam,
@@ -67,7 +70,9 @@ export {
   PRECOMPILED_OPERAND,
   payloadParam,
   requireBytesLike,
+  scalarRead,
   scaleOf,
+  signedAlike,
   stringDigest,
   variadicOperands,
   walkNavPath,
@@ -83,11 +88,9 @@ export {
 export { type ArgSpec, buildCall, callParam } from "./construct";
 export { encodeIsValid, encodeRevertData, LEN_STEP } from "./core";
 export {
-  abiTypeOfCategory,
-  decodeResolved,
-  decodeWord,
-  type ResolvedValue,
+  type ResolveOperandOpts,
   resolveCall,
+  resolveOperand,
 } from "./decode";
 export { lookupOnchainDef } from "./defs";
 export { compileOnchainHelper } from "./dispatch";
@@ -112,6 +115,9 @@ export {
   type LambdaTemplate,
   splitComparison,
 } from "./lambda";
+export { abiKind, branchAbi } from "./live";
+export { compileMembership } from "./membership";
+export { mapNodes, plainForm, variablesOf } from "./nodes";
 export { FOLD_EXIT, OPERATIONS_ABI, REDUCE, REDUCE_CMP } from "./operators";
 export {
   calldataArgsParam,
@@ -120,7 +126,6 @@ export {
   filterWordsParam,
   foldParam,
   includesParam,
-  includesWordParam,
   mapWordsParam,
   oneLiveBytesCallParam,
   reduceWordsParam,
@@ -157,4 +162,9 @@ export {
   deserializeSmartBatchPlan,
   serializeSmartBatchPlan,
 } from "./smart-serialization";
-export { hasSmartCondition, type SmartLoopFrame } from "./smart-types";
+export {
+  hasSmartCondition,
+  isLiveInDefinition,
+  type SmartLoopFrame,
+  smartBranchScope,
+} from "./smart-types";

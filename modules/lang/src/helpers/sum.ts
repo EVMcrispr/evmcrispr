@@ -6,7 +6,7 @@ import {
   markSignedInteger,
   Num,
 } from "@evmcrispr/sdk";
-import { opSelector, toWord } from "@evmcrispr/sdk/onchain";
+import { liveRead, opSelector, toWord } from "@evmcrispr/sdk/onchain";
 import {
   FOLD_EXIT,
   foldParam,
@@ -17,7 +17,7 @@ import {
 import type Lang from "..";
 import { wordsArg } from "../utils/onchain";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "sum",
   description: "Sum the elements of an array.",
   returnType: "number",
@@ -28,7 +28,7 @@ export default defineHelper<Lang>({
       description: "Source array",
     },
   ],
-  async run(_, { arr }) {
+  async run(_: Lang, { arr }) {
     let acc = Num(0n);
     let signed = false;
     for (const item of arr) {
@@ -40,7 +40,7 @@ export default defineHelper<Lang>({
           `@sum: every element must be numeric, got ${String(item)}`,
         );
       }
-      signed ||= n.lt(Num(0n)) || isSignedInteger(n);
+      signed ||= isSignedInteger(n);
       acc = acc.add(n);
     }
     return signed ? markSignedInteger(acc) : acc;
@@ -64,10 +64,8 @@ export default defineHelper<Lang>({
     // it: one pass, and no mapped copy to sum afterwards. A signed sum
     // keeps the signed fold, since the fused sum is unsigned.
     if (mapOf && !signed)
-      return {
-        kind: "call",
-        cat: "Uint",
-        param: reduceWordsParam(
+      return liveRead(
+        reduceWordsParam(
           ctx,
           mapOf.words,
           mapOf.target,
@@ -75,10 +73,10 @@ export default defineHelper<Lang>({
           mapOf.elemOffsets,
           REDUCE.Sum,
         ),
-      };
-    return {
-      kind: "call",
-      param: signed
+        "uint256",
+      );
+    return liveRead(
+      signed
         ? foldParam(
             ctx,
             "foldWords",
@@ -91,7 +89,7 @@ export default defineHelper<Lang>({
             FOLD_EXIT.Full,
           )
         : sumWordsParam(ctx, payload),
-      cat: signed ? "Int" : "Uint",
-    };
+      signed ? "int256" : "uint256",
+    );
   },
 });

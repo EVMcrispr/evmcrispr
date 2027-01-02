@@ -3,7 +3,7 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import type { Address } from "viem";
 import { encodeAbiParameters, labelhash, parseAbi, zeroAddress } from "viem";
@@ -48,7 +48,7 @@ const MIGRATION_DATA = [
   },
 ] as const;
 
-export default defineCommand<Ens>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -83,7 +83,7 @@ export default defineCommand<Ens>({
         "Registry of the name's subnames on ENSv2 (default: none; not for locked names, whose controller creates one)",
     },
   ],
-  async run(module, { name }, { opts, report }) {
+  async run(module: Ens, { name: { value: name } }, { opts, report }) {
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     if (!isEth2LD(name)) {
@@ -139,10 +139,10 @@ export default defineCommand<Ens>({
     const locked = !!wrapper && (wrapper.fuses & CANNOT_UNWRAP) !== 0;
     const send = (actions: Action | Action[]) =>
       report
-        .task(words`Migrate ${words.or(name, "the name")} to ENSv2`)
+        .task(phrase("Migrate $name to ENSv2", { name }))
         .send("migrate the name", actions, { noun: "migration" });
 
-    if (locked && opts.subregistry !== undefined) {
+    if (locked && opts.subregistry?.value !== undefined) {
       throw new ErrorException(
         `${name} is locked (CANNOT_UNWRAP burned): its migration creates its subregistry, so --subregistry does not apply`,
       );
@@ -156,7 +156,7 @@ export default defineCommand<Ens>({
           args: [id],
         });
     const resolver: Address =
-      opts.resolver ??
+      opts.resolver?.value ??
       (await client.readContract({
         address: requireAddress(registryMap, chainId, "registry"),
         abi: registryAbi,
@@ -167,8 +167,8 @@ export default defineCommand<Ens>({
     const data = encodeAbiParameters(MIGRATION_DATA, [
       {
         label,
-        owner: opts.owner ?? owner,
-        subregistry: opts.subregistry ?? zeroAddress,
+        owner: opts.owner?.value ?? owner,
+        subregistry: opts.subregistry?.value ?? zeroAddress,
         resolver,
       },
     ]);

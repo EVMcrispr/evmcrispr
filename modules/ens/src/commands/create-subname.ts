@@ -4,7 +4,8 @@ import {
   ErrorException,
   encodeAction,
   normalizeEnsName,
-  words,
+  phrase,
+  unwrap,
 } from "@evmcrispr/sdk";
 import type { Address } from "viem";
 import { encodeFunctionData, labelhash, zeroAddress } from "viem";
@@ -34,7 +35,7 @@ import { ALL_ROLES, factoryDeployment } from "../verifiableFactory";
 
 const YEAR = 365n * 24n * 60n * 60n;
 
-export default defineCommand<Ens>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "create-subname",
   experimental: true,
@@ -79,13 +80,21 @@ export default defineCommand<Ens>({
         "Subname expiry timestamp (wrapped and ENSv2 parents; ENSv2 default: a year from now)",
     },
   ],
-  async run(module, { parent, label, owner }, { opts, report }) {
+  async run(
+    module: Ens,
+    { parent: { value: parent }, label: { value: label }, owner: ownerArg },
+    { opts, report },
+  ) {
+    const owner = unwrap(ownerArg);
+
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     const client = await module.getClient();
     const parentNode = getNode(parent);
     const normalizedLabel = normalize(label);
-    const task = report.task(words`Create ${normalizedLabel}.${parent}`);
+    const task = report.task(
+      phrase("Create $label.$parent", { label: normalizedLabel, parent }),
+    );
     const create = (action: Action) =>
       task.send("create the subname", action, { noun: "subname" });
 
@@ -114,11 +123,15 @@ export default defineCommand<Ens>({
           sender,
         );
         task
-          .send(words`deploy the registry of ${parent}`, deployment.action, {
-            noun: "deployment",
-          })
           .send(
-            words`use it for ${parent}`,
+            phrase("deploy the registry of $parent", { parent }),
+            deployment.action,
+            {
+              noun: "deployment",
+            },
+          )
+          .send(
+            phrase("use it for $parent", { parent }),
             encodeAction(v2.registry, "setSubregistry(uint256,address)", [
               v2.tokenId,
               deployment.address,
@@ -136,7 +149,7 @@ export default defineCommand<Ens>({
             normalizedLabel,
             owner,
             zeroAddress,
-            opts.resolver ?? v2.resolver,
+            unwrap(opts.resolver) ?? v2.resolver,
             OWNER_ROLES,
             expiry,
           ],
@@ -145,7 +158,7 @@ export default defineCommand<Ens>({
     }
 
     const resolver =
-      opts.resolver ??
+      unwrap(opts.resolver) ??
       (await client.readContract({
         address: requireAddress(registryMap, chainId, "registry"),
         abi: registryAbi,

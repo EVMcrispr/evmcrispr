@@ -84,7 +84,7 @@ describeCommand("assert (token on-chain faces)", {
         d.expectRawWord(target, BigInt(DAI));
         expect(selector).to.equal(selectorOf("allowance(address,address)"));
         expect(segments).to.have.lengthOf(2);
-        const ownerCall = d.staticCallOf(segments[0]);
+        const ownerCall = d.staticCallOf(d.cutReadOf(segments[0]));
         expect(ownerCall.target).to.equal(OWNER);
         expect(ownerCall.data).to.equal(selectorOf("treasury()"));
         d.expectRawWord(segments[1], BigInt(SPENDER));
@@ -96,13 +96,13 @@ describeCommand("assert (token on-chain faces)", {
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const { a, b } = d.expectOpJudge(param, "ge(uint256,uint256)");
-        expect(d.staticCallOf(a).target).to.equal(DAI);
+        expect(d.staticCallOf(d.cutReadOf(a)).target).to.equal(DAI);
         // mul(25, exp(10, decimals()))
         const mulArgs = d.opReadOf(b, "mul(uint256,uint256)");
         d.expectRawWord(mulArgs[0], 25n);
         const expArgs = d.opReadOf(mulArgs[1], "exp(uint256,uint256)");
         d.expectRawWord(expArgs[0], 10n);
-        const decimalsCall = d.staticCallOf(expArgs[1]);
+        const decimalsCall = d.staticCallOf(d.cutReadOf(expArgs[1]));
         expect(decimalsCall.target).to.equal(DAI);
         expect(decimalsCall.data).to.equal(selectorOf("decimals()"));
       },
@@ -118,7 +118,7 @@ describeCommand("assert (token on-chain faces)", {
         d.expectRawWord(args[0], 3n);
         const expArgs = d.opReadOf(args[1], "exp(uint256,uint256)");
         d.expectRawWord(expArgs[0], 10n);
-        expect(d.staticCallOf(expArgs[1]).target).to.equal(DAI);
+        expect(d.staticCallOf(d.cutReadOf(expArgs[1])).target).to.equal(DAI);
         d.expectRawWord(args[2], 2n);
         d.expectRawWord(args[3], 0n);
       },

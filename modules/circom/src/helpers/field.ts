@@ -2,7 +2,7 @@ import { defineHelper, Num } from "@evmcrispr/sdk";
 import type Circom from "..";
 import { parseFieldInput } from "../utils/field";
 
-export default defineHelper<Circom>({
+export default defineHelper({
   name: "field",
   description:
     "Reduce a value into the BN254 scalar field: values >= the field prime wrap around and negative values wrap to p - |x| (the circom convention).",
@@ -15,7 +15,7 @@ export default defineHelper<Circom>({
         "Number, decimal string, or hex/bytes32 value to reduce into the field",
     },
   ],
-  async run(_, { value }) {
+  async run(_: Circom, { value }) {
     return Num.fromBigInt(parseFieldInput(value, "value"));
   },
 });

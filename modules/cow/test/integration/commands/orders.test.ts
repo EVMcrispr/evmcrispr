@@ -44,7 +44,6 @@ import { GNO, WXDAI, ZERO_ADDRESS } from "../../fixtures";
 import {
   COW_MOCK_BUY_AMOUNT,
   COW_MOCK_FEE,
-  COW_MOCK_UID,
   cowState,
 } from "../../fixtures/msw-handlers";
 import { server } from "../../setup";
@@ -140,6 +139,17 @@ function orderUid(order: any, owner: Address): Hex {
   ]);
 }
 
+/** An orderbook that answers each order with the uid GPv2 gives it. */
+function answerTrueUids() {
+  server.use(
+    http.post("https://api.cow.fi/xdai/api/v1/orders", async ({ request }) => {
+      const body = (await request.json()) as any;
+      cowState.orders.push(body);
+      return HttpResponse.json(orderUid(body, body.from), { status: 201 });
+    }),
+  );
+}
+
 describeCommand("sell (no wallet)", {
   describeName: "Cow > commands > sell (no wallet)",
   module: "cow",
@@ -167,7 +177,11 @@ describe("Cow > commands > sell > with wallet", () => {
     walletClient = getWalletClients()[0];
   });
 
-  beforeEach(() => cowState.reset());
+  beforeEach(() => {
+    cowState.reset();
+    answerTrueUids();
+  });
+  afterEach(() => server.resetHandlers());
 
   /** Interpreter wired to a wallet that answers eth_signTypedData_v4,
    *  capturing the typed data the venue asked to sign. */
@@ -226,6 +240,151 @@ describe("Cow > commands > sell > with wallet", () => {
     };
   }
 
+  const sell = `cow:sell 100e18 ${WXDAI} to ${GNO}`;
+  const buy = `cow:buy 1e18 ${GNO} from ${WXDAI}`;
+  const overflow = 1n << 256n;
+  for (const [command, label] of [
+    [`${sell} --min -1`, "--min"],
+    [`${sell} --min 0`, "--min"],
+    [`${buy} --max ${overflow}`, "--max"],
+    [`cow:sell ${overflow} ${WXDAI} to ${GNO} --min 1`, "<amount>"],
+    [`${sell} --deadline -1`, "--deadline"],
+    [`${sell} --min 1 --deadline 1`, "--deadline"],
+    [`${buy} --max 1 --deadline 4294967296`, "--deadline"],
+  ]) {
+    it(`refuses ${command} before quoting or requesting approval`, async () => {
+      const { evm } = createRunner();
+      const prompts: Action[] = [];
+      const message = await evm
+        .interpret(`load cow\n${command}`, async (action) => {
+          prompts.push(action);
+          throw new Error("unexpected wallet prompt");
+        })
+        .then(
+          () => "",
+          (error: Error) => error.message,
+        );
+      expect(prompts).to.eql([]);
+      expect(cowState.quoteRequests).to.eql([]);
+      expect(cowState.orders).to.eql([]);
+      expect(message).to.include(label);
+    });
+  }
+
+  it("refuses to follow another order after a wallet signature", async () => {
+    server.resetHandlers(); // The shared mock always returns an unrelated uid.
+    const { evm, actionCallback } = createRunner();
+    const error = await evm
+      .interpret(
+        `load cow\ncow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17 --no-approve true`,
+        actionCallback,
+      )
+      .then(
+        () => "",
+        (e: Error) => e.message,
+      );
+    expect(cowState.orders).to.have.length(1);
+    expect(error).to.include("is not the uid of the order");
+  });
+
+  for (const delay of ["approval", "signature"]) {
+    it(`stops when the deadline expires during the ${delay}`, async () => {
+      const { evm, actionCallback, events, account } = createRunner();
+      const client = getPublicClient();
+      await revokeRelayer(account.address, delay === "approval" ? 0n : AMOUNT);
+      const deadline = (await client.getBlock()).timestamp + 120n;
+      const error = await evm
+        .interpret(
+          `load cow\n${sell} --min 5e17 --deadline ${deadline}`,
+          async (action) => {
+            const result = await actionCallback(action);
+            if (events.length === 1) {
+              await client.request({
+                method: "evm_setNextBlockTimestamp" as any,
+                params: [Number(deadline + 1n)] as any,
+              });
+              await client.request({ method: "evm_mine" as any });
+            }
+            return result;
+          },
+        )
+        .then(
+          () => "",
+          (e: Error) => e.message,
+        );
+      expect(events).to.eql(
+        delay === "approval" ? ["send 0x095ea7b3"] : ["sign"],
+      );
+      expect(cowState.orders).to.have.length(0);
+      expect(error).to.include("deadline");
+    });
+  }
+
+  it("checks the first quote before using its output to set the minimum", async () => {
+    server.use(
+      http.post(
+        "https://api.cow.fi/xdai/api/v1/quote",
+        () =>
+          HttpResponse.json({
+            quote: {
+              sellToken: GNO,
+              buyToken: GNO,
+              sellAmount: "1",
+              feeAmount: "0",
+              buyAmount: "2",
+            },
+          }),
+        { once: true },
+      ),
+    );
+    const { evm, actionCallback, events } = createRunner();
+    const error = await evm
+      .interpret(
+        `load cow\ncow:sell 100e18 ${WXDAI} to ${GNO} --no-approve true`,
+        actionCallback,
+      )
+      .then(
+        () => "",
+        (e: Error) => e.message,
+      );
+    expect(error).to.include("quoted a sell token");
+    expect(events).to.eql([]);
+    expect(cowState.orders).to.have.length(0);
+  });
+
+  it("preserves the full signed int64 quote id in an EthFlow order", async () => {
+    server.use(
+      http.post(
+        "https://api.cow.fi/xdai/api/v1/quote",
+        () =>
+          new HttpResponse(
+            JSON.stringify({
+              quote: {
+                sellToken: WXDAI,
+                buyToken: GNO,
+                sellAmount: "1000000000000000000",
+                feeAmount: "0",
+                buyAmount: "600000000000000000",
+                kind: "sell",
+                appData: `0x${"00".repeat(32)}`,
+              },
+              id: "large",
+            }).replace('"large"', "9007199254740993"),
+            { headers: { "Content-Type": "application/json" } },
+          ),
+      ),
+    );
+    const { evm } = createRunner();
+    const actions = await evm.interpret(
+      `load cow\ncow:sell 1e18 ${ZERO_ADDRESS} to ${GNO} --min 5e17`,
+    );
+    const { args } = decodeFunctionData({
+      abi: ethFlowAbi,
+      data: (actions[0] as { data: Hex }).data,
+    });
+    expect(args[0].quoteId).to.eq(9007199254740993n);
+  });
+
   it("sends the relayer approval and waits for it before signing and posting the order", async () => {
     const { account, evm, actionCallback, events, getTypedData } =
       createRunner();
@@ -236,8 +395,9 @@ describe("Cow > commands > sell > with wallet", () => {
         "https://api.cow.fi/xdai/api/v1/orders",
         async ({ request }) => {
           postedAfter = [...events];
-          cowState.orders.push(await request.json());
-          return HttpResponse.json(COW_MOCK_UID, { status: 201 });
+          const body = (await request.json()) as any;
+          cowState.orders.push(body);
+          return HttpResponse.json(orderUid(body, body.from), { status: 201 });
         },
       ),
     );
@@ -339,6 +499,15 @@ cow:sell 100e18 ${WXDAI} to ${GNO}`,
     expect(order.buyAmount).to.eq(
       ((COW_MOCK_BUY_AMOUNT * 9950n) / 10000n).toString(),
     );
+  });
+
+  it("preserves slippage just below half a basis point through the signed order", async () => {
+    const { evm, actionCallback } = createRunner();
+    await evm.interpret(
+      `load cow\ncow:sell 100e18 ${WXDAI} to ${GNO} --slippage 0.0049999999999999999999`,
+      actionCallback,
+    );
+    expect(cowState.orders[0].buyAmount).to.eq(COW_MOCK_BUY_AMOUNT.toString());
   });
 
   it("posts at once when the relayer's allowance already covers the order", async () => {
@@ -465,20 +634,6 @@ describe("Cow > commands > sell > from a contract", () => {
     return { evm, actionCallback, walletRequests };
   }
 
-  /** An orderbook that answers each order with the uid GPv2 gives it. */
-  function answerTrueUids() {
-    server.use(
-      http.post(
-        "https://api.cow.fi/xdai/api/v1/orders",
-        async ({ request }) => {
-          const body = (await request.json()) as any;
-          cowState.orders.push(body);
-          return HttpResponse.json(orderUid(body, body.from), { status: 201 });
-        },
-      ),
-    );
-  }
-
   it("pre-signs the order on-chain inside a batch, with nothing signed off-chain", async () => {
     answerTrueUids();
     const { evm, actionCallback, walletRequests } = contractRunner();
@@ -521,6 +676,28 @@ batch (
     });
     expect(presign.functionName).to.eq("setPreSignature");
     expect(presign.args).to.eql([orderUid(order, CONTRACT_OWNER), true]);
+  });
+
+  it("keeps a contract order local when a host simulates outside a fork", async () => {
+    answerTrueUids();
+    const { evm } = contractRunner();
+    const actions = await evm.interpret(
+      `load cow\ncow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17`,
+      undefined,
+      { simulation: true },
+    );
+    expect(cowState.orders).to.have.length(0);
+    expect(actions.length).to.be.greaterThan(0);
+  });
+
+  it("does not post a contract order while preparing a batch in a dry run", async () => {
+    answerTrueUids();
+    const { evm } = contractRunner();
+    const actions = await evm.interpret(
+      `load cow\nbatch (\n cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17\n)`,
+    );
+    expect(cowState.orders).to.have.length(0);
+    expect((actions[0] as BatchedAction).actions.at(-1)?.to).to.eq(SETTLEMENT);
   });
 
   it("sells the native token through EthFlow, in the contract's own call", async () => {

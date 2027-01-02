@@ -38,14 +38,15 @@ The command reads the Safe first and picks the migration function:
   replaced with the v1.5.0 one; a custom handler is kept. `--keep-fallback-handler
   true` keeps an official one too.
 
-A Safe already on v1.5.0 is left alone. The delegatecall goes to the
-canonical `SafeMigration` of the chain, which `@safe:verify` recognizes and
-does not flag.
+A Safe already on v1.5.0 is left alone. Before preparing an upgrade, the
+command checks that `SafeMigration` reports the expected singleton and,
+when resetting the handler, the expected fallback handler.
 
-The v1.5.0 fallback handler drops the legacy `isValidSignature(bytes,bytes)`
-check. If the upgraded Safe owns Safes below v1.5.0, those can no longer use
-its off-chain signatures; on-chain confirmations still work, and upgrading
-them too restores it.
+If this Safe owns a Safe below v1.5.0, the older Safe needs the legacy
+`isValidSignature(bytes,bytes)` check for off-chain signatures. Use
+`--keep-fallback-handler true` to retain a compatible v1.4.1 handler.
+The v1.5.0 handler drops that check. With that handler, confirm on-chain
+with [safe:confirm-onchain](confirm-onchain.md) or upgrade the older Safe too.
 
 ## Examples
 

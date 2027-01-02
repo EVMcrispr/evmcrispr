@@ -8,6 +8,7 @@ import {
   smartOperation,
   smartRead,
   smartReadOutput,
+  smartValueAs,
 } from "@evmcrispr/sdk/onchain";
 import type { Abi, Address } from "viem";
 import { cfaForwarderAbi } from "../abis";
@@ -77,7 +78,8 @@ export async function buildOperatorGrantActions(
   rateAllowance: SmartAmount,
 ): Promise<Action[]> {
   const chainId = await module.getChainId();
-  if (getSmartCompileContext(module)) {
+  const ctx = getSmartCompileContext(module);
+  if (ctx) {
     const signature =
       "getFlowOperatorPermissions(address,address,address) returns (uint8,int96)";
     const args = [token, owner, operator];
@@ -99,7 +101,7 @@ export async function buildOperatorGrantActions(
     // Convert a nonnegative signed int96 through the normal ABI bounds guard.
     const currentRate = smartRead(
       module,
-      getSmartCompileContext(module)!.operators,
+      ctx.operators,
       "max(int256,int256) returns (int256)",
       [existingRate, 0n],
       { type: "int256" },
@@ -107,9 +109,21 @@ export async function buildOperatorGrantActions(
     const unsigned = {
       ...currentRate,
       abiType: { type: "uint256" },
-      operand: { ...currentRate.operand, cat: "Uint" as const },
     };
-    const wanted = await smartArithmetic(module, "+", unsigned, rateAllowance);
+    // Match the plain grant. The comparison returns a canonical 0/1 word
+    // so only an insufficient allowance receives the additional budget.
+    const required =
+      typeof rateAllowance === "bigint"
+        ? rateAllowance
+        : smartValueAs(module, { type: "uint256" }, rateAllowance);
+    const needsMore = smartRead(
+      module,
+      ctx.operators,
+      "lt(uint256,uint256) returns (bool)",
+      [unsigned, required],
+    );
+    const increase = await smartArithmetic(module, "*", needsMore, required);
+    const wanted = await smartArithmetic(module, "+", unsigned, increase);
     return [
       encodeAction(
         cfaForwarder(chainId),

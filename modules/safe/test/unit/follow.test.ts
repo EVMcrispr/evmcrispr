@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import type { ActionOutcome } from "@evmcrispr/sdk";
 import {
   createOffchainOverlay,
+  readPhrase,
   readStages,
-  readWords,
 } from "@evmcrispr/sdk/host";
 import {
   encodeAbiParameters,
@@ -23,6 +23,7 @@ const FAILURE = keccak256(toHex("ExecutionFailure(bytes32,uint256)"));
 const EXEC_TX = `0x${"ee".repeat(32)}` as Hex;
 
 interface FakeLog {
+  removed?: boolean;
   address: Hex;
   topics: Hex[];
   data: Hex;
@@ -60,7 +61,10 @@ let chain: {
   indexedBelow: bigint;
   maxRange: bigint;
   getLogsCalls: number;
-  receipts: Map<string, { logs: FakeLog[] }>;
+  receipts: Map<
+    string,
+    { logs: FakeLog[]; transactionHash?: Hex; status?: string }
+  >;
 };
 let service: { isExecuted: boolean; transactionHash: Hex | null };
 let fetchSpy: ReturnType<typeof spyOn>;
@@ -129,7 +133,7 @@ const follow = async (fromBlock: bigint, chainId = 100) => {
     {
       read: async () => {
         const stage = await next();
-        return { ...stage, detail: await readWords(stage.detail, module) };
+        return { ...stage, detail: await readPhrase(stage.detail, module) };
       },
       before: 0,
       total: 1,
@@ -242,6 +246,39 @@ describe("Safe > utils > proposalReading", () => {
     chain.receipts.set(EXEC_TX, { logs: [log(SUCCESS, HASH, 105n)] });
     const { outcome } = await follow(100n);
     expect(outcome).toEqual({ kind: "confirmed", receipt: EXEC_TX });
+  });
+
+  it("does not confirm a removed execution or a truncated event", async () => {
+    chain.logs = [
+      { ...log(SUCCESS, HASH, 105n), removed: true },
+      { ...log(SUCCESS, HASH, 105n), data: HASH },
+    ];
+    expect((await follow(100n)).outcome?.kind).toBe("replaced");
+  });
+
+  it("accepts a complete execution event with an indexed proposal hash", async () => {
+    chain.logs = [
+      {
+        ...log(SUCCESS, HASH, 105n),
+        topics: [SUCCESS, HASH],
+        data: encodeAbiParameters([{ type: "uint256" }], [0n]),
+      },
+    ];
+    expect((await follow(100n)).outcome?.kind).toBe("confirmed");
+  });
+
+  it("rejects inconsistent receipts when the service points to an execution", async () => {
+    service = { isExecuted: true, transactionHash: EXEC_TX };
+    const event = log(SUCCESS, HASH, 105n);
+    for (const receipt of [
+      { logs: [event], transactionHash: OTHER },
+      { logs: [event], status: "reverted" },
+      { logs: [{ ...event, transactionHash: OTHER }] },
+      { logs: [{ ...event, removed: true }] },
+    ]) {
+      chain.receipts.set(EXEC_TX, receipt);
+      expect((await follow(100n)).outcome?.kind).toBe("replaced");
+    }
   });
 
   it("searches a long gap in bounded windows", async () => {

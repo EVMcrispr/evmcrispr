@@ -13,6 +13,13 @@ import { isBoolean, isHexString, isNum, isString } from "./args";
 import { checkedRange, roundExactInteger } from "./checkedArithmetic";
 import { Num } from "./Num";
 import {
+  type Data,
+  dataOf,
+  displayAddress,
+  isPositionalArray,
+  isTagged,
+} from "./value";
+import {
   isFunctionSignature,
   isReadAbiSignature,
   parseReadAbiParamTypes,
@@ -21,7 +28,7 @@ import {
 } from "./web3";
 
 export interface CustomArgType {
-  validate?(argName: string, value: any): void;
+  validate?(argName: string, value: Data): void;
   /** Default completions for arguments of this type. */
   completions?(
     ctx: CompletionContext,
@@ -70,6 +77,19 @@ export function wrongKeyword(name: string, node: Node): string {
 }
 
 export interface ArgDef {
+  /** Input accepted by a custom compile face when it differs from the plain
+   * face. Exported to hosts that validate live values before dispatch. */
+  compileType?: ArgType;
+  /** A parameter of a definition written `$name!`: it accepts a live value. */
+  live?: boolean;
+  /** A number with decimals makes sense here, such as a percentage. Without
+   *  it a `number` is whole, and one written with decimals is refused. */
+  fractional?: boolean;
+  /** Zero has a separate effect, such as closing a stream. Refuse a
+   *  nonzero calculation that would truncate to zero on the command face. */
+  explicitZero?: boolean;
+  /** Identifiers and bitmaps must be whole even when calculated. */
+  exactInteger?: boolean;
   /** This block argument accepts an explicit smart payload (`!(...)`). */
   supportsSmartBlock?: boolean;
   /** This field can be compiled from an explicit on-chain expression. */
@@ -78,6 +98,12 @@ export interface ArgDef {
   snapshot?: boolean;
   /** Optional concrete ABI type for typed callback definitions. */
   abiType?: import("viem").AbiParameter;
+  /** What a parameter of a definition is when it is not given. */
+  defaultNode?: Node;
+  /** The token it is an amount of, in the signature of a definition. */
+  tokenNode?: Node;
+  /** How a parameter of a definition is written: `fee!: uint256 = 1`. */
+  written?: string;
   name: string;
   /** `keyword` is a word that has to be written as it is, the argument's
    *  name: `{ name: "to", type: "keyword" }`. */
@@ -92,13 +118,15 @@ export interface ArgDef {
   /** Allow a `variable`-typed arg to bind a config variable (`$mod:key`).
    *  Only `set` declares this — config vars are set-only everywhere else. */
   allowConfig?: boolean;
+  /** Accept a destructuring assignment in a variable position. */
+  pattern?: boolean;
   /**
    * Hand the `run` face the unevaluated AST node instead of its value, so
-   * the helper decides when (and whether) to interpret it. Only for helpers
-   * whose meaning IS the evaluation — `@reverts` probes whether a call reverts,
+   * the implementation decides when to interpret it. For example,
+   * `@reverts` probes whether a call reverts,
    * which it cannot observe if the framework resolves the call first and
    * throws. `type` still drives completions and the docs; the value-shape
-   * validation is skipped, since the helper receives a node.
+   * validation is skipped, since the implementation receives a node.
    */
   lazy?: boolean;
 }
@@ -141,8 +169,24 @@ export function buildRuntimeResolver(
 }
 
 export interface OptDef {
+  /** As in `ArgDef`: the number may have decimals. */
+  fractional?: boolean;
+  /** As in `ArgDef`: never truncate a nonzero amount to zero. */
+  explicitZero?: boolean;
+  /** Identifiers and bitmaps must be whole even when calculated. */
+  exactInteger?: boolean;
   /** This field can be compiled from an explicit on-chain expression. */
   runtime?: boolean;
+  /** Resolve a static runtime value once before this command expands into calls. */
+  snapshot?: boolean;
+  /** The EVM type of an option of a definition. */
+  abiType?: import("viem").AbiParameter;
+  /** What an option of a definition is when it is not given. */
+  defaultNode?: Node;
+  /** The token it is an amount of, in the signature of a definition. */
+  tokenNode?: Node;
+  /** How an option of a definition is written: `--to: address = @me`. */
+  written?: string;
   name: string;
   type: ArgType;
   /** Human-readable description for documentation. */
@@ -162,6 +206,9 @@ export interface OptDef {
  * (docs generation parses them straight from source).
  */
 export interface ConfigDef {
+  /** Omit the value from editor lookups, caches and hover. Defaults to
+   * true for credential names ending in Key or Jwt. */
+  sensitive?: boolean;
   /** Key without the module prefix, e.g. `tokenlist`. Letters/digits only. */
   name: string;
   /** Builtin ArgType tag used to validate `set` values. */
@@ -257,6 +304,12 @@ export function isChainGatewayDef(def: ModuleChainDef): def is ChainGatewayDef {
  * ambiguous — passes through unchanged for `validateArgType` to judge.
  */
 export function coerceArgType(value: any, type: ArgType): any {
+  if (
+    (type === "read-abi" || type === "write-abi") &&
+    isTagged(value) &&
+    value.kind === "Text"
+  )
+    return value.value;
   if (type !== "bytes32") return value;
   let big: bigint;
   if (value instanceof Num) {
@@ -271,6 +324,41 @@ export function coerceArgType(value: any, type: ArgType): any {
 }
 
 /**
+ * What a command gets for a number it declares whole: the decimals of a
+ * calculation are cut towards zero. A number written with decimals was
+ * refused before the script started.
+ */
+export function wholeArg(
+  value: any,
+  {
+    type,
+    fractional,
+    explicitZero,
+    exactInteger,
+  }: Pick<ArgDef, "type" | "fractional" | "explicitZero" | "exactInteger">,
+  label: string,
+): any {
+  if (type !== "number" || fractional) return value;
+  // Decimal text is an input, never a calculated remainder.
+  if (!(value instanceof Num)) {
+    if (isNum(value) && !Num(value).isInteger())
+      throw new ErrorException(`${label} must be a whole number, got ${value}`);
+    return value;
+  }
+  if (value.isInteger()) return value;
+  const whole = value.truncBigInt();
+  if (explicitZero && whole === 0n)
+    throw new ErrorException(
+      `${label} must not round to zero. Use 0 explicitly.`,
+    );
+  if (exactInteger)
+    throw new ErrorException(
+      `${label} must be a whole number, got ${value.toFractionString()}`,
+    );
+  return Num(whole);
+}
+
+/**
  * A record is an entries array: every element is a `[name, value]` pair
  * with a string-ish name. `[a:1 b:2]` desugars to this shape, but a
  * hand-written `[[a 1] [b 2]]` satisfies it equally — records have no
@@ -278,10 +366,10 @@ export function coerceArgType(value: any, type: ArgType): any {
  */
 export function isRecordValue(value: any): boolean {
   return (
-    Array.isArray(value) &&
+    isPositionalArray(value) &&
     value.every(
       (entry) =>
-        Array.isArray(entry) &&
+        isPositionalArray(entry) &&
         entry.length === 2 &&
         (isString(entry[0]) || isNum(entry[0])),
     )
@@ -310,20 +398,21 @@ export function validateArgType(
   }
 
   if (!isBuiltinType(type)) {
-    customTypes?.[type]?.validate?.(name, value);
+    customTypes?.[type]?.validate?.(name, dataOf(value));
     return;
   }
 
   switch (type) {
     case "address":
-      if (!isAddress(value)) {
+      if (isTagged(value) && value.kind === "Address") value = value.value;
+      if (typeof value !== "string" || !isAddress(value)) {
         throw new ErrorException(
           `${name} must be a valid address, got ${value}`,
         );
       }
       break;
     case "array":
-      if (!Array.isArray(value)) {
+      if (!isPositionalArray(value)) {
         throw new ErrorException(`${name} must be an array, got ${value}`);
       }
       break;
@@ -350,7 +439,7 @@ export function validateArgType(
       }
       break;
     case "bytes32":
-      if (!isHexString(value) || value.length !== 66) {
+      if (!isHexString(value) || String(value).length !== 66) {
         throw new ErrorException(
           `${name} must be a bytes32 hex string, got ${value}`,
         );
@@ -413,26 +502,20 @@ export async function completionsForType(
     case "address":
       return ctx.bindings
         .getAllBindings({ spaceFilters: [BindingsSpace.USER] })
-        .filter(
-          (b) => typeof b.value === "string" && isAddress(b.value as string),
+        .filter((b) =>
+          isTagged(b.value)
+            ? b.value.kind === "Address" && isAddress(b.value.value)
+            : typeof b.value === "string" && isAddress(b.value),
         )
         .map((b) => variableItem(b.identifier));
     case "number":
       return ctx.bindings
         .getAllBindings({ spaceFilters: [BindingsSpace.USER] })
-        .filter((b) => {
-          const v = b.value;
-          if (
-            v instanceof Num ||
-            typeof v === "bigint" ||
-            typeof v === "string"
-          )
-            return isNum(v);
-          if (v && typeof v === "object" && "type" in v) {
-            return (v as { type: string }).type === "NumberLiteral";
-          }
-          return false;
-        })
+        .filter(
+          (b) =>
+            b.type === BindingsSpace.USER &&
+            (isNum(b.value) || b.syntax?.type === "NumberLiteral"),
+        )
         .map((b) => variableItem(b.identifier));
     case "array":
       return [];
@@ -518,8 +601,9 @@ export async function completionsForType(
 
 /** Create a field CompletionItem from a string. */
 export function fieldItem(s: string): CompletionItem {
+  const label = displayAddress(s);
   return {
-    label: isAddress(s) ? `${s.slice(0, 6)}..${s.slice(-4)}` : s,
+    label: isAddress(s) ? `${label.slice(0, 6)}..${label.slice(-4)}` : s,
     insertText: s,
     kind: "field",
     sortPriority: 1,

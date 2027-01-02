@@ -49,6 +49,20 @@ describe("Sim > commands > fork > cross-chain (ethereumjs)", () => {
     await resetAnvil();
   });
 
+  for (const mode of ["revm", "ethereumjs"])
+    it(`distinguishes identical sends on two chains (${mode})`, async () => {
+      const { evm } = createRunner();
+      await evm.interpret(`load sim
+sim:fork --using ${mode} (
+  sim:set-balance @me 1e18
+  send ${ADDR_A} --value 1 $> $first
+  switch mainnet
+  sim:set-balance @me 1e18
+  send ${ADDR_A} --value 1 $> $other
+  sim:expect @bool($first != $other)
+)`);
+    });
+
   it("keeps per-chain forks isolated and preserves state when switching back", async () => {
     const { evm } = createRunner();
     await evm.interpret(`load sim

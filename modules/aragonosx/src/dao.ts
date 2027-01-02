@@ -1,10 +1,9 @@
-import type { Address } from "@evmcrispr/sdk";
 import {
   ErrorException,
   ErrorNotFound,
   rethrowUnanswered,
 } from "@evmcrispr/sdk";
-import type { PublicClient } from "viem";
+import type { Address, PublicClient } from "viem";
 import { getAddress, isAddress, isAddressEqual } from "viem";
 import { normalize } from "viem/ens";
 import type AragonOSx from ".";

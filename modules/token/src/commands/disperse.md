@@ -28,6 +28,11 @@ token:disperse <token> <recipients> <amounts>
 
 <!-- HAND-WRITTEN -->
 
+In a smart batch, the token address, recipients and amounts are read
+before the first transfer. A transfer cannot change the token or amount
+used for a later recipient. The recipient limit applies to live arrays
+even when the ABI specifies their length.
+
 ## Examples
 
 ```evml

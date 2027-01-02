@@ -1,12 +1,12 @@
-import { defineHelper } from "@evmcrispr/sdk";
-import { encodePick, staticCallParam } from "@evmcrispr/sdk/onchain";
+import { address, defineHelper } from "@evmcrispr/sdk";
+import { encodePick, liveRead, staticCallParam } from "@evmcrispr/sdk/onchain";
 import { encodeFunctionData } from "viem";
 import type Safe from "..";
 import { SINGLETON_STORAGE_SLOT } from "../addresses";
 import { getSlotAddress, safeAbi } from "../utils";
 import { safeReadParam } from "../utils/onchain";
 
-export default defineHelper<Safe>({
+export default defineHelper({
   name: "singleton",
   description:
     "Singleton (implementation) address a Safe proxy delegates every call to, read from its storage slot 0.",
@@ -21,11 +21,15 @@ export default defineHelper<Safe>({
         "Safe address (defaults to the context Safe or connected account)",
     },
   ],
-  async run(module, { safe }) {
-    return getSlotAddress(
-      await module.getClient(),
-      await module.resolveSafe(safe),
-      SINGLETON_STORAGE_SLOT,
+  async run(module: Safe, { safe: safeArg }) {
+    const safe = safeArg?.value;
+
+    return address(
+      await getSlotAddress(
+        await module.getClient(),
+        await module.resolveSafe(safe),
+        SINGLETON_STORAGE_SLOT,
+      ),
     );
   },
   compile: async (ctx, node) => {
@@ -41,10 +45,9 @@ export default defineHelper<Safe>({
         args: [BigInt(SINGLETON_STORAGE_SLOT), 1n],
       }),
     );
-    return {
-      kind: "call",
-      param: staticCallParam(ctx.core, encodePick(param, 2n)),
-      cat: "Address",
-    };
+    return liveRead(
+      staticCallParam(ctx.core, encodePick(param, 2n)),
+      "address",
+    );
   },
 });

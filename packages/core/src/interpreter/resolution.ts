@@ -6,7 +6,7 @@ import type {
   ImportValue,
   Module,
 } from "@evmcrispr/sdk";
-import { BindingsSpace } from "@evmcrispr/sdk";
+import { BindingsSpace, EvmlModule } from "@evmcrispr/sdk";
 import type { EntryRegistry } from "./entries";
 
 /**
@@ -107,25 +107,33 @@ export function locateHelper(
   if (std.helpers[h.name]) {
     return { kind: "module", module: std, localName: h.name };
   }
+  // Last, `@x` from `def @x!`.
+  const onchain = input.bindings.getBindingValue(
+    `@${h.name}!`,
+    BindingsSpace.DEF,
+  ) as DefValue | undefined;
+  if (onchain?.kind === "helper" && onchain.plain)
+    return { kind: "def", def: onchain.plain };
+
   return {
     kind: "missing",
     message: `helper @${h.name} not found — qualify it as @<module>:${h.name} or add it to the module's load import list`,
   };
 }
 
-/** Whether evaluating `h` may point the script at another chain
- *  (`switchesChain`). A `def` may call any helper, so it may too as soon
- *  as a loaded module has one that does. */
-export function mayChangeChain(
+/** Whether what is beside `h` waits for it: it may point the script at another
+ *  chain (`switchesChain`), or it is a definition, whose parameters have a
+ *  scope that the others would be read in. */
+export function runsAlone(
   h: HelperFunctionNode,
   input: ResolutionInput,
 ): boolean {
   const target = locateHelper(h, input);
-  if (target.kind === "module")
-    return target.module.helperSwitchesChain[target.localName] === true;
   return (
-    target.kind === "def" &&
-    input.modules().some((m) => Object.keys(m.helperSwitchesChain).length > 0)
+    target.kind === "def" ||
+    (target.kind === "module" &&
+      (target.module instanceof EvmlModule ||
+        target.module.helperSwitchesChain[target.localName] === true))
   );
 }
 

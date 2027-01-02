@@ -109,6 +109,50 @@ describe("Core > config variables", () => {
     );
   });
 
+  it("checks all nested config targets before assigning any slot", async () => {
+    const evm = createEvm();
+    const script = 'set $first 3\nset [$first [$std:nope]] [4 ["test"]]';
+    await expectError(
+      evm.interpret(script),
+      "unknown config variable $std:nope",
+    );
+    expect(String(evm.getBinding("$first", BindingsSpace.USER))).to.equal("3");
+    const { diagnostics } = await evml.script(script).validate();
+    expect(diagnostics.map((d) => d.code)).to.include("unknown-config");
+  });
+
+  it("checks the type of the corresponding element in a config assignment", async () => {
+    const script = "load coretest\nset [_ [$coretest:target]] [1 [42]]";
+    await expectError(
+      createEvm().interpret(script),
+      "$coretest:target must be a valid address",
+    );
+    const { diagnostics } = await evml.script(script).validate();
+    expect(diagnostics.map((d) => d.code)).to.include("literal-type-mismatch");
+  });
+
+  it("keeps a valid config assignment in a mixed destructure", async () => {
+    const evm = createEvm();
+    await evm.interpret(
+      'set [$a [$std:tokenlist]] [1 ["https://example.test/list"]]\nset $copy $std:tokenlist',
+    );
+    expect(evm.getBinding("$copy", BindingsSpace.USER)).to.equal(
+      "https://example.test/list",
+    );
+  });
+
+  for (const script of [
+    'set $std:tokenlist! "https://example.test/list"',
+    'set [$std:tokenlist!] ["https://example.test/list"]',
+    "print $std:tokenlist!",
+  ]) {
+    it(`refuses a live marker on a config name in ${script}`, async () => {
+      await expectError(createEvm().interpret(script), "config variables");
+      const { diagnostics } = await evml.script(script).validate();
+      expect(diagnostics.map((d) => d.code)).to.include("live-context");
+    });
+  }
+
   it("rejects config vars as binding targets outside set", async () => {
     const evm = createEvm();
     await expectError(

@@ -1,15 +1,20 @@
 import {
   defineHelper,
   ErrorException,
+  bytes as evmlBytes,
   fieldItem,
   isHexString,
   isNum,
+  isString,
   Num,
 } from "@evmcrispr/sdk";
-import type { Operand } from "@evmcrispr/sdk/onchain";
+import type { Scalar } from "@evmcrispr/sdk/onchain";
 import {
   compileOperand,
   constBigInt,
+  isRuntimeValue,
+  kindOf,
+  liveRead,
   materializeWord,
   OP_SELECTORS,
   opReadParam,
@@ -25,9 +30,9 @@ function toBytes(v: unknown): string {
     return toHex(v.toBigInt());
   }
   if (typeof v === "bigint") return toHex(v);
-  if (typeof v === "string") {
-    if (isHexString(v)) return v;
-    return toHex(v);
+  if (isString(v)) {
+    if (isHexString(v)) return String(v);
+    return toHex(String(v));
   }
   if (isNum(v)) return toHex(Num(v).toBigInt());
   throw new ErrorException("Cannot convert value to bytes");
@@ -80,21 +85,22 @@ function foldBitwise(fn: string, l: bigint, r: bigint): bigint {
 
 /** Word-typed operands only (composition-table predicate) — dynamic
  *  values have no single word to operate on. */
-function requireWord(o: Operand, helper: string): Operand {
-  if (!isWordCat(o.cat)) {
+function requireWord(o: Scalar, helper: string): Scalar {
+  if (!isWordCat(kindOf(o))) {
     throw new ErrorException(
-      `@${helper} needs 32-byte word operands (numbers, bool, address, bytes32), got a ${o.cat} value`,
+      `@${helper} needs 32-byte word operands (numbers, bool, address, bytes32), got a ${kindOf(o)} value`,
     );
   }
   return o;
 }
 
-export default defineHelper<Std>({
+export default defineHelper({
   name: "bytes",
   description:
     "Convert a value to hex bytes, force UTF-8 encoding, or perform a bitwise operation.",
   compileDescription:
     "Bitwise operations run over the raw 32-byte words (shifts in bits, `>>` arithmetic on a signed value); with one argument it is the raw word cast.",
+  facesDiffer: "off-chain it is hex text, and on-chain a number of 256 bits",
   returnType: "bytes",
   args: [
     { name: "a", type: "any", description: "Value to convert or left operand" },
@@ -114,13 +120,15 @@ export default defineHelper<Std>({
   completions: {
     b: () => ["&", "|", "xor", "<<", ">>", "utf8"].map(fieldItem),
   },
-  async run(_, { a, b, c }) {
-    if (b === undefined) return toBytes(a);
-    if (b === "utf8") return toHex(String(a));
-    if (c !== undefined) {
+  async run(_: Std, { a, b: bArg, c }) {
+    const b = bArg?.value;
+
+    if (b === undefined) return evmlBytes(toBytes(a));
+    if (b === "utf8" && c === undefined) return evmlBytes(toHex(String(a)));
+    if (b !== "utf8" && c !== undefined) {
       const l = BigInt(toBytes(a));
       const r = BigInt(toBytes(c));
-      return toHex(bitwiseOp(l, b, r));
+      return evmlBytes(toHex(bitwiseOp(l, b, r)));
     }
     throw new ErrorException(
       "@bytes expects 1 arg (conversion), 2 with utf8, or 3 (bitwise)",
@@ -131,11 +139,11 @@ export default defineHelper<Std>({
       // Raw word cast: the value unchanged, recategorized as a number
       // (the explicit bool -> 0/1 bridge; also bytes32/address -> number).
       const o = requireWord(await compileOperand(ctx, node.args[0]), "bytes!");
-      if (o.kind === "const") {
+      if (!isRuntimeValue(o)) {
         const value = constBigInt(o) & WORD_MASK;
-        return { kind: "const", cat: "Uint", value: Num.fromBigInt(value) };
+        return Num.fromBigInt(value);
       }
-      return { kind: "call", param: o.param, cat: "Uint" };
+      return liveRead(o.param, "uint256");
     }
     if (node.args.length !== 3 || !node.args[1]) {
       throw new ErrorException(
@@ -144,7 +152,7 @@ export default defineHelper<Std>({
     }
     const opStr = await ctx.interpreters.interpretNode(node.args[1]);
     const fn = BITWISE_FN[String(opStr)];
-    if (!fn) {
+    if (!Object.hasOwn(BITWISE_FN, String(opStr))) {
       throw new ErrorException(
         `@bytes! operator must be one of "&" "|" "xor" "<<" ">>", got "${String(opStr)}"`,
       );
@@ -154,42 +162,36 @@ export default defineHelper<Std>({
     // Signedness rides on the left operand, like everywhere else: `>>` on
     // an Int value is the arithmetic shift (EVM SAR, the sign fills in
     // from the left). `<<` has no sign semantics.
-    const signedShr = fn === "shr" && l.cat === "Int";
-    if (l.kind === "const" && r.kind === "const") {
+    const signedShr = fn === "shr" && kindOf(l) === "Int";
+    if (!isRuntimeValue(l) && !isRuntimeValue(r)) {
       if (signedShr) {
         const bits = constBigInt(r) & WORD_MASK;
         const lv = constBigInt(l);
         // bigint >> is arithmetic; past 255 the sign fills everything
         const value = bits > 255n ? (lv < 0n ? -1n : 0n) : lv >> bits;
-        return {
-          kind: "const",
-          cat: value < 0n ? "Int" : "Uint",
-          value: Num.fromBigInt(value),
-        };
+        return Num.fromBigInt(value);
       }
       const value = foldBitwise(fn, constBigInt(l), constBigInt(r));
-      return { kind: "const", cat: "Uint", value: Num.fromBigInt(value) };
+      return Num.fromBigInt(value);
     }
     if (signedShr) {
-      return {
-        kind: "call",
-        param: opReadParam(ctx, OP_SELECTORS.shrInt, [
+      return liveRead(
+        opReadParam(ctx, OP_SELECTORS.shrInt, [
           materializeWord(ctx, l),
           materializeWord(ctx, r),
         ]),
-        cat: "Int",
-      };
+        "int256",
+      );
     }
-    return {
-      kind: "call",
-      param: wordOpParam(
+    return liveRead(
+      wordOpParam(
         ctx,
         fn,
         false,
         materializeWord(ctx, l),
         materializeWord(ctx, r),
       ),
-      cat: "Uint",
-    };
+      "uint256",
+    );
   },
 });

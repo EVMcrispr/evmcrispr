@@ -2,7 +2,9 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
+  tokenAmount,
+  tokenSymbol,
 } from "@evmcrispr/sdk";
 import { approvalsFor, parseAmount } from "@evmcrispr/sdk/onchain";
 import { zeroAddress } from "viem";
@@ -16,7 +18,7 @@ import {
   toSuperTokenAmount,
 } from "../utils/supertoken";
 
-export default defineCommand<Superfluid>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "wrap",
   primaryCall: -1,
@@ -44,7 +46,9 @@ export default defineCommand<Superfluid>({
       description: "Skip the automatic allowance check and approve action",
     },
   ],
-  async run(module, { amount, token }, { opts, report }) {
+  async run(module: Superfluid, { amount, token: tokenArg }, { opts, report }) {
+    const token = String(tokenArg);
+
     const chainId = await requireCore(module);
     const superToken = await resolveSuperToken(module, token);
     const parsed = parseAmount(amount, module);
@@ -52,7 +56,10 @@ export default defineCommand<Superfluid>({
     if (isNativeSuperToken(chainId, superToken)) {
       return report
         .task(
-          words`Wrap ${words.amount(zeroAddress, parsed)} into ${words.token(superToken)}`,
+          phrase("Wrap $amount into $superToken", {
+            amount: tokenAmount(zeroAddress, parsed),
+            superToken: tokenSymbol(superToken),
+          }),
         )
         .send(
           "wrap",
@@ -75,7 +82,10 @@ export default defineCommand<Superfluid>({
     const action = encodeAction(superToken, "upgrade(uint256)", [superAmount]);
     return report
       .task(
-        words`Wrap ${words.amount(underlying, parsed)} into ${words.token(superToken)}`,
+        phrase("Wrap $amount into $superToken", {
+          amount: tokenAmount(underlying, parsed),
+          superToken: tokenSymbol(superToken),
+        }),
       )
       .send(
         "wrap",

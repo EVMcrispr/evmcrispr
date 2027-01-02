@@ -4,8 +4,9 @@ import {
   encodeAction,
   fieldItem,
   Num,
+  phrase,
+  tokenAmount,
   utcLabel,
-  words,
 } from "@evmcrispr/sdk";
 import {
   getSmartCompileContext,
@@ -16,12 +17,13 @@ import type Giveth from "..";
 import { parseAmountOrMax } from "../utils/amounts";
 import {
   lockableBalance,
+  MAX_LOCK_ROUNDS,
   requireGivpower,
   unlockDate,
 } from "../utils/givpower";
 import { recordVirtual } from "../utils/ledger";
 
-export default defineCommand<Giveth>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "lock",
   description:
@@ -44,7 +46,7 @@ export default defineCommand<Giveth>({
   completions: {
     amount: () => [fieldItem("max")],
   },
-  async run(module, { amount, rounds }, { interpreters, report }) {
+  async run(module: Giveth, { amount, rounds }, { interpreters, report }) {
     const parsed = parseAmountOrMax(amount);
     if (parsed === "max" && getSmartCompileContext(module))
       throw new ErrorException(
@@ -56,6 +58,8 @@ export default defineCommand<Giveth>({
     if (!isRuntimeValue(numRounds) && numRounds <= 0n) {
       throw new ErrorException("<rounds> must be greater than zero");
     }
+    if (!isRuntimeValue(numRounds) && numRounds > MAX_LOCK_ROUNDS)
+      throw new ErrorException(`<rounds> must be at most ${MAX_LOCK_ROUNDS}`);
     const { chainId, giv, deployment } = await requireGivpower(module);
     const account = await module.getSender();
 
@@ -73,18 +77,22 @@ export default defineCommand<Giveth>({
       return;
     }
 
-    if (!isRuntimeValue(locked))
-      recordVirtual(module, interpreters, chainId, account, { locked });
     const action = encodeAction(deployment.lm, "lock(uint256,uint256)", [
       locked,
       numRounds,
     ]);
-    const amountText = words.amount(giv, locked);
+    if (!isRuntimeValue(locked))
+      recordVirtual(module, interpreters, chainId, account, { locked });
+    const amountText = tokenAmount(giv, locked);
     return report
       .task(
         isRuntimeValue(numRounds)
-          ? words`Lock ${amountText}`
-          : words`Lock ${amountText} for ${numRounds} round${numRounds === 1n ? "" : "s"}`,
+          ? phrase("Lock $amount", { amount: amountText })
+          : phrase("Lock $amount for $rounds round$plural", {
+              amount: amountText,
+              rounds: numRounds,
+              plural: numRounds === 1n ? "" : "s",
+            }),
       )
       .send("lock", action, { noun: "lock" })
       .wait(0, {

@@ -5,19 +5,19 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
-  words,
+  phrase,
+  unwrap,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
-import type { Address } from "viem";
 import { isAddress } from "viem";
 import type AragonOS from "..";
+import { type DaoContext, hasPermissionManager, resolveApp } from "../dao";
 import {
-  type DaoContext,
-  getPermissions,
-  hasPermissionManager,
-  resolveApp,
-} from "../dao";
-import { getAppRoles, getCompletionDAO, normalizeRole } from "../utils";
+  appItems,
+  getAppRoles,
+  getCompletionDAO,
+  normalizeRole,
+} from "../utils";
 import {
   getModuleDAO,
   isPermission,
@@ -50,7 +50,7 @@ const _revoke = (dao: DaoContext, resolvedArgs: any[]): Action[] => {
 
   if (
     !isRuntimeValue(granteeAddress) &&
-    !appPermission.grantees.has(granteeAddress.toLowerCase() as Address)
+    !appPermission.grantees.has(granteeAddress)
   ) {
     throw new ErrorException(
       `grantee ${granteeAddress} doesn't have the given permission`,
@@ -83,7 +83,7 @@ const _revoke = (dao: DaoContext, resolvedArgs: any[]): Action[] => {
   return actions;
 };
 
-export default defineCommand<AragonOS>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "revoke",
   description:
@@ -133,11 +133,10 @@ export default defineCommand<AragonOS>({
       if (!dao || !role) return [];
 
       const roleHash = normalizeRole(role);
-      return getPermissions(dao)
-        .filter(
-          ([, appPermissions]) => appPermissions.get(roleHash)?.grantees.size,
-        )
-        .map(([appIdentifier]) => fieldItem(appIdentifier));
+      return appItems(
+        ctx.bindings,
+        (permissions) => !!permissions.get(roleHash)?.grantees.size,
+      );
     },
     grantee: async (ctx) => {
       if (!ctx.resolveNode) return [];
@@ -185,13 +184,25 @@ export default defineCommand<AragonOS>({
       return hasManager ? [fieldItem("true")] : [];
     },
   },
-  async run(module, { role, app, grantee, removeManager }, { report }) {
+  async run(
+    module: AragonOS,
+    { role: roleArg, app: appArg, grantee: granteeArg, removeManager },
+    { report },
+  ) {
+    const role = String(roleArg);
+    const app = String(appArg);
+    const grantee = unwrap(granteeArg);
+
     const args = [grantee, app, role, removeManager];
     const dao = getModuleDAO(module);
 
     return report
       .task(
-        words`Revoke ${words.or(role, "a role")} on ${words.or(app, "an app")} from ${words.or(grantee, "an account")}`,
+        phrase("Revoke $role on $app from $account", {
+          role,
+          app,
+          account: grantee,
+        }),
       )
       .send("revoke the permission", _revoke(dao, args), {
         noun: "revocation",

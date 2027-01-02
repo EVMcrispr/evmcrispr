@@ -274,7 +274,7 @@ describeCommand("assert (lang on-chain faces)", {
     // ---- @all! / @any! -------------------------------------------------------
     {
       name: "compiles @all! with a comparison predicate to an All-exit foldWords",
-      script: `def @ge100! "$x: number -> bool" @bool!($x >= 100)
+      script: `def @ge100! "$x!: number -> bool" @bool!($x! >= 100)
 assert @all!(${TOKEN}::!{caps()(uint256[])} @ge100!)`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
@@ -297,7 +297,7 @@ assert @all!(${TOKEN}::!{caps()(uint256[])} @ge100!)`,
     },
     {
       name: "compiles @any! with an equality predicate to an Any-exit foldWords",
-      script: `def @isZero! "$x: number -> bool" @bool!($x == 0)
+      script: `def @isZero! "$x!: number -> bool" @bool!($x! == 0)
 assert @any!(${TOKEN}::!{caps()(uint256[])} @isZero!) == false`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
@@ -316,7 +316,7 @@ assert @any!(${TOKEN}::!{caps()(uint256[])} @isZero!) == false`,
     },
     {
       name: "compiles a negated predicate through its eq(element, 0) form",
-      script: `def @isOff! "$x: bool -> bool" @bool!(not $x)
+      script: `def @isOff! "$x!: bool -> bool" @bool!(not $x!)
 assert @all!(${TOKEN}::!{flags()(bool[])} @isOff!)`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
@@ -453,7 +453,7 @@ assert @all!(${TOKEN}::!{flags()(bool[])} @isOff!)`,
       // An unsigned sum of a map is one reduction over the SOURCE payload:
       // no mapWords copy for a sumWords to walk afterwards.
       name: "fuses a nested @map! into @sum! as one reduction",
-      script: `def @dbl! "$x: number -> number" @calc!($x * 2)
+      script: `def @dbl! "$x!: number -> number" @calc!($x! * 2)
 assert @sum!(@map!(${TOKEN}::!{caps()(uint256[])} @dbl!)) >= 10`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
@@ -484,7 +484,7 @@ assert @sum!(@map!(${TOKEN}::!{caps()(uint256[])} @dbl!)) >= 10`,
     },
     {
       name: "rejects a non-boolean predicate",
-      script: `def @inc! "$x: number -> number" @calc!($x + 1)
+      script: `def @inc! "$x!: number -> number" @calc!($x! + 1)
 assert @all!(${TOKEN}::!{caps()(uint256[])} @inc!)`,
       error: "must evaluate to a boolean",
     },
@@ -500,7 +500,7 @@ assert @all!(${TOKEN}::!{caps()(uint256[])} @inc!)`,
       // search for something the array never contains.
       name: "rejects a live string element in @includes!",
       script: `assert @includes!(${TOKEN}::!{holders()(address[])} ${TOKEN}::!{name()(string)})`,
-      error: "hash it first",
+      error: "cannot compare a string",
     },
     {
       // `mul 1` compiles now, so the rejection case moves to an
@@ -622,7 +622,7 @@ describeCommand("assert (lang on-chain faces, wave 2)", {
     },
     {
       name: "compiles @map! to mapWords with the lambda window at its marker offset",
-      script: `def @dbl! "$x: number -> number" @calc!($x * 2)
+      script: `def @dbl! "$x!: number -> number" @calc!($x! * 2)
 assert @map!(${TOKEN}::!{caps()(uint256[])} @dbl!) == 0x1122`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
@@ -660,7 +660,7 @@ assert @map!(${TOKEN}::!{caps()(uint256[])} @dbl!) == 0x1122`,
     },
     {
       name: "compiles @reverse! over a nested @map! result",
-      script: `def @inc! "$x: number -> number" @calc!($x + 1)
+      script: `def @inc! "$x!: number -> number" @calc!($x! + 1)
 assert @reverse!(@map!(${TOKEN}::!{caps()(uint256[])} @inc!)) == 0x1122`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
@@ -735,7 +735,7 @@ assert @reverse!(@map!(${TOKEN}::!{caps()(uint256[])} @inc!)) == 0x1122`,
     },
     {
       name: "feeds a nested @map! into @reduce!",
-      script: `def @dbl! "$x: number -> number" @calc!($x * 2)
+      script: `def @dbl! "$x!: number -> number" @calc!($x! * 2)
 assert @reduce!(@map!(${TOKEN}::!{caps()(uint256[])} @dbl!) add 0) >= 10`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
@@ -749,7 +749,7 @@ assert @reduce!(@map!(${TOKEN}::!{caps()(uint256[])} @dbl!) add 0) >= 10`,
   errorCases: [
     {
       name: "rejects a non-boolean @filter! predicate",
-      script: `def @inc! "$x: number -> number" @calc!($x + 1)
+      script: `def @inc! "$x!: number -> number" @calc!($x! + 1)
 assert @filter!(${TOKEN}::!{caps()(uint256[])} @inc!) == 0x11`,
       error: "callback must return bool",
     },
@@ -789,7 +789,7 @@ describeCommand("assert (lang on-chain faces, wave 3)", {
     // ---- @filter! / @find! ----------------------------------------------
     {
       name: "compiles @filter! to filterWords with the predicate template",
-      script: `def @ge100! "$x: number -> bool" @bool!($x >= 100)
+      script: `def @ge100! "$x!: number -> bool" @bool!($x! >= 100)
 assert @filter!(${TOKEN}::!{caps()(uint256[])} @ge100!) == 0x1122`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
@@ -916,13 +916,13 @@ assert @filter!(${TOKEN}::!{caps()(uint256[])} @ge100!) == 0x1122`,
       // substituted for its parameters, so this must emit exactly what
       // writing the body at the call site emits.
       name: "inlines a bang def called directly in an assertion",
-      script: `def @dbl! "$x: number -> number" @calc!($x * 2)
+      script: `def @dbl! "$x!: number -> number" @calc!($x! * 2)
 assert @dbl!(${TOKEN}::!{cap()(uint256)}) > 100`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         d.expectConstraint(param, "Gte", 101n);
         const args = d.opReadOf(param, "mul(uint256,uint256)");
-        expect(d.staticCallOf(args[0]).target).to.equal(TOKEN);
+        expect(d.staticCallOf(d.cutReadOf(args[0])).target).to.equal(TOKEN);
         d.expectRawWord(args[1], 2n);
       },
     },
@@ -931,19 +931,19 @@ assert @dbl!(${TOKEN}::!{cap()(uint256)}) > 100`,
       // independent substitution, so the operand is duplicated — the same
       // tree-not-a-DAG property that makes it re-resolve on-chain.
       name: "substitutes a def parameter at every occurrence",
-      script: `def @sq! "$x: number -> number" @calc!($x * $x)
+      script: `def @sq! "$x!: number -> number" @calc!($x! * $x!)
 assert @sq!(${TOKEN}::!{cap()(uint256)}) > 4`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const args = d.opReadOf(param, "mul(uint256,uint256)");
-        expect(d.staticCallOf(args[0]).target).to.equal(TOKEN);
+        expect(d.staticCallOf(d.cutReadOf(args[0])).target).to.equal(TOKEN);
         expect(d.staticCallOf(args[1]).target).to.equal(TOKEN);
       },
     },
     {
       name: "lets a bang def call another bang def",
-      script: `def @dbl! "$x: number -> number" @calc!($x * 2)
-def @quad! "$x: number -> number" @dbl!(@dbl!($x))
+      script: `def @dbl! "$x!: number -> number" @calc!($x! * 2)
+def @quad! "$x!: number -> number" @dbl!(@dbl!($x!))
 assert @quad!(${TOKEN}::!{cap()(uint256)}) > 8`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
@@ -951,7 +951,7 @@ assert @quad!(${TOKEN}::!{cap()(uint256)}) > 8`,
         d.expectRawWord(outer[1], 2n);
         const inner = d.opReadOf(outer[0], "mul(uint256,uint256)");
         d.expectRawWord(inner[1], 2n);
-        expect(d.staticCallOf(inner[0]).target).to.equal(TOKEN);
+        expect(d.staticCallOf(d.cutReadOf(inner[0])).target).to.equal(TOKEN);
       },
     },
     {
@@ -959,7 +959,7 @@ assert @quad!(${TOKEN}::!{cap()(uint256)}) > 8`,
       // side the accumulator is on, which is exactly what the bare `sub`
       // cannot say and why it stays rejected.
       name: "compiles @reduce! with an order-sensitive definition",
-      script: `def @subFrom! "$acc: number $e: number -> number" @calc!($acc - $e)
+      script: `def @subFrom! "$acc!: number $e!: number -> number" @calc!($acc! - $e!)
 assert @reduce!(${TOKEN}::!{caps()(uint256[])} @subFrom! 1000) > 0`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
@@ -979,7 +979,7 @@ assert @reduce!(${TOKEN}::!{caps()(uint256[])} @subFrom! 1000) > 0`,
     },
     {
       name: "compiles a composed @reduce! definition through a core-target template",
-      script: `def @weighted! "$acc: number $e: number -> number" @calc!($acc + $e * 2)
+      script: `def @weighted! "$acc!: number $e!: number -> number" @calc!($acc! + $e! * 2)
 assert @reduce!(${TOKEN}::!{caps()(uint256[])} @weighted! 0) > 0`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
@@ -1362,7 +1362,7 @@ describeCommand("assert (lang on-chain faces, wave 5)", {
       // template: the nested call stays an unresolved segment the core
       // re-resolves per element.
       name: "compiles a nested-live @any! predicate through a core-target lambda",
-      script: `def @overCap! "$x: number -> bool" @bool!($x > ${TOKEN}::!{cap()(uint256)})
+      script: `def @overCap! "$x!: number -> bool" @bool!($x! > ${TOKEN}::!{cap()(uint256)})
 assert @any!(${TOKEN}::!{caps()(uint256[])} @overCap!)`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
@@ -1391,7 +1391,7 @@ assert @any!(${TOKEN}::!{caps()(uint256[])} @overCap!)`,
       // the element window sits inside the INNER read's encoded
       // calldata, two decodes deep.
       name: "compiles a multi-call @map! lambda through a core-target template",
-      script: `def @dblInc! "$x: number -> number" @calc!($x * 2 + 1)
+      script: `def @dblInc! "$x!: number -> number" @calc!($x! * 2 + 1)
 assert @map!(${TOKEN}::!{caps()(uint256[])} @dblInc!) == 0x1122`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
@@ -1428,7 +1428,7 @@ assert @map!(${TOKEN}::!{caps()(uint256[])} @dblInc!) == 0x1122`,
       // predicate still targets the Operations contract directly, one
       // staticcall per element.
       name: "keeps the direct Operations target for a one-call predicate",
-      script: `def @ge100! "$x: number -> bool" @bool!($x >= 100)
+      script: `def @ge100! "$x!: number -> bool" @bool!($x! >= 100)
 assert @all!(${TOKEN}::!{caps()(uint256[])} @ge100!)`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
@@ -1443,7 +1443,7 @@ assert @all!(${TOKEN}::!{caps()(uint256[])} @ge100!)`,
     },
     {
       name: "keeps the direct Operations target for a one-call @map! lambda",
-      script: `def @dbl! "$x: number -> number" @calc!($x * 2)
+      script: `def @dbl! "$x!: number -> number" @calc!($x! * 2)
 assert @map!(${TOKEN}::!{caps()(uint256[])} @dbl!) == 0x1122`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
@@ -1467,7 +1467,7 @@ assert @map!(${TOKEN}::!{caps()(uint256[])} @dbl!) == 0x1122`,
       // marker scan of the unre-zeroed shape), never from the compiler's
       // own layout arithmetic.
       name: "compiles @map! with @it! to a multi-window square template",
-      script: `def @sq! "$x: number -> number" @calc!($x * $x)
+      script: `def @sq! "$x!: number -> number" @calc!($x! * $x!)
 assert @map!(${TOKEN}::!{caps()(uint256[])} @sq!) == 0x1122`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
@@ -1495,27 +1495,27 @@ assert @map!(${TOKEN}::!{caps()(uint256[])} @sq!) == 0x1122`,
       // Composed predicates still have to BE predicates: the category
       // check precedes the template extraction.
       name: "rejects a non-boolean composed lambda in @all!",
-      script: `def @dblInc! "$x: number -> number" @calc!($x * 2 + 1)
+      script: `def @dblInc! "$x!: number -> number" @calc!($x! * 2 + 1)
 assert @all!(${TOKEN}::!{caps()(uint256[])} @dblInc!)`,
       error: "must evaluate to a boolean",
     },
     {
       // Inlining is textual, so a def reaching itself would expand forever.
       name: "rejects a self-referential bang def",
-      script: `def @loop! "$x: number -> number" @loop!($x)
+      script: `def @loop! "$x!: number -> number" @loop!($x!)
 assert @loop!(1) > 0`,
       error: "defined in terms of itself",
     },
     {
       name: "rejects an indirectly recursive bang def",
-      script: `def @a! "$x: number -> number" @b!($x)
-def @b! "$x: number -> number" @a!($x)
+      script: `def @a! "$x!: number -> number" @b!($x!)
+def @b! "$x!: number -> number" @a!($x!)
 assert @a!(1) > 0`,
       error: "defined in terms of itself",
     },
     {
       name: "checks a bang def's arity at the call site",
-      script: `def @dbl! "$x: number -> number" @calc!($x * 2)
+      script: `def @dbl! "$x!: number -> number" @calc!($x! * 2)
 assert @dbl!(1 2) > 0`,
       error: "expects 1 argument(s), got 2",
     },
@@ -1523,14 +1523,14 @@ assert @dbl!(1 2) > 0`,
       // The face takes the definition by NAME; passing arguments at the
       // call site is the mistake the old inline form invited.
       name: "rejects arguments at the lambda call site",
-      script: `def @ge100! "$x: number -> bool" @bool!($x >= 100)
+      script: `def @ge100! "$x!: number -> bool" @bool!($x! >= 100)
 assert @all!(${TOKEN}::!{caps()(uint256[])} @ge100!(5))`,
       error: "takes the definition by NAME, with no arguments",
     },
 
     {
       name: "rejects a one-parameter definition as a reducer",
-      script: `def @dbl! "$x: number -> number" @calc!($x * 2)
+      script: `def @dbl! "$x!: number -> number" @calc!($x! * 2)
 assert @reduce!(${TOKEN}::!{caps()(uint256[])} @dbl! 0) > 0`,
       error: "named definition with matching parameter count",
     },
@@ -1541,7 +1541,7 @@ assert @reduce!(${TOKEN}::!{caps()(uint256[])} @dbl! 0) > 0`,
     },
     {
       name: "rejects a definition of the wrong parameter count",
-      script: `def @between! "$a: number $b: number -> bool" @bool!($a >= $b)
+      script: `def @between! "$a!: number $b!: number -> bool" @bool!($a! >= $b!)
 assert @all!(${TOKEN}::!{caps()(uint256[])} @between!)`,
       error: "applies a definition of 1 parameter(s), and @between! declares 2",
     },

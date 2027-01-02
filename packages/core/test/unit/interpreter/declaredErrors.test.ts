@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+import { text } from "@evmcrispr/sdk";
 import "../../setup.js";
 
 import type {
@@ -78,7 +79,7 @@ const refuse = defineCommand<Module, typeof COMMAND_ERRORS>({
   args: [{ name: "reason", type: "string", description: "why" }],
   opts: [{ name: "note", type: "any", description: "evaluated, unused" }],
   errors: COMMAND_ERRORS,
-  async run(_module, { reason }, { fail }) {
+  async run(_module, { reason: { value: reason } }, { fail }) {
     calls.refuse += 1;
     if (reason === "ok") return;
     if (reason === "shared") fail("Shared", { code: 7n }, "shared by command");
@@ -95,7 +96,7 @@ const send = defineCommand<Module, typeof SEND_ERRORS>({
     { name: "second", type: "address", description: "second target" },
   ],
   errors: SEND_ERRORS,
-  async run(_module, { first, second }) {
+  async run(_module, { first: { value: first }, second: { value: second } }) {
     return [
       { to: first, data: "0x", value: 0n },
       { to: second, data: "0x", value: 0n },
@@ -153,7 +154,7 @@ const shared = defineHelper<Module, typeof HELPER_SHARED>({
   async run(_module, { refuse }, { fail }) {
     calls.shared += 1;
     if (refuse) fail("Shared", "shared by helper");
-    return "ok";
+    return text("ok");
   },
 });
 
@@ -273,13 +274,9 @@ const session = (callback: Callback | undefined | "record" = "record") => {
   return {
     interpreter,
     seen,
-    binding: (name: string) =>
-      interpreter.bindingsManager.getBindingValue(name, BindingsSpace.USER),
+    binding: (name: string) => interpreter.getBinding(name, BindingsSpace.USER),
     text: (name: string) => {
-      const value = interpreter.bindingsManager.getBindingValue(
-        name,
-        BindingsSpace.USER,
-      );
+      const value = interpreter.getBinding(name, BindingsSpace.USER);
       return value === undefined ? undefined : String(value);
     },
     exec: (script: string) =>

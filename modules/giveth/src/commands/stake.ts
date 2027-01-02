@@ -1,4 +1,10 @@
-import { defineCommand, encodeAction, fieldItem, words } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  encodeAction,
+  fieldItem,
+  phrase,
+  tokenAmount,
+} from "@evmcrispr/sdk";
 import {
   approvalsFor,
   getSmartCompileContext,
@@ -11,7 +17,7 @@ import { parseAmountOrMax } from "../utils/amounts";
 import { requireGivpower, stakableBalance } from "../utils/givpower";
 import { recordVirtual } from "../utils/ledger";
 
-export default defineCommand<Giveth>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "stake",
   primaryCall: -1,
@@ -36,7 +42,7 @@ export default defineCommand<Giveth>({
   completions: {
     amount: () => [fieldItem("max")],
   },
-  async run(module, { amount }, { opts, interpreters, report }) {
+  async run(module: Giveth, { amount }, { opts, interpreters, report }) {
     const parsed = parseAmountOrMax(amount);
     const { chainId, giv, deployment } = await requireGivpower(module);
     const owner = await module.getSender();
@@ -80,7 +86,7 @@ export default defineCommand<Giveth>({
         staked,
       });
     return report
-      .task(words`Stake ${words.amount(giv, staked)}`)
+      .task(phrase("Stake $amount", { amount: tokenAmount(giv, staked) }))
       .send("stake", [...approvals, stakeAction], { noun: "stake" });
   },
 });

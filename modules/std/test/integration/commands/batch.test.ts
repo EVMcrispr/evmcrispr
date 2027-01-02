@@ -67,6 +67,17 @@ batch (
       },
     },
     {
+      name: "should allow plain read in every set the batch opens with",
+      script: `batch (
+  set $a @gas.price
+  set $b @gas.price
+  exec ${target} ${fnSig} ${spender} $b
+)`,
+      validate: (actions) => {
+        expect(actions).to.have.length(1);
+      },
+    },
+    {
       name: "should allow variables set from non-batchable helpers before the batch",
       script: `set $price @gas.price
 batch (
@@ -120,6 +131,19 @@ batch (
     },
   ],
   errorCases: [
+    ...[
+      ["the first print", `print @gas.price`],
+      ["a set after print", `print 1\n  set $b @gas.price`],
+      [
+        "a set after exec",
+        `exec ${target} ${fnSig} ${spender} 1\n  set $b @gas.price`,
+      ],
+      ["a set inside an opening if", `if true (\n    set $b @gas.price\n  )`],
+    ].map(([where, body]) => ({
+      name: `should refuse a plain read in ${where}`,
+      script: `batch (\n  ${body}\n)`,
+      error: "helper @gas.price reads on-chain state",
+    })),
     {
       name: "should fail when batch contains a non-batchable command like switch",
       script: `batch (
@@ -176,6 +200,13 @@ batch (
   )
 )`,
       error: 'command "switch" cannot be used inside batch',
+    },
+    {
+      name: "refuses an inner nonce before returning a wallet batch",
+      script: `batch (
+  exec ${target} ${fnSig} ${spender} 1 --nonce 0
+)`,
+      error: "per-call nonce",
     },
     {
       name: "should fail when an inner action's --from differs from the batch sender",

@@ -1,9 +1,9 @@
 import "../../setup";
 
-import type AragonOS from "@evmcrispr/module-aragonos";
-import { type Action, BindingsSpace } from "@evmcrispr/sdk";
+import { it } from "bun:test";
+import { type Action, abiBindingKey, BindingsSpace } from "@evmcrispr/sdk";
 import { CommandError } from "@evmcrispr/sdk/host";
-import { encodeFunctionData, isAddress, parseAbiItem } from "viem";
+import { encodeFunctionData, isAddress, parseAbi, parseAbiItem } from "viem";
 
 const encodeActCall = (signature: string, params: any[] = []): string =>
   encodeFunctionData({
@@ -12,8 +12,8 @@ const encodeActCall = (signature: string, params: any[] = []): string =>
     args: params,
   });
 
-import { expect } from "@evmcrispr/test-utils";
-import { describeCommand } from "@evmcrispr/test-utils/evml";
+import { expect, getPublicClient } from "@evmcrispr/test-utils";
+import { createInterpreter, describeCommand } from "@evmcrispr/test-utils/evml";
 import { DAO } from "../../fixtures";
 import { APP } from "../../fixtures/mock-app";
 import { createTestAction } from "../../test-helpers/actions";
@@ -52,8 +52,7 @@ describeCommand("install", {
             false,
           ]),
         ];
-        const aragonos = interpreter.getModule("aragonos") as AragonOS;
-        const installedAddress = aragonos.bindingsManager.getBindingValue(
+        const installedAddress = interpreter.getBinding(
           "$app",
           BindingsSpace.USER,
         );
@@ -91,9 +90,8 @@ describeCommand("install", {
       name: "should install a second instance of an already installed app",
       script: `install $app1 ${appIdentifier} ${initializeUnresolvedParams.join(" ")}\ninstall $app2 ${appIdentifier} ${initializeUnresolvedParams.join(" ")}\nset $resolved1 @app(${appIdentifier})\nset $resolved2 @app(${appIdentifier} 1)\n)`,
       validate: async (installationActions, interpreter) => {
-        const aragonos = interpreter.getModule("aragonos") as AragonOS;
         const binding = (name: string) =>
-          aragonos.bindingsManager.getBindingValue(name, BindingsSpace.USER);
+          interpreter.getBinding(name, BindingsSpace.USER);
 
         expect(installationActions).to.have.lengthOf(2);
         expect(binding("$app1"), "first install variable mismatch").to.equal(
@@ -146,7 +144,7 @@ describeCommand("install", {
       script: `install $app ${appIdentifier} 0x6e00addd18f25f07032818ef4df05b0a6f849af647791821e36448719719ba6a 1e18 false\n)`,
       error: (interpreter) => {
         const paramsErrors = [
-          '-param _token of type address: Address "0x6e00addd18f25f07032818ef4df05b0a6f849af647791821e36448719719ba6a" is invalid.\n\n- Address must be a hex value of 20 bytes. Got 0x6e00addd18f25f07032818ef4df05b0a6f849af647791821e36448719719ba6a',
+          "-param _token of type address: must be an address, got 0x6e00addd18f25f07032818ef4df05b0a6f849af647791821e36448719719ba6a. Got 0x6e00addd18f25f07032818ef4df05b0a6f849af647791821e36448719719ba6a",
           '-param _transferable of type bool: Invalid boolean value: "1000000000000000000". Got 1000000000000000000',
           "-param _maxAccountTokens of type uint256: Invalid integer value. Got false",
         ];
@@ -173,4 +171,50 @@ describeCommand("install", {
       },
     },
   ],
+});
+
+function withInitializers(signatures: string[]) {
+  const interpreter = createInterpreter(
+    `${preamble}
+      install $app ${appIdentifier} 42
+    )`,
+    getPublicClient(),
+  );
+  interpreter.bindingsManager.setBinding(
+    abiBindingKey(100, codeAddress),
+    parseAbi(signatures),
+    BindingsSpace.ABI,
+  );
+  return interpreter;
+}
+
+it("selects the only initializer with the supplied argument count", async () => {
+  const script = withInitializers([
+    "function initialize()",
+    "function initialize(uint256)",
+  ]);
+  expect(await script.interpret()).to.eql([
+    createTestAction("newAppInstance", DAO.kernel, [
+      appId,
+      codeAddress,
+      encodeActCall("initialize(uint256)", [42n]),
+      false,
+    ]),
+  ]);
+});
+
+it("refuses ambiguous initializers even when the first can encode the arguments", async () => {
+  const script = withInitializers([
+    "function initialize(uint8)",
+    "function initialize(uint256)",
+  ]);
+  let reason: unknown;
+  try {
+    await script.interpret();
+  } catch (error) {
+    reason = error;
+  }
+  expect(reason).to.be.instanceOf(CommandError);
+  expect((reason as Error).message).to.include("overloaded");
+  expect(script.getBinding("$app", BindingsSpace.USER)).to.equal(undefined);
 });

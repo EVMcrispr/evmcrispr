@@ -21,6 +21,7 @@ const BLOCK_PERIOD_SECONDS = 1n;
  *     2. `${mode}_mine` a single block to seal the new timestamp.
  */
 export function buildWaitActions(module: Sim, duration: bigint): RpcAction[] {
+  if (duration === 0n) return [];
   const mode = rpcPrefix(module.mode!);
   const increaseTime: RpcAction = {
     type: "rpc",
@@ -36,7 +37,8 @@ export function buildWaitActions(module: Sim, duration: bigint): RpcAction[] {
   if (mode === "tenderly") {
     // Tenderly's evm_increaseBlocks is a cheap skip — safe with large counts
     const totalBlocks = duration / BLOCK_PERIOD_SECONDS;
-    return [mine(totalBlocks - 1n), increaseTime, mine(1n)];
+    if (totalBlocks > 1n)
+      return [mine(totalBlocks - 1n), increaseTime, mine(1n)];
   }
 
   // Anvil / Hardhat: advance time, then mine 1 block to seal it

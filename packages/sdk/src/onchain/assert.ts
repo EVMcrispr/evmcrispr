@@ -1,8 +1,55 @@
+import { isAddressEqual, type PublicClient } from "viem";
 import { ErrorException } from "../errors";
 import type { TransactionAction } from "../types";
+import { describeRevertData, extractRevertData } from "../utils/error-capture";
 import type { Num } from "../utils/Num";
 import { CORE_ADDRESS } from "./addresses";
+import { failedAssertion } from "./core";
 import { encodeAssertParam, type InputParam } from "./erc8211";
+
+/** assertParam returns no bytes. A call to an empty address would
+ * otherwise look exactly like a successful assertion. */
+export async function requireAssertionsCore(client: PublicClient) {
+  const code = await client.getCode({ address: CORE_ADDRESS });
+  if (!code || code === "0x")
+    throw new ErrorException(
+      `Assertions core is not deployed at ${CORE_ADDRESS}`,
+    );
+}
+
+/** Standalone assertions are calls, including on a simulation fork. */
+export async function checkReadOnlyAssertion(
+  publicClient: PublicClient,
+  action: TransactionAction,
+): Promise<void> {
+  if (!action.to) {
+    throw new Error("Read-only assertion action is missing a target address");
+  }
+  if (isAddressEqual(action.to, CORE_ADDRESS))
+    await requireAssertionsCore(publicClient);
+  try {
+    await publicClient.call({
+      to: action.to,
+      data: action.data,
+      ...(action.from ? { account: action.from } : {}),
+      ...(action.value !== undefined ? { value: action.value } : {}),
+    });
+  } catch (err: any) {
+    const data = extractRevertData(err);
+    const reason =
+      // The message the script gave it, or what a value it reads
+      // reverted with.
+      failedAssertion(data) ??
+      describeRevertData(data) ??
+      err?.shortMessage ??
+      err?.details ??
+      err?.message ??
+      String(err);
+    throw new Error(`Assertion failed: ${reason || "it does not hold"}`, {
+      cause: err,
+    });
+  }
+}
 
 /**
  * Encode an `assertParam(param[, message])` action against the assertions
@@ -30,12 +77,16 @@ export function assertParamAction(
  * rational 10^21/2592000, so `>= 1000e18/mo` means `>= 385802469135803`,
  * one wei/second above the floor.
  */
-const BOUND_ROUNDING: Record<string, "floor" | "ceil"> = {
-  Ge: "ceil",
-  Gt: "floor",
-  Le: "floor",
-  Lt: "ceil",
-};
+export function boundRounding(
+  fragment: string,
+  boundOnLeft = false,
+): "ceil" | "floor" | "exact" {
+  if (fragment === "Ge" || fragment === "Lt")
+    return boundOnLeft ? "floor" : "ceil";
+  if (fragment === "Gt" || fragment === "Le")
+    return boundOnLeft ? "ceil" : "floor";
+  return "exact";
+}
 
 /**
  * The integer word a comparison bound resolves to. Whole numbers pass
@@ -51,7 +102,7 @@ export function boundWord(
   display: Num = value,
 ): bigint {
   if (value.isInteger()) return value.toBigInt();
-  const mode = BOUND_ROUNDING[fragment];
+  const mode = boundRounding(fragment);
   if (mode === "ceil") return value.ceilBigInt();
   if (mode === "floor") return value.floorBigInt();
   if (fragment === "Eq") {

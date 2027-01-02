@@ -1,0 +1,9 @@
+def module acl (
+  # Cancel the change of the admin transfer delay of $contract.
+  # The change is scheduled and does not apply yet.
+  def rollback-default-admin-delay [
+    contract!: address    # AccessControlDefaultAdminRules contract address
+  ] (
+    exec $contract! "rollbackDefaultAdminDelay()"
+  )
+)

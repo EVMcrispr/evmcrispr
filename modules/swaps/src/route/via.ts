@@ -1,6 +1,8 @@
 import {
   chainLabel,
   ErrorException,
+  isString,
+  isTagged,
   Num,
   WRAPPED_NATIVE,
 } from "@evmcrispr/sdk";
@@ -57,28 +59,35 @@ type Entries = [string, unknown][];
 const isEntries = (v: unknown): v is Entries =>
   Array.isArray(v) &&
   v.length > 0 &&
-  v.every(
-    (e) => Array.isArray(e) && e.length === 2 && typeof e[0] === "string",
-  );
+  v.every((e) => Array.isArray(e) && e.length === 2 && isString(e[0]));
 
 function record(v: unknown, what: string): Record<string, unknown> {
-  if (typeof v === "string") return { pool: v };
+  if (isString(v)) return { pool: v };
   if (!isEntries(v))
     throw new ErrorException(
       `--via takes pools as records ([pool:<address>] or [out:<token> fee:<n> tickSpacing:<n>]); got ${what}`,
     );
-  return Object.fromEntries(v);
+  const fields: Record<string, unknown> = Object.create(null);
+  for (const [key, value] of v) {
+    if (Object.hasOwn(fields, key))
+      throw new ErrorException(`--via: duplicate ${key} in ${what}`);
+    fields[key] = value;
+  }
+  return fields;
 }
 
 const number = (v: unknown, name: string): bigint => {
   try {
-    return Num(v as never).toBigInt();
+    const n = Num(v);
+    if (n.isInteger()) return n.toBigInt();
   } catch {
-    throw new ErrorException(`--via: ${name} must be a whole number`);
+    // Invalid text and fractional numbers get the same field-specific error.
   }
+  throw new ErrorException(`--via: ${name} must be a whole number`);
 };
 
 const address = (v: unknown, name: string): Address => {
+  if (isTagged(v) && v.kind === "Address") v = v.value;
   if (typeof v !== "string" || !isAddress(v, { strict: false }))
     throw new ErrorException(`--via: ${name} must be an address`);
   return v as Address;
@@ -90,7 +99,7 @@ export function viaPaths(
 ): { share?: bigint; pools: Record<string, unknown>[] }[] {
   if (!Array.isArray(via) || via.length === 0)
     throw new ErrorException("--via takes an array of pools, or of paths");
-  const first = typeof via[0] === "string" ? undefined : record(via[0], "it");
+  const first = isString(via[0]) ? undefined : record(via[0], "it");
   if (first && "hops" in first)
     return via.map((p, i) => {
       const split = record(p, `path ${i + 1}`);
@@ -101,8 +110,11 @@ export function viaPaths(
       const hops = split.hops;
       if (!Array.isArray(hops) || !hops.length)
         throw new ErrorException(`--via: path ${i + 1} has no pools`);
+      const share = number(split.share, "share");
+      if (share <= 0n)
+        throw new ErrorException("--via: each path needs a positive share");
       return {
-        share: number(split.share, "share"),
+        share,
         pools: hops.map((h, j) => record(h, `pool ${j + 1}`)),
       };
     });

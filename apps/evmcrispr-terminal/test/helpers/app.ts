@@ -64,6 +64,7 @@ export function testBrowser() {
         me,
         createWorker,
         cancelGraceMs: 20,
+        storeGraceMs: 300,
         wallet:
           options.wallet ??
           (async () => ({ client: undefined, address: undefined })),

@@ -1,5 +1,5 @@
 import type { Stage } from "@evmcrispr/sdk";
-import { etaFrom, sighting, wallTime, words } from "@evmcrispr/sdk";
+import { etaFrom, phrase, sighting, wallTime } from "@evmcrispr/sdk";
 import type { Address, Hex, PublicClient } from "viem";
 import { encodeAbiParameters, isAddressEqual, keccak256 } from "viem";
 import { accessManagerAbi, defaultAdminRulesAbi } from "./utils";
@@ -36,22 +36,24 @@ export function scheduleReader(
       return operation.gone()
         ? // The manager forgets it in all three cases.
           {
-            detail: words`No longer scheduled: executed, cancelled or expired`,
+            detail: phrase(
+              "No longer scheduled: executed, cancelled or expired",
+            ),
             end: "stopped",
           }
-        : { over: 0, detail: words`Scheduled` };
+        : { over: 0, detail: phrase("Scheduled") };
     }
     operation.seen();
     const until = await wallTime(client, at);
     return until <= Date.now() / 1000
       ? {
           over: 1,
-          detail: words`Ready. Run \`acl:execute-scheduled\` next`,
+          detail: phrase("Ready. Run `acl:execute-scheduled` next"),
           end: "done",
         }
       : {
           over: 0,
-          detail: words`Scheduled`,
+          detail: phrase("Scheduled"),
           eta: etaFrom("Executable", until),
         };
   };
@@ -79,20 +81,28 @@ export function adminTransferReader(
       if (isAddressEqual(admin, newAdmin))
         return {
           over: 1,
-          detail: words`Accepted by the new admin`,
+          detail: phrase("Accepted by the new admin"),
           end: "done",
         };
       return transfer.gone()
-        ? { detail: words`Cancelled on-chain`, end: "stopped", skipped: true }
-        : { over: 0, detail: words`Started` };
+        ? {
+            detail: phrase("Cancelled on-chain"),
+            end: "stopped",
+            skipped: true,
+          }
+        : { over: 0, detail: phrase("Started") };
     }
     transfer.seen();
     const until = await wallTime(client, at);
     return until < Date.now() / 1000
-      ? { over: 1, detail: words`The new admin can accept it now`, end: "done" }
+      ? {
+          over: 1,
+          detail: phrase("The new admin can accept it now"),
+          end: "done",
+        }
       : {
           over: 0,
-          detail: words`Started, the new admin accepts it after the delay`,
+          detail: phrase("Started, the new admin accepts it after the delay"),
           eta: etaFrom("Acceptable", until),
         };
   };
@@ -118,15 +128,23 @@ export function delayChangeReader(
         functionName: "defaultAdminDelay",
       });
       if (BigInt(current) === delay)
-        return { over: 1, detail: words`The new delay applies`, end: "done" };
+        return {
+          over: 1,
+          detail: phrase("The new delay applies"),
+          end: "done",
+        };
       return change.gone()
-        ? { detail: words`Cancelled on-chain`, end: "stopped", skipped: true }
-        : { over: 0, detail: words`Scheduled` };
+        ? {
+            detail: phrase("Cancelled on-chain"),
+            end: "stopped",
+            skipped: true,
+          }
+        : { over: 0, detail: phrase("Scheduled") };
     }
     change.seen();
     return {
       over: 0,
-      detail: words`Scheduled`,
+      detail: phrase("Scheduled"),
       eta: etaFrom("Applies", await wallTime(client, at)),
     };
   };

@@ -3,6 +3,7 @@ import {
   encryptScript,
   isCid,
   isEncryptedEnvelope,
+  NewerLanguageError,
   type SharePayload,
   unsupportedMinVersion,
 } from "@evmcrispr/core";
@@ -88,6 +89,8 @@ export async function fetchShared(
     try {
       payload = await decryptPayload(data, key);
     } catch (error) {
+      if (error instanceof NewerLanguageError)
+        return { status: "encrypted", reason: "needs-upgrade" };
       return error instanceof Error &&
         error.message === "Malformed space export"
         ? { status: "refused", why: "it is not a space this version reads" }

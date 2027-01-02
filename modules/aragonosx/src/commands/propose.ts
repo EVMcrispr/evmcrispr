@@ -5,16 +5,18 @@ import {
   defineCommand,
   ErrorException,
   LONGEST_WAIT_SECONDS,
-  words,
+  phrase,
+  withReceiptChecks,
 } from "@evmcrispr/sdk";
 
 import type AragonOSx from "..";
 import { executedAtOnce, proposalTitle, stageOf } from "../follow";
 import { resolveAdapter } from "../plugins/registry";
 import { VOTE_OPTIONS } from "../plugins/types";
+import { failureMap, requiredCalls, unsigned } from "../utils/encode";
 import { toMetadataBytes } from "../utils/metadata";
 
-export default defineCommand<AragonOSx>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -41,11 +43,13 @@ export default defineCommand<AragonOSx>({
     {
       name: "start",
       type: "number",
+      explicitZero: true,
       description: "Start date (unix seconds); defaults to now",
     },
     {
       name: "end",
       type: "number",
+      explicitZero: true,
       description: "End date (unix seconds); defaults to the minimum duration",
     },
     {
@@ -65,17 +69,39 @@ export default defineCommand<AragonOSx>({
     },
     {
       name: "allow-failure-map",
+      exactInteger: true,
       type: "number",
       description: "Bitmap of actions allowed to fail (default none)",
     },
   ],
   async run(
-    module,
-    { plugin: pluginIdentifier, block },
+    module: AragonOSx,
+    { plugin: pluginIdentifierArg, block },
     { opts, interpreters, report },
   ) {
+    const pluginIdentifier = String(pluginIdentifierArg);
+
     const { dao, plugin } = module.resolvePlugin(pluginIdentifier, "propose");
     const adapter = resolveAdapter(plugin);
+
+    if (adapter.immediate && opts["try-execution"] === false)
+      throw new ErrorException(
+        `the ${adapter.id} plugin executes proposals immediately and cannot honor --try-execution false`,
+      );
+    const start = unsigned(opts.start ?? 0n, "--start", 64);
+    const end = unsigned(opts.end ?? 0n, "--end", 64);
+    if (end !== 0n && end <= start)
+      throw new ErrorException("--end must be later than --start");
+
+    let vote: number | undefined;
+    if (opts.vote?.value !== undefined) {
+      vote = VOTE_OPTIONS[String(opts.vote?.value).toLowerCase()];
+      if (vote === undefined) {
+        throw new ErrorException(
+          `invalid --vote value "${opts.vote?.value}"; expected yes, no or abstain`,
+        );
+      }
+    }
 
     // A passed proposal executes from the DAO: `@sender` inside the block.
     const blockActions = await collectBlock(module, block, interpreters, {
@@ -84,33 +110,50 @@ export default defineCommand<AragonOSx>({
     });
 
     const osxActions = asCalls(blockActions, "propose");
-
-    let vote: number | undefined;
-    if (opts.vote !== undefined) {
-      vote = VOTE_OPTIONS[String(opts.vote).toLowerCase()];
-      if (vote === undefined) {
-        throw new ErrorException(
-          `invalid --vote value "${opts.vote}"; expected yes, no or abstain`,
-        );
-      }
-    }
+    const allowFailureMap = failureMap(
+      opts["allow-failure-map"],
+      osxActions.length,
+    );
+    if (allowFailureMap)
+      report.warn(
+        "Some calls may fail. Check the DAO execution receipt before relying on their results.",
+      );
 
     const actions = adapter.buildCreateProposal(plugin.address, osxActions, {
-      metadata: toMetadataBytes(opts.metadata),
-      allowFailureMap: opts["allow-failure-map"]
-        ? BigInt(opts["allow-failure-map"])
-        : 0n,
-      start: opts.start ? BigInt(opts.start) : 0n,
-      end: opts.end ? BigInt(opts.end) : 0n,
+      metadata: toMetadataBytes(opts.metadata?.value),
+      allowFailureMap,
+      start,
+      end,
       vote,
       approve: opts.approve,
       tryExecution: opts["try-execution"],
     });
-    const title = proposalTitle(opts.metadata, osxActions, pluginIdentifier);
+    if (adapter.immediate)
+      return report
+        .task(
+          phrase("Execute the proposal immediately on $plugin", {
+            plugin: pluginIdentifier,
+          }),
+        )
+        .send(
+          "execute",
+          actions.map((action) =>
+            withReceiptChecks(
+              action,
+              requiredCalls(blockActions, allowFailureMap),
+            ),
+          ),
+          { noun: "execution" },
+        );
+
+    const title = proposalTitle(
+      opts.metadata?.value,
+      osxActions,
+      pluginIdentifier,
+    );
     const task = report
-      .task(words`${title}`)
+      .task(phrase("$title", { title }))
       .send("propose", actions, { noun: "proposal" });
-    if (adapter.immediate) return task;
 
     // What is proposed is not made yet, unless it passes in the same call,
     // which the receipt says.

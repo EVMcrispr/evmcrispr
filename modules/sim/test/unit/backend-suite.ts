@@ -71,6 +71,50 @@ export function describeBackendSuite(
   }
 
   describe(name, () => {
+    it("asks the upstream for block zero when pinned to genesis", async () => {
+      const tags: string[] = [];
+      const upstream = Bun.serve({
+        port: 0,
+        async fetch(req) {
+          const { id, method, params } = (await req.json()) as {
+            id: number;
+            method: string;
+            params: string[];
+          };
+          if (method === "eth_getBlockByNumber") tags.push(params[0]);
+          const result =
+            method === "eth_getBlockByNumber"
+              ? { number: "0x0", timestamp: "0x1", gasLimit: "0x1c9c380" }
+              : method === "eth_feeHistory"
+                ? {
+                    oldestBlock: "0x0",
+                    baseFeePerBlobGas: ["0x3b9aca00", "0x2"],
+                  }
+                : method === "eth_blobBaseFee"
+                  ? "0x77"
+                  : null;
+          return Response.json({ jsonrpc: "2.0", id, result });
+        },
+      });
+      try {
+        const backend = await createBackend({
+          upstreamRpcUrl: upstream.url.href,
+          blockNumber: 0,
+          chainId: CHAIN_ID,
+        });
+        const client = createPublicClient({ transport: backend.transport });
+        expect((await client.getBlock()).number).toBe(0n);
+        expect((await client.getBlock({ blockTag: "pending" })).timestamp).toBe(
+          1n,
+        );
+        await expect(client.getBlock({ blockNumber: 1n })).rejects.toThrow();
+        expect(tags).toEqual(["0x0"]);
+        expect(await client.getBlobBaseFee()).toBe(1_000_000_000n);
+      } finally {
+        upstream.stop(true);
+      }
+    });
+
     beforeAll(async () => {
       await loadEnv();
       const endpoint = getEndpoint();
@@ -174,6 +218,7 @@ export function describeBackendSuite(
         slot: "0x0",
       });
       expect(BigInt(stored ?? "0x0")).toBe(BigInt(CHAIN_ID));
+      expect(stored).toHaveLength(66);
     });
 
     // revm's alone: it once replayed a transaction once per cold read and
@@ -220,6 +265,93 @@ export function describeBackendSuite(
       120_000,
     );
 
+    it("estimates against fork code without committing storage or consuming a nonce", async () => {
+      const { backend, client } = await makeBackend();
+      const to = getAddress("0x00000000000000000000000000000000000a5101");
+      const nonce = await client.getTransactionCount({ address: ADDR });
+      const setCode = async (code: string) =>
+        backend.handleAction({
+          type: "rpc",
+          method: `${prefix}_setCode`,
+          params: [to, code],
+        });
+      // The upstream account is empty. The fork's contract stores 7.
+      await setCode("0x600760005500");
+      const gas = await client.estimateGas({ account: ADDR, to });
+      expect(gas).toBeGreaterThan(40_000n);
+      expect(gas).toBeLessThan(80_000n);
+      expect(await client.estimateGas({ account: ADDR, to })).toBe(gas);
+      expect(await client.getTransactionCount({ address: ADDR })).toBe(nonce);
+      expect(
+        BigInt((await client.getStorageAt({ address: to, slot: "0x0" }))!),
+      ).toBe(0n);
+      await backend.handleAction({ from: ADDR, to, gas });
+      expect(
+        BigInt((await client.getStorageAt({ address: to, slot: "0x0" }))!),
+      ).toBe(7n);
+      await setCode("0x60006000fd");
+      await expect(client.estimateGas({ account: ADDR, to })).rejects.toThrow(
+        /revert/i,
+      );
+    });
+
+    it("counts the transaction cost against an explicit gas limit", async () => {
+      const { backend, client } = await makeBackend();
+      const to = getAddress("0x00000000000000000000000000000000000a5104");
+      await backend.handleAction({
+        type: "rpc",
+        method: `${prefix}_setCode`,
+        params: [to, "0x600760005500"],
+      });
+      await expect(
+        backend.handleAction({ from: ADDR, to, gas: 30_000n }),
+      ).rejects.toThrow();
+      expect(
+        BigInt((await client.getStorageAt({ address: to, slot: "0x0" }))!),
+      ).toBe(0n);
+    });
+
+    it("applies the calldata floor to both estimates and charged gas", async () => {
+      const { backend, client } = await makeBackend();
+      const to = getAddress("0x00000000000000000000000000000000000a5105");
+      const data = "0x00ff";
+      const gas = await client.estimateGas({ account: ADDR, to, data });
+      expect(gas).toBe(21_050n);
+      const receipt = await backend.handleAction({ from: ADDR, to, data, gas });
+      expect(receipt?.gasUsed).toBe(gas);
+    });
+
+    it("starts each transaction with cold storage, even after a read", async () => {
+      const { backend, client } = await makeBackend();
+      const to = getAddress("0x00000000000000000000000000000000000a5103");
+      await backend.handleAction({
+        type: "rpc",
+        method: `${prefix}_setCode`,
+        params: [to, "0x6000545000"],
+      });
+      await client.call({ account: ADDR, to });
+      for (let i = 0; i < 2; i++) {
+        const receipt = await backend.handleAction({ from: ADDR, to });
+        expect(receipt?.gasUsed).toBe(23_105n);
+      }
+    });
+
+    it("returns enough gas to run a call before its storage refund", async () => {
+      const { backend, client } = await makeBackend();
+      const to = getAddress("0x00000000000000000000000000000000000a5102");
+      // Set and clear a slot. The refund is applied only after execution.
+      await backend.handleAction({
+        type: "rpc",
+        method: `${prefix}_setCode`,
+        params: [to, "0x6007600055600060005500"],
+      });
+      const gas = await client.estimateGas({ account: ADDR, to });
+      expect(gas).toBeGreaterThan(43_000n);
+      expect(gas).toBeLessThan(90_000n);
+      const receipt = await backend.handleAction({ from: ADDR, to, gas });
+      expect(receipt?.gasUsed).toBe(34_570n);
+    });
+
     it("setStorageAt sets storage readable via eth_getStorageAt", async () => {
       const { backend, client } = await makeBackend();
       const slot =
@@ -243,6 +375,8 @@ export function describeBackendSuite(
     it("evm_increaseTime does not change block number", async () => {
       const { backend, client } = await makeBackend();
       const before = await client.getBlockNumber();
+      const head = await client.getBlock();
+      expect(head.number).toBe(before);
       await backend.handleAction({
         type: "rpc",
         method: "evm_increaseTime",
@@ -250,6 +384,7 @@ export function describeBackendSuite(
       });
       const after = await client.getBlockNumber();
       expect(after).toBe(before);
+      expect((await client.getBlock()).timestamp).toBe(head.timestamp + 3600n);
     });
 
     // -------------------------------------------------------------------------
@@ -266,6 +401,36 @@ export function describeBackendSuite(
       });
       const after = await client.getBlockNumber();
       expect(after).toBe(before + 3n);
+      expect((await client.getBlock()).number).toBe(after);
+      expect((await client.getBlock({ blockNumber: after })).number).toBe(
+        after,
+      );
+    });
+
+    it("wait starts from the head after an override and keeps that block readable", async () => {
+      const { backend, client } = await makeBackend();
+      await backend.handleAction({
+        type: "rpc",
+        method: `${prefix}_setBalance`,
+        params: [ADDR, "0x1234"],
+      });
+      const start = await client.getBlock();
+      await backend.handleAction({
+        type: "rpc",
+        method: "evm_increaseTime",
+        params: ["0x1"],
+      });
+      await backend.handleAction({
+        type: "rpc",
+        method: `${prefix}_mine`,
+        params: [],
+      });
+      const end = await client.getBlock();
+      expect(end.number).toBe(start.number + 1n);
+      expect(end.timestamp).toBe(start.timestamp + 1n);
+      expect(end.hash).toBeNull();
+      const prior = await client.getBlock({ blockNumber: start.number });
+      expect(prior.timestamp).toBe(start.timestamp);
     });
 
     // -------------------------------------------------------------------------
@@ -604,6 +769,9 @@ export function describeBackendSuite(
         nonce: BigInt(txCount + 1),
       });
       expect(await client.getCode({ address: second })).toBe(RUNTIME);
+      expect(await client.getTransactionCount({ address: ADDR })).toBe(
+        txCount + 2,
+      );
     });
 
     it("honors an explicit tx nonce for CREATE address derivation", async () => {
@@ -621,6 +789,9 @@ export function describeBackendSuite(
       } as Action);
       const at = getContractAddress({ from: ADDR, nonce: BigInt(nonce) });
       expect(await client.getCode({ address: at })).toBe(RUNTIME);
+      expect(await client.getTransactionCount({ address: ADDR })).toBe(
+        nonce + 1,
+      );
     });
 
     it("runs a signed transaction (eth_sendRawTransaction) as its signer's, at its nonce", async () => {
@@ -660,6 +831,31 @@ export function describeBackendSuite(
     // -------------------------------------------------------------------------
     // handleAction: reverting transaction
     // -------------------------------------------------------------------------
+
+    it("discards the nonce override and balance top-up of a reverted transfer", async () => {
+      const { backend, client } = await makeBackend();
+      const nonce = await client.getTransactionCount({ address: ADDR });
+      const balance = await client.getBalance({ address: ADDR });
+      const reverter = "0x00000000000000000000000000000000000e1118";
+      await backend.handleAction({
+        type: "rpc",
+        method: `${prefix}_setCode`,
+        params: [reverter, "0x60006000fd"],
+      });
+      await expect(
+        backend.handleAction({
+          from: ADDR,
+          to: reverter,
+          value: balance + 123n,
+          nonce: nonce + 7,
+        }),
+      ).rejects.toThrow(/revert/i);
+      expect(await client.getBalance({ address: ADDR })).toBe(balance);
+      expect(await client.getTransactionCount({ address: ADDR })).toBe(nonce);
+      await backend.handleAction({ from: ADDR, data: INITCODE });
+      const at = getContractAddress({ from: ADDR, nonce: BigInt(nonce) });
+      expect(await client.getCode({ address: at })).toBe(RUNTIME);
+    });
 
     it("throws on reverting transaction", async () => {
       const { backend } = await makeBackend();
@@ -834,6 +1030,10 @@ export function describeBackendSuite(
       expect(receipt!.logs[0].address.toLowerCase()).toBe(emitter);
       expect(receipt!.logs[0].topics).toEqual([topic]);
       expect(receipt!.logs[0].data).toBe("0x");
+      // eth_simulateV1 assigns its own transaction and block hashes.
+      // Neither identifies the synthetic transaction in this run.
+      expect(receipt!.logs[0]).not.toHaveProperty("transactionHash");
+      expect(receipt!.logs[0]).not.toHaveProperty("blockHash");
     });
   });
 }

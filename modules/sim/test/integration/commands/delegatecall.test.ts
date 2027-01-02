@@ -91,6 +91,33 @@ for (const backend of BACKENDS) {
       );
     });
 
+    it("keeps a library deployed at the usual parking address callable and intact", async () => {
+      await run(
+        ACCOUNT,
+        [
+          `  sim:set-code ${DELEGATECALL_SHADOW} ${LIBRARY_CODE}`,
+          `  safe:delegate-exec ${DELEGATECALL_SHADOW} "run()"`,
+          `  ${storedAt(ACCOUNT, 1, 42)}`,
+          `  ${storedAt(ACCOUNT, 2, 7)}`,
+          `  sim:expect @bool(@str(@contracts:codeAt(${DELEGATECALL_SHADOW})) == @str("${LIBRARY_CODE}"))`,
+        ].join("\n"),
+      );
+    });
+
+    it("preserves unrelated code and the account after a caught revert", async () => {
+      await run(
+        ACCOUNT,
+        [
+          `  sim:set-code ${DELEGATECALL_SHADOW} ${LIBRARY_CODE}`,
+          `  safe:delegate-exec ${LIBRARY} "run()" -?!> $failed`,
+          "  sim:expect $failed",
+          `  sim:expect @bool(@str(@contracts:codeAt(${ACCOUNT})) == @str("${ACCOUNT_CODE}"))`,
+          `  sim:expect @bool(@str(@contracts:codeAt(${DELEGATECALL_SHADOW})) == @str("${LIBRARY_CODE}"))`,
+        ].join("\n"),
+        REVERTING_CODE,
+      );
+    });
+
     it("fails with the library's revert, and still puts the code back", async () => {
       await expect(
         run(ACCOUNT, `  safe:delegate-exec ${LIBRARY} "run()"`, REVERTING_CODE),

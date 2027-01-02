@@ -1,9 +1,10 @@
-import { getAddress, isAddress } from "viem";
-
+import { getAddress, isAddress, maxUint256, zeroAddress } from "viem";
 import { ErrorException } from "../errors";
-
 import type { Address } from "../types";
+import { AddressSet, sameAddress } from "./addresses";
 import { BLOCKSCOUT_HOSTS } from "./blockscout";
+import { fetchInTime } from "./fetchInTime";
+import { address as evmlAddress } from "./value";
 
 /**
  * One ERC-20 an address holds, as reported by the explorer. The balance
@@ -47,41 +48,60 @@ export function clearTokenHoldingsCache(): void {
 function parseHoldings(json: unknown): TokenHolding[] | null {
   if (!Array.isArray(json)) return null;
   const holdings: TokenHolding[] = [];
+  const seen = new AddressSet();
+  let valid = json.length === 0;
   for (const raw of json as RawTokenBalance[]) {
+    if (!raw?.token || typeof raw.token.type !== "string") continue;
     const token = raw.token?.address_hash ?? raw.token?.address;
-    if (!token || !isAddress(token)) continue;
+    if (!token || !isAddress(token) || token === zeroAddress || seen.has(token))
+      continue;
+    if (
+      raw.token.address !== undefined &&
+      !sameAddress(token, raw.token.address)
+    )
+      continue;
     // Only fungible tokens: NFTs and multi-tokens have no single balance
     // that a swap or transfer could spend.
-    if (raw.token?.type !== "ERC-20") continue;
-    let balance: bigint;
-    try {
-      balance = BigInt(raw.value ?? "0");
-    } catch {
+    if (raw.token.type !== "ERC-20") {
+      valid = true;
       continue;
     }
-    if (balance <= 0n) continue;
+    if (typeof raw.value !== "string" || !/^\d{1,78}$/.test(raw.value))
+      continue;
+    const balance = BigInt(raw.value);
+    if (balance > maxUint256) continue;
+    valid = true;
+    if (balance === 0n) continue;
+    seen.add(token);
+    const digits = raw.token.decimals;
     const decimals =
-      raw.token?.decimals == null ? undefined : Number(raw.token.decimals);
+      typeof digits === "string" && /^\d{1,3}$/.test(digits)
+        ? Number(digits)
+        : undefined;
     holdings.push({
       token: getAddress(token),
-      symbol: raw.token?.symbol ?? undefined,
-      decimals: Number.isInteger(decimals) ? decimals : undefined,
+      symbol:
+        typeof raw.token.symbol === "string" ? raw.token.symbol : undefined,
+      decimals:
+        decimals !== undefined && decimals <= 255 ? decimals : undefined,
       balance,
     });
   }
-  return holdings;
+  return valid ? holdings : null;
 }
 
 /** Ask one Blockscout instance, or throw with what went wrong. */
 async function requestHoldings(
   host: string,
   address: Address,
+  signal?: AbortSignal,
 ): Promise<TokenHolding[]> {
   const url = `https://${host}/api/v2/addresses/${address}/token-balances`;
   let res: Response;
   try {
-    res = await fetch(url);
+    res = await fetchInTime(url, undefined, signal);
   } catch (err) {
+    signal?.throwIfAborted();
     throw new ErrorException(
       `could not reach the explorer at ${host}: ${err instanceof Error ? err.message : String(err)}`,
     );
@@ -94,6 +114,7 @@ async function requestHoldings(
   try {
     body = await res.json();
   } catch (err) {
+    signal?.throwIfAborted();
     throw new ErrorException(
       `the explorer at ${host} returned an unreadable response: ${err instanceof Error ? err.message : String(err)}`,
     );
@@ -101,7 +122,7 @@ async function requestHoldings(
   const holdings = parseHoldings(body);
   if (holdings === null)
     throw new ErrorException(
-      `the explorer at ${host} returned a token-balances payload that is not a list`,
+      `the explorer at ${host} returned a token-balances payload that is not a list of token balances`,
     );
   return holdings;
 }
@@ -125,19 +146,24 @@ async function requestHoldings(
 export async function fetchTokenHoldings(
   chainId: number,
   address: Address,
+  signal?: AbortSignal,
 ): Promise<TokenHolding[] | null> {
-  const normalized = getAddress(address.toLowerCase() as Address);
-  const key = `${chainId}:${normalized}`;
+  signal?.throwIfAborted();
+  const target = evmlAddress(address.replace(/^0X/, "0x"));
+  const normalized = target.checksum;
+  const key = `${chainId}:${target.key}`;
   const hit = cache.get(key);
-  if (hit && hit.expires > Date.now()) return hit.value;
+  if (hit && hit.expires > Date.now())
+    return hit.value?.map((row) => ({ ...row })) ?? null;
 
   const host = BLOCKSCOUT_HOSTS[chainId];
-  const value = host ? await requestHoldings(host, normalized) : null;
+  const value = host ? await requestHoldings(host, normalized, signal) : null;
+  signal?.throwIfAborted();
 
   if (cache.size >= MAX_ENTRIES) {
     const oldest = cache.keys().next().value;
     if (oldest) cache.delete(oldest);
   }
   cache.set(key, { expires: Date.now() + TTL_MS, value });
-  return value;
+  return value?.map((row) => ({ ...row })) ?? null;
 }

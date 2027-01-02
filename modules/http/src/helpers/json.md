@@ -21,6 +21,14 @@ Parse a JSON string and extract a value by path.
 
 <!-- HAND-WRITTEN -->
 
+Numbers keep every digit, including decimals and scientific notation with
+exponents from −10000 to 10000. Extracting an object keeps its numbers as
+JSON numbers. A wildcard requires the path to exist in every selected item.
+
+Use `$` for the whole document. For a root array, `$[0].name` and
+`[0].name` both read the first item's name. Indices can be chained and
+count from the end, as in `rows[0][-1]`.
+
 ## See Also
 
 - [@http:fetch](fetch.md) — fetch a URL

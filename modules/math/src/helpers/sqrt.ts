@@ -1,8 +1,16 @@
-import { defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
-import type { Operand } from "@evmcrispr/sdk/onchain";
+import {
+  checkedRange,
+  defineHelper,
+  ErrorException,
+  Num,
+} from "@evmcrispr/sdk";
+import type { Scalar } from "@evmcrispr/sdk/onchain";
 import {
   compileExpr,
   constBigInt,
+  isRuntimeValue,
+  kindOf,
+  liveRead,
   materializeWord,
   OP_SELECTORS,
   opReadParam,
@@ -11,9 +19,10 @@ import type MathModule from "..";
 
 /** Floor integer square root (Newton, bigint). */
 function isqrt(v: bigint): bigint {
+  checkedRange(v, false);
   if (v < 2n) return v;
   let x0 = v;
-  let x1 = (v >> 1n) + 1n;
+  let x1 = (v + 1n) >> 1n;
   while (x1 < x0) {
     x0 = x1;
     x1 = (x1 + v / x1) >> 1n;
@@ -21,7 +30,7 @@ function isqrt(v: bigint): bigint {
   return x0;
 }
 
-export default defineHelper<MathModule>({
+export default defineHelper({
   name: "sqrt",
   description: "Integer square root (floor).",
   returnType: "number",
@@ -33,7 +42,7 @@ export default defineHelper<MathModule>({
       description: "Unsigned numeric expression to take the square root of",
     },
   ],
-  async run(_module, { expression }) {
+  async run(_module: MathModule, { expression }) {
     const values = Array.isArray(expression) ? expression : [];
     if (values.length !== 1) {
       throw new ErrorException("@sqrt expects a single numeric value");
@@ -44,25 +53,20 @@ export default defineHelper<MathModule>({
     }
     return Num.fromBigInt(isqrt(v.toBigInt()));
   },
-  compile: async (ctx, node): Promise<Operand> => {
+  compile: async (ctx, node): Promise<Scalar> => {
     if (node.args.length === 0) {
       throw new ErrorException("@sqrt! expects a numeric expression");
     }
     const o = await compileExpr(ctx, node.args, "num");
-    if (o.cat === "Int" || (o.kind === "const" && constBigInt(o) < 0n)) {
+    if (kindOf(o) === "Int" || (!isRuntimeValue(o) && constBigInt(o) < 0n)) {
       throw new ErrorException("@sqrt! needs an unsigned operand");
     }
-    if (o.kind === "const") {
-      return {
-        kind: "const",
-        cat: "Uint",
-        value: Num.fromBigInt(isqrt(constBigInt(o))),
-      };
+    if (!isRuntimeValue(o)) {
+      return Num.fromBigInt(isqrt(constBigInt(o)));
     }
-    return {
-      kind: "call",
-      param: opReadParam(ctx, OP_SELECTORS.sqrt, [materializeWord(ctx, o)]),
-      cat: "Uint",
-    };
+    return liveRead(
+      opReadParam(ctx, OP_SELECTORS.sqrt, [materializeWord(ctx, o)]),
+      "uint256",
+    );
   },
 });

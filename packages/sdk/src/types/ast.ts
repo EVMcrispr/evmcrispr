@@ -22,6 +22,7 @@ export enum NodeType {
 
   CommandOpt = "CommandOpt",
   NamedArg = "NamedArg",
+  Signature = "Signature",
   EventCapture = "EventCapture",
   ErrorCapture = "ErrorCapture",
   TxCapture = "TxCapture",
@@ -94,7 +95,10 @@ export interface BarewordNode extends Node {
 
 export interface VariableIdentifierNode extends Node {
   type: NodeType.VariableIdentifier;
+  /** The name, with its `$` and without the `!` of a live variable. */
   value: string;
+  /** Written `$name!`: its value exists only while a transaction executes. */
+  live?: boolean;
 }
 
 export interface CallExpressionNode extends Node {
@@ -127,6 +131,9 @@ export interface HelperFunctionNode extends Node {
   /** Rename target from `@name>@newName` — only meaningful inside a `load`
    *  import list; a semantic error anywhere else. */
   rename?: string;
+  /** Set in the plain form of an on-chain definition (`plainForm`): it was
+   *  written with a `!`. */
+  wasOnchain?: boolean;
 }
 
 /** Recursive destructure slot: variable name, hole (null), or nested pattern.
@@ -138,6 +145,8 @@ export interface DestructurePatternNode extends Node {
   type: NodeType.DestructurePattern;
   /** Each slot is a variable name (with $), null (hole/skip), or nested pattern. */
   slots: DestructureSlot[];
+  /** The names (with $) written with a `!`. */
+  live?: string[];
 }
 
 export interface EventCaptureNode extends Node {
@@ -195,6 +204,8 @@ export interface CommandExpressionNode extends Node {
   txCaptures?: TxCaptureNode[];
   /** On-chain write-call outputs; names have no leading $. */
   returnCapture?: DestructureSlot[];
+  /** The names of `returnCapture` written with a `!`. */
+  returnLive?: string[];
 }
 
 export interface CommandOptNode extends Node {
@@ -209,6 +220,21 @@ export interface NamedArgNode extends Node {
   type: NodeType.NamedArg;
   name: string;
   value: ArgumentExpressionNode;
+}
+
+/** What a definition takes and gives: `[amount: number  to: address = @me]`. */
+export interface SignatureNode extends Node {
+  type: NodeType.Signature;
+  /** The same written between quotes, without the defaults. */
+  value: string;
+  params: {
+    name: string;
+    /** The token it is an amount of: `amount: uint256 of $token`. */
+    of?: ArgumentExpressionNode;
+    /** What it is when it is not given. */
+    value?: ArgumentExpressionNode;
+    loc?: Location;
+  }[];
 }
 
 export interface BlockExpressionNode extends Node {
@@ -246,7 +272,8 @@ export type ArgumentExpressionNode =
 export type CommandArgExpressionNode =
   | ArgumentExpressionNode
   | BlockExpressionNode
-  | CommandOptNode;
+  | CommandOptNode
+  | SignatureNode;
 
 export interface AST {
   type: ASTType;

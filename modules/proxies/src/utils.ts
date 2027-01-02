@@ -1,4 +1,4 @@
-import { rethrowUnanswered } from "@evmcrispr/sdk";
+import { addressFromSlot, rethrowUnanswered } from "@evmcrispr/sdk";
 import type { Address, Hex, PublicClient } from "viem";
 import { getAddress, parseAbi } from "viem";
 
@@ -57,9 +57,8 @@ export async function readSlotAddress(
   address: Address,
   slot: Hex,
 ): Promise<Address | undefined> {
-  const word = await client.getStorageAt({ address, slot });
-  if (!word || BigInt(word) === 0n) return undefined;
-  return getAddress(`0x${word.slice(-40)}`);
+  const stored = addressFromSlot(await client.getStorageAt({ address, slot }));
+  return stored && getAddress(stored);
 }
 
 /** Arachnid deterministic CREATE2 deployer (same default as contracts:deploy). */

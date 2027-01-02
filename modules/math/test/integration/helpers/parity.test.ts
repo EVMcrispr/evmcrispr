@@ -75,14 +75,16 @@ describeParity("@math", {
       compile: `@log2!(${SUPPLY})`,
     },
     {
+      // Plain fixed-point helpers return raw wads. Compare in the same
+      // units as the decoded ! result, including when it folds.
       name: "ln of a constant",
-      run: `@ln(2e18)`,
+      run: `@num(@ln(2e18) / 1e18)`,
       compile: `@ln!(2e18)`,
       helper: "ln",
     },
     {
       name: "exp of a constant",
-      run: `@exp(1e18)`,
+      run: `@num(@exp(1e18) / 1e18)`,
       compile: `@exp!(1e18)`,
       helper: "exp",
     },
@@ -99,7 +101,7 @@ describeParity("@math", {
     },
     {
       name: "pow compounds with an explicit base",
-      run: `@pow(1050000000000000000 10 1000000000000000000)`,
+      run: `@num(@pow(1050000000000000000 10 1000000000000000000) / 1e18)`,
       compile: `@pow!(1050000000000000000 10 1000000000000000000)`,
     },
     {

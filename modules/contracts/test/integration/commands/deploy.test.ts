@@ -67,6 +67,13 @@ function predictCreate3(
   return getContractAddress({ from: proxy, nonce: 1n });
 }
 
+const plainCreate = (nonce: number, from: typeof FROM = FROM) =>
+  ({
+    data: BYTECODE,
+    from,
+    expectedContractAddress: getContractAddress({ from, nonce: BigInt(nonce) }),
+  }) as const;
+
 describeCommand("deploy", {
   module: "contracts",
   preamble: "load contracts",
@@ -84,20 +91,20 @@ describeCommand("deploy", {
       script: `set $build ${COMPILATION}\ncontracts:deploy $addr $build --constructor "constructor(uint256)" --constructor-args [7]`,
       expectedActions: [
         {
+          ...plainCreate(0),
           data: concatHex([
             BYTECODE,
             encodeAbiParameters([{ type: "uint256" }], [7n]),
           ]),
-          from: FROM,
         },
       ],
     },
     {
       name: "plain CREATE: emits a deployment action without `to` and binds the predicted address",
       script: `contracts:deploy $addr ${BYTECODE}`,
-      expectedActions: [{ data: BYTECODE, from: FROM }],
       setup: (client) => client.getTransactionCount({ address: FROM }),
-      validate: (_actions, interpreter, txCount: number) => {
+      validate: (actions, interpreter, txCount: number) => {
+        expect(actions).to.eql([plainCreate(txCount)]);
         const expected = getContractAddress({
           from: FROM,
           nonce: BigInt(txCount),
@@ -108,14 +115,62 @@ describeCommand("deploy", {
       },
     },
     {
+      name: "caught refusals leave the next CREATE address unchanged",
+      script: `contracts:deploy $empty 0x -?/> $e
+contracts:deploy $badFee ${BYTECODE} --max-fee-per-gas 1 --max-priority-fee-per-gas 2 -?/> $f
+contracts:deploy $addr ${BYTECODE}`,
+      setup: (client) => client.getTransactionCount({ address: FROM }),
+      validate: (actions, interpreter, txCount: number) => {
+        expect(actions).to.eql([plainCreate(txCount)]);
+        expect(interpreter.getBinding("$addr", BindingsSpace.USER)).to.equal(
+          getContractAddress({ from: FROM, nonce: BigInt(txCount) }),
+        );
+      },
+    },
+    {
+      name: "plain CREATE counts prepared sends, once through a nested block",
+      script: `if true (
+  send @me --value 1
+)
+set $next @contracts:next(@me)
+contracts:deploy $a ${BYTECODE}
+send @me --value 2
+contracts:deploy $b ${BYTECODE}`,
+      setup: (client) => client.getTransactionCount({ address: FROM }),
+      validate: (actions, interpreter, txCount: number) => {
+        expect(actions[1]).to.eql(plainCreate(txCount + 1));
+        expect(actions[3]).to.eql(plainCreate(txCount + 3));
+        expect(interpreter.getBinding("$next", BindingsSpace.USER)).to.equal(
+          getContractAddress({ from: FROM, nonce: BigInt(txCount + 1) }),
+        );
+      },
+    },
+    {
+      name: "plain CREATE counts only the acting account's prepared transactions",
+      script: `send @me --value 1 --from 0x000000000000000000000000000000000000beef
+contracts:deploy $a ${BYTECODE}`,
+      setup: (client) => client.getTransactionCount({ address: FROM }),
+      validate: (actions, _interpreter, txCount: number) => {
+        expect(actions.at(-1)).to.eql(plainCreate(txCount));
+      },
+    },
+    {
+      name: "plain CREATE follows an explicit nonce on a prepared send",
+      script: `send @me --value 1 --nonce 17
+contracts:deploy $a ${BYTECODE}`,
+      validate: (actions) => {
+        expect(actions.at(-1)).to.eql(plainCreate(18));
+      },
+    },
+    {
       name: "plain CREATE: nonce increments across consecutive deploys",
       script: `contracts:deploy $a ${BYTECODE}\ncontracts:deploy $b ${BYTECODE}`,
-      expectedActions: [
-        { data: BYTECODE, from: FROM },
-        { data: BYTECODE, from: FROM },
-      ],
       setup: (client) => client.getTransactionCount({ address: FROM }),
-      validate: (_actions, interpreter, txCount: number) => {
+      validate: (actions, interpreter, txCount: number) => {
+        expect(actions).to.eql([
+          plainCreate(txCount),
+          plainCreate(txCount + 1),
+        ]);
         expect(interpreter.getBinding("$a", BindingsSpace.USER)).to.equal(
           getContractAddress({ from: FROM, nonce: BigInt(txCount) }),
         );
@@ -127,17 +182,14 @@ describeCommand("deploy", {
     {
       name: "plain CREATE with the deprecated --from: uses the provided sender for prediction",
       script: `contracts:deploy $addr ${BYTECODE} --from 0x000000000000000000000000000000000000beef`,
-      expectedActions: [
-        {
-          data: BYTECODE,
-          from: "0x000000000000000000000000000000000000beef",
-        },
-      ],
       setup: (client) =>
         client.getTransactionCount({
           address: "0x000000000000000000000000000000000000beef",
         }),
-      validate: (_actions, interpreter, txCount: number) => {
+      validate: (actions, interpreter, txCount: number) => {
+        expect(actions).to.eql([
+          plainCreate(txCount, "0x000000000000000000000000000000000000beef"),
+        ]);
         const expected = getContractAddress({
           from: "0x000000000000000000000000000000000000beef",
           nonce: BigInt(txCount),
@@ -152,10 +204,10 @@ describeCommand("deploy", {
       // An account that has already transacted on-chain: the predicted
       // address must use its real nonce, not a zero-based counter.
       script: `contracts:deploy $addr ${BYTECODE} --from ${NONZERO_NONCE_SENDER}`,
-      expectedActions: [{ data: BYTECODE, from: NONZERO_NONCE_SENDER }],
       setup: (client) =>
         client.getTransactionCount({ address: NONZERO_NONCE_SENDER }),
-      validate: (_actions, interpreter, txCount: number) => {
+      validate: (actions, interpreter, txCount: number) => {
+        expect(actions).to.eql([plainCreate(txCount, NONZERO_NONCE_SENDER)]);
         expect(txCount).to.be.greaterThan(0);
         expect(interpreter.getBinding("$addr", BindingsSpace.USER)).to.equal(
           getContractAddress({
@@ -170,8 +222,7 @@ describeCommand("deploy", {
       script: `contracts:deploy $addr ${BYTECODE} --value 1e18 --gas 5000000 --max-fee-per-gas 20e9 --max-priority-fee-per-gas 2e9 --nonce 7`,
       expectedActions: [
         {
-          data: BYTECODE,
-          from: FROM,
+          ...plainCreate(7),
           value: 1000000000000000000n,
           gas: 5000000n,
           maxFeePerGas: 20000000000n,
@@ -300,6 +351,16 @@ describeCommand("deploy", {
     },
   ],
   errorCases: [
+    {
+      name: "rejects half a byte of init code before predicting a CREATE2 address",
+      script: `contracts:deploy $addr @bytes(2748) --create2 ${SALT_1}`,
+      error: "whole bytes",
+    },
+    {
+      name: "constructor parameters cannot substitute for missing init code",
+      script: `contracts:deploy $addr 0x --constructor "constructor(uint256)" --constructor-args [7]`,
+      error: "bytecode must be non-empty",
+    },
     {
       name: "rejects a list that is not a compilation",
       script: `contracts:deploy $addr [${BYTECODE} 1]`,
@@ -497,6 +558,20 @@ describe("Contracts > commands > deploy --mirror-chain/--mirror-address", () => 
     expect(caught).to.not.equal(undefined);
     expect(caught!.message).to.include("no creation record");
     expect(caught!.message).to.include(chainLabel(1));
+  });
+
+  it("never prepares another contract's init code for a mirror deployment", async () => {
+    etherscanCreationFixtures[SOURCE_ADDR_LOWER].contractAddress =
+      "0x000000000000000000000000000000000000bbbb";
+    const interp = createInterpreter(
+      `load contracts\ncontracts:deploy $addr --mirror-chain 1 --mirror-address ${SOURCE_ADDR}`,
+      client,
+    );
+    const error = await interp.interpret().then(
+      () => "",
+      (e: Error) => e.message,
+    );
+    expect(error).to.include("creation record");
   });
 
   it("mirror: throws when Etherscan returns a creation record without creationBytecode", async () => {

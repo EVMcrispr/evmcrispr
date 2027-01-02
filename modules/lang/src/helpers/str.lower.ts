@@ -1,17 +1,10 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
-import {
-  lensedDataOperand,
-  OP_SELECTORS,
-  opReadParam,
-} from "@evmcrispr/sdk/onchain";
-import {
-  chainArgWithLens,
-  requireBytesLike,
-} from "@evmcrispr/sdk/onchain/compiler";
+import { defineHelper, text } from "@evmcrispr/sdk";
 import type Lang from "..";
+import { byteOperation } from "../utils/onchain";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "str.lower",
+  inTitles: true,
   description:
     "Convert ASCII letters in a string to lowercase; preserve other characters.",
   compileDescription:
@@ -20,27 +13,13 @@ export default defineHelper<Lang>({
   args: [
     {
       name: "s",
+      compileType: ["string", "bytes"],
       type: "string",
       description: "Source string",
     },
   ],
-  async run(_, { s }) {
-    return String(s).replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+  async run(_: Lang, { s: { value: s } }) {
+    return text(s.replace(/[A-Z]/g, (letter) => letter.toLowerCase()));
   },
-  compile: async (ctx, node) => {
-    if (node.args.length !== 1) {
-      throw new ErrorException(
-        "@str.lower! expects a single call argument, e.g. @str.lower!($pool::!{symbol()(string)})",
-      );
-    }
-    const arg = await chainArgWithLens(ctx, "str.lower!", node.args[0]);
-    requireBytesLike(arg, "str.lower!");
-    return {
-      kind: "call",
-      param: opReadParam(ctx, OP_SELECTORS.toLower, [
-        lensedDataOperand(ctx, arg),
-      ]),
-      cat: "String",
-    };
-  },
+  compile: byteOperation("toLower"),
 });

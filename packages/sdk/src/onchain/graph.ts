@@ -17,6 +17,7 @@ import {
 } from "viem";
 import { COLLECTIONS_ADDRESS } from "./addresses";
 import { COLLECTIONS_ABI } from "./collection-abi";
+import type { CollectionCallback } from "./collections";
 import { CORE_ABI, encodeResolve } from "./core";
 import { FETCHER_TYPE, type InputParam, staticCallParam } from "./erc8211";
 import {
@@ -27,6 +28,7 @@ import {
   type Expression,
   type ExpressionNode,
   encodeEvaluate,
+  encodeExpression,
   expressionsAddress,
 } from "./expressions";
 import { OPERATIONS_ABI } from "./operators";
@@ -87,6 +89,14 @@ export class GraphBuilder {
   wrap(ref: number): number {
     return this.node(5, "bytes", [ref]);
   }
+  /** Digest the complete canonical ABI value, including any array lengths. */
+  abiHash(ref: number): number {
+    return this.operation("hash", [this.wrap(ref)], "uint256");
+  }
+  /** Only the selected branch is evaluated. */
+  select(type: string, condition: number, yes: number, no: number): number {
+    return this.node(4, type, [condition, yes, no]);
+  }
   array(type: string, refs: number[]): number {
     return this.node(6, `${type}[]`, refs, "0x", "0x00000000", type);
   }
@@ -144,6 +154,22 @@ export class GraphBuilder {
       refs,
       abiDescriptor(fn.outputs[0]),
     );
+  }
+  /** Bind the collection's element (and optionally a second value) to
+   * the corresponding parameter nodes of this graph. */
+  callback(
+    inputs: readonly AbiParameter[],
+    result: number,
+  ): CollectionCallback {
+    return {
+      target: expressionsAddress(this.ctx),
+      selector: "0x00000000",
+      arguments: argumentDescriptor(inputs),
+      constants: inputs.map(() => "0x"),
+      first: 0n,
+      second: inputs.length > 1 ? 1n : 0n,
+      expression: encodeExpression(this.build(result)),
+    };
   }
   rawInput(
     fragment: number,
@@ -420,11 +446,12 @@ export class GraphBuilder {
         if (decoded.functionName === "resolve")
           result = this.fragment(args[0] as InputParam);
         else if (decoded.functionName === "cond")
-          result = this.node(4, "bytes", [
+          result = this.select(
+            "bytes",
             this.condition(args[0] as InputParam),
             this.fragment(args[1] as InputParam),
             this.fragment(args[2] as InputParam),
-          ]);
+          );
         else if (decoded.functionName === "read") {
           const fragments = (args[2] as InputParam[]).map((p) =>
             this.fragment(p),

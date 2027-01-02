@@ -36,10 +36,10 @@ print "WXDAI borrow APY:" @lending:apy(0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97
 
 ## On-chain face (@apy!)
 
-The market, the protocol and the reserve listing are composition-time
-facts: which adapter answers comes from its address book, the sim-mode
-filter and a `getReserveData` check, none of which the chain can decide
-mid-batch. What defers is the rate itself.
+Choose the adapter and the rate side when building the script. A live
+token selects the reserve at execution. Aave and Spark check the reserve
+listing and CompoundV3 uses the first deployed market with that base
+token. An unlisted token makes the read fail.
 
 The compounding is the same computation as the plain face, expressed in
 operands: one unit plus the per-period rate, raised to the number of

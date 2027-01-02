@@ -1,23 +1,33 @@
-import type { CallExpressionNode, HelperFunctionNode } from "@evmcrispr/sdk";
+import type {
+  CallExpressionNode,
+  HelperFunctionNode,
+  Node,
+} from "@evmcrispr/sdk";
 import {
   checkedRange,
   defineHelper,
   ErrorException,
   encodeParams,
   NodeType,
+  unwrap,
 } from "@evmcrispr/sdk";
 import {
   canonicalBytesParam,
   compileOperand,
   isBangHelperNode,
+  isRuntimeValue,
+  kindOf,
+  liveRead,
+  operandNode,
   opSelector,
   toWord,
   unwrapBytesParam,
 } from "@evmcrispr/sdk/onchain";
 import {
+  type ArgSpec,
+  abiKind,
   arrayValuesParam,
   canonicalArgSpec,
-  categoryFromAbiType,
   collectionReadParam,
   compileArgSpecs,
   compileCallValue,
@@ -32,7 +42,6 @@ import type { AbiFunction, AbiParameter, Hex } from "viem";
 import { parseAbiItem } from "viem";
 import type Lang from "..";
 import { arrayArg, constantType } from "../utils/genericCollections";
-import { wordsArg } from "../utils/onchain";
 import { wordCallbackTemplate } from "../utils/wordCallback";
 
 /**
@@ -117,7 +126,7 @@ function absorbingInit(
   }
 }
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "reduce",
   description: "Reduce an array to a single value by applying a helper.",
   compileDescription:
@@ -136,7 +145,7 @@ export default defineHelper<Lang>({
     },
     { name: "initial", type: "any", description: "Initial accumulator value" },
   ],
-  async run(_, { arr, fn, initial }) {
+  async run(_: Lang, { arr, fn, initial }) {
     let acc = initial;
     for (const item of arr) {
       acc = await fn(acc, item);
@@ -152,9 +161,11 @@ export default defineHelper<Lang>({
     const array = await arrayArg(ctx, node.args[0], "reduce!");
     const named =
       node.args[1]?.type === NodeType.HelperFunctionExpression
-        ? lookupOnchainDef(ctx, node.args[1].name)
+        ? lookupOnchainDef(ctx, node.args[1])
         : undefined;
     if (!array.words || named) {
+      let initialNode: Node = node.args[2];
+      let inferred: ArgSpec | undefined;
       let accumulator: AbiParameter | undefined =
         named?.argDefs[0]?.abiType ?? named?.returnAbiType;
       const body = named?.bodyNode as CallExpressionNode | undefined;
@@ -170,32 +181,35 @@ export default defineHelper<Lang>({
         if (direct.outputs.length === 1) accumulator = direct.outputs[0];
       }
       if (!accumulator) {
-        const initialNode = node.args[2];
         if (initialNode.type === NodeType.CallExpression) {
-          accumulator = (
-            await compileCallValue(ctx, initialNode as CallExpressionNode)
-          ).terminal;
+          const value = await compileCallValue(
+            ctx,
+            initialNode as CallExpressionNode,
+          );
+          accumulator = value.terminal;
+          inferred = canonicalArgSpec(ctx, accumulator, value.param);
         } else if (isBangHelperNode(initialNode)) {
           const initial = await compileOperand(ctx, initialNode);
-          accumulator = initial.kind === "call" ? initial.abiType : undefined;
+          initialNode = operandNode(initial);
+          accumulator = isRuntimeValue(initial) ? initial.abiType : undefined;
           accumulator ??= {
             type:
-              initial.cat === "Int"
+              kindOf(initial) === "Int"
                 ? "int256"
-                : initial.cat === "Uint"
+                : kindOf(initial) === "Uint"
                   ? "uint256"
-                  : initial.cat === "Bool"
+                  : kindOf(initial) === "Bool"
                     ? "bool"
-                    : initial.cat === "Address"
+                    : kindOf(initial) === "Address"
                       ? "address"
-                      : initial.cat === "String"
+                      : kindOf(initial) === "String"
                         ? "string"
                         : "bytes",
           };
         } else {
-          accumulator = constantType(
-            await ctx.interpreters.interpretNode(initialNode),
-          );
+          const value = await ctx.interpreters.interpretNode(initialNode);
+          accumulator = constantType(value);
+          inferred = { kind: "value", value };
           // A generic numeric accumulator initialized by a positive literal
           // inherits signed array arithmetic, just as the word fold does.
           if (
@@ -213,27 +227,24 @@ export default defineHelper<Lang>({
         inputs: [accumulator],
         outputs: [accumulator],
       };
-      const { callbackSpec, output } = await compileCollectionCallback(
+      const { callbackSpec, output, operand } = await compileCollectionCallback(
         ctx,
         node.args[1],
         [accumulator, array.element],
+        { wordTemplate: !!array.words },
       );
       if (formatParamType(output) !== formatParamType(accumulator))
         throw new ErrorException(
           "@reduce! callback must preserve the accumulator ABI type",
         );
-      const specs = await compileArgSpecs(
-        ctx,
-        [node.args[2]],
-        { ...fn, inputs: [accumulator] },
-        "reduce initial",
-      );
-      const initial = specs[0];
+      const initial =
+        inferred ??
+        (await compileArgSpecs(ctx, [initialNode], fn, "reduce initial"))[0];
       const tpl =
         array.words && initial.kind === "value"
-          ? await wordCallbackTemplate(
+          ? wordCallbackTemplate(
               ctx,
-              node.args[1],
+              operand,
               [accumulator, array.element],
               output,
             )
@@ -244,9 +255,8 @@ export default defineHelper<Lang>({
           [initial.value] as never,
           "reduce initial",
         );
-        return {
-          kind: "call",
-          param: foldParam(
+        return liveRead(
+          foldParam(
             ctx,
             "foldWords",
             array.words!,
@@ -257,9 +267,8 @@ export default defineHelper<Lang>({
             BigInt(encoded),
             FOLD_EXIT.Full,
           ),
-          cat: categoryFromAbiType(output.type),
-          abiType: output,
-        };
+          output,
+        );
       }
       const initialSpec =
         initial.kind === "value"
@@ -287,14 +296,7 @@ export default defineHelper<Lang>({
         initialSpec,
         callbackSpec,
       ]);
-      return {
-        kind: "call",
-        param: unwrapBytesParam(ctx, result),
-        cat:
-          output.type.startsWith("tuple") || output.type.includes("[")
-            ? "Bytes"
-            : categoryFromAbiType(output.type),
-        abiType: output,
+      return liveRead(unwrapBytesParam(ctx, result), output, {
         ...(output.type.endsWith("[]")
           ? {
               collection: {
@@ -303,10 +305,11 @@ export default defineHelper<Lang>({
               },
             }
           : {}),
-      };
+      });
     }
-    const { payload, elemType } = await wordsArg(ctx, node.args[0], "reduce!");
-    const elemCat = categoryFromAbiType(elemType);
+    const payload = array.words;
+    const elemType = array.element.type;
+    const elemCat = abiKind(elemType);
 
     const fnNode = node.args[1];
 
@@ -314,7 +317,7 @@ export default defineHelper<Lang>({
     if (fnNode.type === NodeType.HelperFunctionExpression) {
       name = (fnNode as HelperFunctionNode).name.replace(/!$/, "");
     } else {
-      const value = await ctx.interpreters.interpretNode(fnNode);
+      const value = unwrap(await ctx.interpreters.interpretNode(fnNode));
       if (typeof value === "string") name = value;
     }
     if (name && COMPARISONS.has(name)) {
@@ -348,9 +351,8 @@ export default defineHelper<Lang>({
     // <fn>(<accumulator>, <element>): accumulator window at 4, element
     // window at 36 — the canonical foldWords convention.
     const template: Hex = `0x${opSelector(name, signed).slice(2)}${toWord(0n).slice(2)}${toWord(0n).slice(2)}`;
-    return {
-      kind: "call",
-      param: foldParam(
+    return liveRead(
+      foldParam(
         ctx,
         "foldWords",
         payload,
@@ -361,7 +363,7 @@ export default defineHelper<Lang>({
         init,
         FOLD_EXIT.Full,
       ),
-      cat: signed ? "Int" : "Uint",
-    };
+      signed ? "int256" : "uint256",
+    );
   },
 });

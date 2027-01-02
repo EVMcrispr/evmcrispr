@@ -1,11 +1,16 @@
 import { describe, it } from "bun:test";
-import type { Operand } from "@evmcrispr/sdk/onchain";
+import type { Data } from "@evmcrispr/sdk";
+import type { Scalar } from "@evmcrispr/sdk/onchain";
 import { expect } from "chai";
 import type { Address, PublicClient } from "viem";
 
 import { getPublicClient } from "../client";
-import { type CompileEnv, compileExpression, runExpression } from "./compile";
-import { type Norm, normalizeRun, sameValue, show } from "./decode";
+import {
+  type CompileEnv,
+  compileExpression,
+  runTypedExpression,
+} from "./compile";
+import { sameValue, show } from "./decode";
 import { installAssertionsCore } from "./install";
 import { resolveValue } from "./resolve";
 
@@ -23,11 +28,9 @@ export interface ParityCase {
    * where the two faces genuinely take different arguments.
    */
   compile: string;
-  /** ABI type of the resolved bytes when the category cannot say — in
-   *  practice any array, e.g. `"address[]"`. */
-  decodeAs?: string;
   /** Local helper name (no module prefix, no `!`) this case is about.
-   *  Required with `diverges`, which is gated on its `compileDescription`. */
+   *  Required with `diverges`, which is gated on its `compileDescription`
+   *  and its `facesDiffer`. */
   helper?: string;
 
   /** The on-chain face legitimately refuses to compile this input. */
@@ -36,8 +39,10 @@ export interface ParityCase {
   reverts?: string | RegExp;
   /** The off-chain face throws where the on-chain one succeeds. */
   runThrows?: string | RegExp;
+  /** The typed result expected when only the on-chain face succeeds. */
+  resolvesTo?: Data;
   /** A declared, intentional difference. Fails if the faces AGREE. */
-  diverges?: { reason: string; expect?: (run: Norm, chain: Norm) => void };
+  diverges?: { reason: string; expect?: (run: Data, chain: Data) => void };
 
   timeout?: number;
 }
@@ -51,12 +56,16 @@ export interface ParityConfig extends CompileEnv {
   /**
    * The module's generated helper registry (`import { helpers } from
    * "../../../src/_generated"`), used to check the `compileDescription`
-   * ledger. Passed in rather than read off the loaded Module because a
+   * ledger and to load the helper for its `facesDiffer`. Passed in rather than read off the loaded Module because a
    * Module's helper entries are lazy wrappers whose description only appears
    * after the helper is loaded. Same convention `describeHelper` uses for
    * `argDefs`. Required by any case declaring `diverges`.
    */
-  helpers?: Record<string, { description?: string } | undefined>;
+  helpers?: Record<
+    string,
+    | { description?: string; load?: () => Promise<{ default: unknown }> }
+    | undefined
+  >;
   /** Runs before each case, after the core is installed. For suites that need
    *  a mock deployed (see `installConstantMock`). Must be idempotent: it runs
    *  per case, because anvil_reset between packages discards any install. */
@@ -113,13 +122,15 @@ function hasCompileDescription(
  * on-chain and UTF-16 off-chain. So the harness does not try to force the two
  * together; it turns UNDECLARED divergence into a failure.
  *
- * Three rules make that stick:
+ * Four rules make that stick:
  *  - an undeclared compile throw FAILS rather than skipping, because a silent
  *    skip is how a suite ends up green and empty after a refactor;
  *  - `diverges` fails when the faces agree, so an exemption that has become
  *    false has to be deleted rather than quietly outliving its reason;
  *  - `diverges` is only allowed for a helper carrying a `compileDescription`,
- *    which makes that doc field the ledger instead of decoration.
+ *    which makes that doc field the ledger instead of decoration;
+ *  - and only for one that says so with `facesDiffer`, or a `def @x!` that uses
+ *    it would give an `@x` with another answer.
  */
 export function describeParity(label: string, config: ParityConfig): void {
   const runner = config.skip ? describe.skip : describe;
@@ -153,9 +164,8 @@ export function describeParity(label: string, config: ParityConfig): void {
         }
 
         const onchain = await attempt(() =>
-          resolveValue(client, compiled.value!.operand as Operand, {
+          resolveValue(client, compiled.value!.operand as Scalar, {
             core: core as Address,
-            decodeAs: c.decodeAs,
           }),
         );
         if (c.reverts) {
@@ -170,10 +180,13 @@ export function describeParity(label: string, config: ParityConfig): void {
           throw onchain.error;
         }
 
-        const offchain = await attempt(async () =>
-          normalizeRun(await runExpression(c.run, config)),
-        );
+        const offchain = await attempt(() => runTypedExpression(c.run, config));
         if (c.runThrows) {
+          if (c.resolvesTo !== undefined)
+            expect(
+              sameValue(onchain.value!, c.resolvesTo),
+              `expected ${show(c.resolvesTo)}, got ${show(onchain.value!)}`,
+            ).to.be.true;
           return expectMessage(
             offchain.error,
             c.runThrows,
@@ -208,6 +221,12 @@ export function describeParity(label: string, config: ParityConfig): void {
               `Either make the faces agree, or write the sentence that says how ` +
               `the on-chain face differs.`,
           ).to.be.true;
+          const loaded = await config.helpers[c.helper]?.load?.();
+          expect(
+            (loaded?.default as { facesDiffer?: string } | undefined)
+              ?.facesDiffer,
+            `@${c.helper} gives another answer on-chain and does not say so: add facesDiffer`,
+          ).to.be.a("string");
 
           expect(
             sameValue(off, on),

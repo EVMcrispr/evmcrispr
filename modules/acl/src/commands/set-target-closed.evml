@@ -1,0 +1,11 @@
+def module acl (
+  # Set whether $target is closed to @orElse($closed "a value known when it runs").
+  # While a contract managed by an AccessManager is closed, all calls to its restricted functions revert.
+  def set-target-closed [
+    manager!: address    # AccessManager address
+    target!: address     # Managed contract address
+    closed!: bool        # true to close, false to reopen
+  ] (
+    exec $manager! "setTargetClosed(address,bool)" $target! $closed!
+  )
+)

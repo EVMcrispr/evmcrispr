@@ -1,7 +1,7 @@
-import { defineHelper } from "@evmcrispr/sdk";
+import { address, defineHelper, Num } from "@evmcrispr/sdk";
 import type Contracts from "..";
 
-export default defineHelper<Contracts>({
+export default defineHelper({
   name: "next",
   batchable: false,
   description: "Predict the next contract address deployed by a given account.",
@@ -15,7 +15,7 @@ export default defineHelper<Contracts>({
       optional: true,
     },
   ],
-  async run(module, { creator, offset = 0 }) {
-    return module.predictNextAddress(creator, offset);
+  async run(module: Contracts, { creator: { value: creator }, offset = 0 }) {
+    return address(await module.predictNextAddress(creator, Num(offset)));
   },
 });

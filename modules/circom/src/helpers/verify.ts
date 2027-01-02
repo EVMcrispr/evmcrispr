@@ -3,7 +3,7 @@ import type Circom from "..";
 import { parseProofJson } from "../utils/proof";
 import { verifyProof } from "../utils/snarkjs";
 
-export default defineHelper<Circom>({
+export default defineHelper({
   name: "verify",
   description:
     "Verify a proof off-chain against a verification key (groth16, plonk or fflonk auto-detected from the proof), with no deployed verifier needed. Get the vkey from @circom:vkey or a hosted vkey JSON.",
@@ -21,7 +21,7 @@ export default defineHelper<Circom>({
         "Verification key JSON (from @circom:vkey, @http:fetch or @ipfs.get)",
     },
   ],
-  async run(_, { proof, vkey }) {
+  async run(_: Circom, { proof: { value: proof }, vkey: { value: vkey } }) {
     const parsed = parseProofJson(proof);
     let vkeyObject: Record<string, unknown>;
     try {

@@ -23,6 +23,8 @@ acl:change-default-admin-delay <contract> <delay>
 
 <!-- HAND-WRITTEN -->
 
+Use an explicit `0` to disable the delay. A nonzero calculation that would round to zero seconds is rejected.
+
 ## Examples
 
 ```evml

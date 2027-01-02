@@ -47,6 +47,17 @@ describe("MCP server", () => {
       ]);
     });
 
+    it("declares that publishing writes outside the server", async () => {
+      const { tools } = await client.listTools();
+      const publish = tools.find((t) => t.name === "evmcrispr_publish_module");
+      expect(publish?.annotations).toMatchObject({
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true,
+      });
+    });
+
     it("does not let callers choose the server's RPC", async () => {
       const { tools } = await client.listTools();
       const simulate = tools.find((t) => t.name === "evmcrispr_simulate_evml");

@@ -2,62 +2,64 @@ import type { Abi, AbiFunction, AbiParameter } from "viem";
 import {
   encodeAbiParameters,
   encodeFunctionData,
-  getAbiItem,
   parseAbiItem,
-  toHex,
+  toFunctionSelector,
+  toFunctionSignature,
 } from "viem";
-
 import { ErrorInvalid } from "../errors";
 import {
   hasRuntimeValue,
+  type Live,
   type PlannedCall,
-  type RuntimeValue,
 } from "../onchain/smart-types";
 import type { Address, TransactionAction } from "../types";
+import { arrayValues, tupleValues } from "./abiShape";
+import { isHexString, isNum } from "./args";
 import { Num } from "./Num";
+import { coerceArgType, validateArgType } from "./schema";
+import { isTagged } from "./value";
 
-export type Param =
-  | string
-  | boolean
-  | number
-  | bigint
-  | Num
-  | RuntimeValue
-  | Param[]
-  | { [key: string]: Param };
+/** Integer arguments and their smart-batch previews must use the same word.
+ * Plain calculations truncate as before. An explicit unit encodes exactly. */
+export function abiInteger(number: Num): bigint {
+  return number.unit === 1n ? number.toBigInt() : number.toScaledBigInt();
+}
 
-/** Convert recursively without silently truncating rational ABI integers. */
+/** Viem pads an odd nibble differently in ABI encoding and hexToBytes.
+ * Never choose the padding direction for the caller. */
+export function wholeBytes(hex: string): `0x${string}` {
+  if (hex.length % 2 || !isHexString(hex))
+    throw new ErrorInvalid(`expected whole bytes, got ${hex}`);
+  return hex as `0x${string}`;
+}
+
+/** Convert recursively to what the ABI encoder takes. */
 export function coerceAbiValue(type: AbiParameter, value: unknown): unknown {
-  const array = type.type.match(/\[(\d*)\]$/);
-  if (array) {
-    if (!Array.isArray(value)) throw new ErrorInvalid("Expected an array");
-    if (array[1] && value.length !== Number(array[1]))
-      throw new ErrorInvalid(`Expected ${array[1]} array elements`);
-    const element = {
-      ...type,
-      type: type.type.slice(0, -array[0].length),
-    } as AbiParameter;
-    return value.map((entry) => coerceAbiValue(element, entry));
-  }
+  const array = arrayValues(type, value);
+  if (array)
+    return array.items.map((item) => coerceAbiValue(array.element, item));
   if (type.type === "tuple") {
     const fields = (type as { components: readonly AbiParameter[] }).components;
-    if (!Array.isArray(value) && (typeof value !== "object" || value === null))
-      throw new ErrorInvalid("Expected a tuple");
-    return fields.map((field, i) =>
-      coerceAbiValue(
-        field,
-        Array.isArray(value)
-          ? value[i]
-          : (value as Record<string, unknown>)[field.name ?? String(i)],
-      ),
-    );
+    const values = tupleValues(fields, value);
+    return fields.map((field, i) => coerceAbiValue(field, values[i]));
   }
+  if (isTagged(value)) {
+    if (type.type === "address" && value.kind !== "Address")
+      throw new ErrorInvalid(`must be an address, got ${value}`);
+    if (type.type.startsWith("bytes") && value.kind === "Text")
+      throw new ErrorInvalid(`must be bytes, got ${value}`);
+    value = value.value;
+  }
+  // Packed encoding would otherwise turn any numeric input into a bool byte.
+  if (type.type === "bool" && typeof value !== "boolean")
+    throw new ErrorInvalid(`Invalid boolean value: "${value}"`);
   const integer = /^(u?int)(\d*)$/.exec(type.type);
   if (integer) {
     if (typeof value === "boolean" || value === undefined || value === null)
       throw new ErrorInvalid("Invalid integer value");
-    const number = Num(value);
-    const result = number.toBigInt();
+    if (!isNum(value) || (typeof value === "string" && value.includes(".")))
+      throw new ErrorInvalid(`must be a number, got ${value}`);
+    const result = abiInteger(Num(value));
     const bits = BigInt(integer[2] || "256");
     const signed = integer[1] === "int";
     const min = signed ? -(1n << (bits - 1n)) : 0n;
@@ -66,27 +68,46 @@ export function coerceAbiValue(type: AbiParameter, value: unknown): unknown {
       throw new ErrorInvalid(`Integer does not fit ${type.type}`);
     return result;
   }
-  if (
-    /^bytes\d*$/.test(type.type) &&
-    typeof value === "string" &&
-    !value.startsWith("0x")
-  ) {
-    const size = type.type.slice(5);
-    return toHex(value, { size: size ? Number(size) : undefined });
+  if (/^bytes\d*$/.test(type.type)) {
+    // A whole number is 32 bytes for a bytes32, in a list or tuple too.
+    const bytes =
+      type.type === "bytes32" ? coerceArgType(value, "bytes32") : value;
+    if (!isHexString(bytes))
+      throw new ErrorInvalid(`must be bytes, got ${value}`);
+    return wholeBytes(String(bytes));
   }
+  if (
+    type.type === "string" &&
+    (value === true || value === false || Array.isArray(value))
+  )
+    throw new ErrorInvalid(`must be a string, got ${value}`);
   return value;
 }
 
-/**
- * Per-parameter validation + coercion shared by `encodeCalldata` and
- * `encodeConstructorParams`. Aggregates per-param errors into a single
- * `ErrorInvalid` so users see all of them at once.
- */
-function coerceAndValidateParams(
+const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+
+/** Check the whole argument list before mapping ABI slots, including live inputs. */
+export function checkAbiArity(
   inputs: readonly AbiParameter[],
-  params: Param[],
+  params: readonly unknown[],
+  contextLabel: string,
+): void {
+  if (inputs.length !== params.length)
+    throw new ErrorInvalid(
+      `${contextLabel} expects ${count(inputs.length, "argument")}, got ${params.length}`,
+    );
+}
+
+/**
+ * Validate and coerce read and write arguments. Collect parameter errors
+ * into one `ErrorInvalid` so users see all of them at once.
+ */
+export function coerceAbiArgs(
+  inputs: readonly AbiParameter[],
+  params: readonly unknown[],
   contextLabel: string,
 ): unknown[] {
+  checkAbiArity(inputs, params, contextLabel);
   const errors: string[] = [];
   const encodedParams: unknown[] = [];
 
@@ -118,14 +139,14 @@ function coerceAndValidateParams(
 /** Normalize a human-readable function signature to a parseable ABI form
  *  ("transfer(address,uint256)" → "function transfer(address,uint256)"). */
 export const normalizeSignature = (signature: string): string =>
-  signature.startsWith("function") ? signature : `function ${signature}`;
+  /^function\s/.test(signature) ? signature : `function ${signature}`;
 
 /**
  * ABI-encode a `signature + params` call into calldata, like std exec does.
  */
 export const encodeSignatureCall = (
   signature: string,
-  params: Param[],
+  params: unknown[],
 ): `0x${string}` => {
   let fnABI: AbiFunction;
   try {
@@ -136,12 +157,57 @@ export const encodeSignatureCall = (
   return encodeCalldata(fnABI, params);
 };
 
-export const encodeAction = (
-  target: Address | RuntimeValue,
+/** The native currency a call sends, in wei. */
+export function nativeValue(value: unknown): bigint {
+  const wei = Num(value as Num).truncBigInt();
+  if (wei < 0n || wei >> 256n)
+    throw new ErrorInvalid(`the value to send does not fit uint256: ${wei}`);
+  return wei;
+}
+
+/** A name and arity may select a unique function. Two different selectors
+ * can accept the same values, so never break a tie by ABI order. */
+export function actionFunction(
+  abi: Abi,
   signature: string,
-  params: (Param | RuntimeValue)[],
+  arity: number,
+): AbiFunction {
+  const functions = abi.filter(
+    (item): item is AbiFunction => item.type === "function",
+  );
+  let matches: AbiFunction[];
+  if (signature.includes("(")) {
+    const fn = parseAbiItem(normalizeSignature(signature)) as AbiFunction;
+    const wanted = toFunctionSignature(fn);
+    matches = functions.filter(
+      (item) => item.name === fn.name && toFunctionSignature(item) === wanted,
+    );
+  } else if (/^0x[0-9a-f]{8}$/i.test(signature)) {
+    matches = functions.filter(
+      (item) => toFunctionSelector(item) === signature.toLowerCase(),
+    );
+  } else {
+    matches = functions.filter((item) => item.name === signature);
+    if (matches.length > 1)
+      matches = matches.filter((item) => item.inputs.length === arity);
+  }
+  if (!matches.length)
+    throw new ErrorInvalid(
+      `ABI has no function matching ${signature} with ${count(arity, "argument")}`,
+    );
+  if (matches.length > 1)
+    throw new ErrorInvalid(
+      `function ${signature} is overloaded, ${matches.length} signatures match ${count(arity, "argument")}`,
+    );
+  return matches[0];
+}
+
+export const encodeAction = (
+  target: Address | Live,
+  signature: string,
+  params: unknown[],
   opts?: {
-    value?: bigint | RuntimeValue;
+    value?: bigint | Live;
     from?: Address;
     abi?: Abi;
   },
@@ -150,14 +216,18 @@ export const encodeAction = (
 
   try {
     if (opts?.abi) {
-      fnABI = getAbiItem({ abi: opts.abi, name: signature }) as AbiFunction;
+      fnABI = actionFunction(opts.abi, signature, params.length);
     } else {
       fnABI = parseAbiItem(normalizeSignature(signature)) as AbiFunction;
     }
   } catch (_err) {
+    if (_err instanceof ErrorInvalid) throw _err;
     throw new ErrorInvalid(`Wrong signature format: ${signature}.`);
   }
 
+  if (typeof target === "string") validateArgType("target", target, "address");
+  if (opts?.from !== undefined) validateArgType("from", opts.from, "address");
+  if (typeof opts?.value === "bigint") nativeValue(opts.value);
   const call: PlannedCall = {
     target,
     abi: fnABI,
@@ -167,7 +237,7 @@ export const encodeAction = (
   if (hasRuntimeValue(call)) return { plannedCall: call, from: opts?.from };
   const action: TransactionAction = {
     to: target as Address,
-    data: encodeCalldata(fnABI, params as Param[]),
+    data: encodeCalldata(fnABI, params),
   };
   if (opts?.value !== undefined) action.value = opts.value as bigint;
   if (opts?.from !== undefined) action.from = opts.from;
@@ -184,10 +254,10 @@ export const getEncodedCall = (
 
 export const encodeCalldata = (
   abiFn: AbiFunction,
-  params: Param[],
+  params: unknown[],
 ): `0x${string}` => {
   const methodName = abiFn.name;
-  const encodedParams = coerceAndValidateParams(
+  const encodedParams = coerceAbiArgs(
     abiFn.inputs,
     params,
     `${methodName} call`,
@@ -206,6 +276,34 @@ export const encodeCalldata = (
   });
 };
 
+/** The constructor inputs shared by ordinary and live init code. */
+export function constructorInputs(
+  signature: string,
+  count: number,
+): readonly AbiParameter[] {
+  const trimmed = signature.trim();
+  const fullSignature = trimmed.startsWith("constructor")
+    ? trimmed
+    : `constructor${trimmed.startsWith("(") ? trimmed : `(${trimmed})`}`;
+
+  let inputs: readonly AbiParameter[];
+  try {
+    const parsed = parseAbiItem(fullSignature);
+    if (parsed.type !== "constructor") throw new Error();
+    inputs = parsed.inputs;
+  } catch (_err) {
+    throw new ErrorInvalid(`Wrong constructor signature format: ${signature}.`);
+  }
+
+  if (inputs.length !== count) {
+    throw new ErrorInvalid(
+      `constructor expects ${inputs.length} argument(s), got ${count}`,
+    );
+  }
+
+  return inputs;
+}
+
 /**
  * ABI-encode constructor parameters (no function selector). Returns the
  * encoded bytes that should be appended to a contract's creation bytecode
@@ -220,29 +318,9 @@ export const encodeCalldata = (
  */
 export const encodeConstructorParams = (
   signature: string,
-  params: Param[],
+  params: unknown[],
 ): `0x${string}` => {
-  const trimmed = signature.trim();
-  const fullSignature = trimmed.startsWith("constructor")
-    ? trimmed
-    : `constructor${trimmed.startsWith("(") ? trimmed : `(${trimmed})`}`;
-
-  let inputs: readonly AbiParameter[];
-  try {
-    const parsed = parseAbiItem(fullSignature) as {
-      inputs: readonly AbiParameter[];
-    };
-    inputs = parsed.inputs;
-  } catch (_err) {
-    throw new ErrorInvalid(`Wrong constructor signature format: ${signature}.`);
-  }
-
-  if (inputs.length !== params.length) {
-    throw new ErrorInvalid(
-      `constructor expects ${inputs.length} argument(s), got ${params.length}`,
-    );
-  }
-
+  const inputs = constructorInputs(signature, params.length);
   return encodeParams(inputs, params, "constructor params");
 };
 
@@ -253,7 +331,7 @@ export const encodeConstructorParams = (
  */
 export const encodeParams = (
   inputs: readonly AbiParameter[],
-  params: Param[],
+  params: unknown[],
   contextLabel = "params",
 ): `0x${string}` => {
   if (inputs.length !== params.length) {
@@ -261,6 +339,6 @@ export const encodeParams = (
       `expected ${inputs.length} value(s), got ${params.length}`,
     );
   }
-  const encodedParams = coerceAndValidateParams(inputs, params, contextLabel);
+  const encodedParams = coerceAbiArgs(inputs, params, contextLabel);
   return encodeAbiParameters(inputs as AbiParameter[], encodedParams);
 };

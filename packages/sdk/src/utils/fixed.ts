@@ -1,4 +1,5 @@
-import { ErrorException } from "@evmcrispr/sdk";
+import { ErrorException } from "../errors";
+import { checkedRange, UINT256_MAX } from "./checkedArithmetic";
 
 /**
  * Off-chain mirrors of the Operations fixed-point functions.
@@ -10,8 +11,6 @@ import { ErrorException } from "@evmcrispr/sdk";
  * bigint would otherwise keep growing and silently diverge.
  */
 
-const MAX_UINT256 = (1n << 256n) - 1n;
-
 /** Wrap to int256, the way an `unchecked` Solidity block does. */
 const asInt = (v: bigint): bigint => BigInt.asIntN(256, v);
 /** Reinterpret an int256 as uint256, for the unsigned shifts. */
@@ -21,7 +20,7 @@ const asUint = (v: bigint): bigint => BigInt.asUintN(256, v);
 function mulDiv(a: bigint, b: bigint, d: bigint): bigint {
   if (d === 0n) throw new ErrorException("division by zero");
   const result = (a * b) / d;
-  if (result > MAX_UINT256) {
+  if (result > UINT256_MAX) {
     throw new ErrorException("fixed-point result overflows 256 bits");
   }
   return result;
@@ -34,8 +33,11 @@ function mulDiv(a: bigint, b: bigint, d: bigint): bigint {
  */
 export function rpow(x: bigint, n: bigint, base: bigint): bigint {
   if (base === 0n) throw new ErrorException("@pow needs a non-zero base");
-  if (x < 0n || n < 0n)
+  if (x < 0n || n < 0n || base < 0n)
     throw new ErrorException("@pow needs unsigned operands");
+  checkedRange(x, false);
+  checkedRange(n, false);
+  checkedRange(base, false);
   if (x === 0n) return n === 0n ? base : 0n;
   let result = base;
   let acc = x;
@@ -50,7 +52,8 @@ export function rpow(x: bigint, n: bigint, base: bigint): bigint {
 
 /** floor(log2(x)); the logarithm is undefined at zero. */
 export function log2(x: bigint): bigint {
-  if (x <= 0n) throw new ErrorException("@log2 is undefined at zero");
+  if (x === 0n) throw new ErrorException("@log2 is undefined at zero");
+  checkedRange(x, false);
   let r = 0n;
   let v = x;
   for (const shift of [128n, 64n, 32n, 16n, 8n, 4n, 2n, 1n]) {

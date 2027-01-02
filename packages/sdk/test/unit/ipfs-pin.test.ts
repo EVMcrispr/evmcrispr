@@ -211,6 +211,26 @@ describe("pinToIpfs", () => {
     }
   });
 
+  it("does not submit a cancelled pin, even when cancellation is during preparation", async () => {
+    const controller = new AbortController();
+    reply(() => Response.json({ cid: OTHER_CID }));
+    const pending = pinToIpfs(fileForm("hello world\n"), {
+      signal: controller.signal,
+    });
+    controller.abort(new Error("cancelled"));
+    await expect(pending).rejects.toThrow("cancelled");
+    expect(requests).toHaveLength(0);
+  });
+
+  it("honours a service error even if the response also includes a CID", async () => {
+    reply(() =>
+      Response.json({ cid: OTHER_CID, error: { details: "not pinned" } }),
+    );
+    await expect(pinToIpfs(fileForm("hello world\n"))).rejects.toThrow(
+      "not pinned",
+    );
+  });
+
   it("says why the service refused", async () => {
     reply(() =>
       Response.json(

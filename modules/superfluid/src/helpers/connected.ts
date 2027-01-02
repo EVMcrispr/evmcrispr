@@ -1,9 +1,8 @@
 import { defineReadHelper } from "@evmcrispr/sdk/onchain";
-import type Superfluid from "..";
 import { gdaForwarderAbi } from "../abis";
 import { GDA_FORWARDER } from "../addresses";
 
-export default defineReadHelper<Superfluid>({
+export default defineReadHelper({
   name: "connected",
   batchable: false,
   description:

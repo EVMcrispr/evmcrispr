@@ -1,12 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import type { PublicClient } from "viem";
 import type { Module } from "../../src/Module";
+import { Phrase, phrase } from "../../src/utils/phrase";
 import {
   sighting,
   type TokenVote,
   tokenVoteStage,
 } from "../../src/utils/stages";
-import { Words, words } from "../../src/utils/words";
 
 const now = () => BigInt(Math.floor(Date.now() / 1000));
 const client = {
@@ -25,10 +25,10 @@ const read = async (vote: Partial<TokenVote>) => {
     minTurnout: 100n,
     quorum: true,
     ends: now() + 30n,
-    next: words`Execute it`,
+    next: phrase("Execute it"),
     ...vote,
   });
-  const detail = await Words.read(stage.detail as Words, {} as Module);
+  const detail = await Phrase.read(stage.detail as Phrase, {} as Module);
   return { detail, end: stage.end, done: stage.amount?.[0] };
 };
 

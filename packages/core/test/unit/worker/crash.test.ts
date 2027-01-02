@@ -124,6 +124,60 @@ async function start(signal?: AbortSignal) {
 }
 
 describe("worker kill and crash", () => {
+  it("ignores late errors from a terminated worker after respawning", async () => {
+    const old = fakeWorker();
+    const next = fakeWorker();
+    const evml = createWorkerEvml(() => (old.spawned() ? next : old).factory());
+    await evml.script("").simulate();
+    evml.terminate();
+    const result = evml.script("").simulate();
+    old.emit("error", { message: "late" });
+    await result;
+    expect(next.posted).toHaveLength(1);
+  });
+
+  it("drops a cancelled script while waiting for the worker to start", async () => {
+    const worker = fakeWorker();
+    const evml = createWorkerEvml(worker.factory);
+    const controller = new AbortController();
+    const result = evml.script("").simulate({ signal: controller.signal });
+    controller.abort();
+    await expect(result).rejects.toThrow("Execution cancelled");
+    // A reply already in transit for the cancelled run no longer has a listener.
+    worker.emit("message", {
+      data: { kind: "result", id: "run-0", ok: true },
+    });
+    await evml.script("").simulate();
+    expect(worker.posted.map((m) => m.kind)).toEqual(["simulate"]);
+    expect(worker.spawned()).toBe(1);
+  });
+
+  it("does not accept a success queued before cancellation arrived", async () => {
+    const worker = fakeWorker();
+    const controller = new AbortController();
+    const evml = createWorkerEvml(worker.factory, {
+      onOutput: () => controller.abort(),
+    });
+    await expect(
+      evml.script("").simulate({ signal: controller.signal }),
+    ).rejects.toThrow("Execution cancelled");
+  });
+
+  it("a broken progress listener cannot strand a crashed run", async () => {
+    const worker = fakeWorker();
+    const evml = createWorkerEvml(worker.factory, {
+      onEntry: (entry) => {
+        if (entry.state === "stopped") throw new Error("display gone");
+      },
+    });
+    const run = evml.script("").simulate();
+    worker.emit("message", {
+      data: { kind: "entry", id: "run-0", entry: liveBox },
+    });
+    worker.emit("error", { message: "gone" });
+    await expect(run).rejects.toThrow("EVML worker crashed");
+  });
+
   it("a crash leaves no progress behind", async () => {
     const { worker, run, progress, finishHandler } = await start();
     expect(progress).toEqual(["Proving"]);

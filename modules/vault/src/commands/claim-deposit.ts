@@ -3,7 +3,9 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
-  words,
+  phrase,
+  tokenAmount,
+  unwrap,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue, parseAmountOrMax } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
@@ -13,7 +15,7 @@ import { rejectNative } from "../utils/amounts";
 import { parseExact, parseRequestId } from "../utils/requests";
 import { readVault7540Uint } from "../utils/smart";
 
-export default defineCommand<Vault>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "claim-deposit",
   description:
@@ -64,15 +66,19 @@ export default defineCommand<Vault>({
     },
   ],
   completions: { amount: () => [fieldItem("max")] },
-  async run(module, { amount, vault }, { opts, report }) {
+  async run(
+    module: Vault,
+    { amount, vault: { value: vault } },
+    { opts, report },
+  ) {
     rejectNative(vault);
     const exact = parseExact(opts, "assets");
     const requestId = parseRequestId(opts);
     const parsed = parseAmountOrMax(amount, module);
     await requireAsyncDeposit(module, vault);
     const owner = await module.getSender();
-    const controller = opts.controller ?? owner;
-    const receiver = opts.to ?? owner;
+    const controller = unwrap(opts.controller) ?? owner;
+    const receiver = unwrap(opts.to) ?? owner;
     const claimable =
       parsed === "max"
         ? exact === "assets"
@@ -92,8 +98,12 @@ export default defineCommand<Vault>({
     return report
       .task(
         exact === "assets"
-          ? words`Claim the shares of a ${words.amount(() => vaultAsset(module, vault), claimable)} deposit`
-          : words`Claim ${words.amount(vault, claimable)} from the vault`,
+          ? phrase("Claim the shares of a $amount deposit", {
+              amount: tokenAmount(() => vaultAsset(module, vault), claimable),
+            })
+          : phrase("Claim $amount from the vault", {
+              amount: tokenAmount(vault, claimable),
+            }),
       )
       .send(
         "claim",

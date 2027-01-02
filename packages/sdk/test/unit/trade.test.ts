@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { Num } from "../../src/utils/Num";
 import {
   applySlippageDown,
   applySlippageUp,
@@ -19,6 +20,14 @@ describe("trade", () => {
       expect(() => pctToBps(-1)).toThrow("between 0 and 100");
       expect(() => pctToBps(101)).toThrow("between 0 and 100");
       expect(() => pctToBps(Number.NaN)).toThrow("between 0 and 100");
+    });
+
+    it("rounds once at the exact half-basis-point boundary", () => {
+      expect(pctToBps(1.005)).toBe(101);
+      expect(pctToBps(Num("0.0049999999999999999999"))).toBe(0);
+      expect(pctToBps(Num(1n, 200n))).toBe(1);
+      for (const n of [Num("100.00000000000000001"), Num(-1n, 10n ** 400n)])
+        expect(() => pctToBps(n)).toThrow("between 0 and 100");
     });
   });
 

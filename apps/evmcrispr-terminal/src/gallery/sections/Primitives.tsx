@@ -83,6 +83,8 @@ export function Primitives() {
           <Menu.Content align="start">
             <Menu.Item>Export space…</Menu.Item>
             <Menu.Item>Clear for me</Menu.Item>
+            <Menu.CheckItem defaultChecked>Transaction details</Menu.CheckItem>
+            <Menu.CheckItem>Something that is off</Menu.CheckItem>
             <Menu.Item>Clear timeline…</Menu.Item>
           </Menu.Content>
         </Menu>

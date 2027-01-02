@@ -2,8 +2,9 @@ import {
   defineCommand,
   ErrorException,
   isTransactionAction,
+  phrase,
   truncateAddress,
-  words,
+  withReceiptChecks,
 } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { batchDeployment } from "../addresses";
@@ -30,9 +31,8 @@ import {
   type SafeSignable,
   transactionSignable,
 } from "../utils/signables";
-import { markSimulatedExecuted } from "../utils/simulated";
 
-export default defineCommand<Safe>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -61,6 +61,7 @@ export default defineCommand<Safe>({
     },
     {
       name: "nonce",
+      exactInteger: true,
       type: "number",
       description:
         "Nonce of the pending transaction to cancel (defaults to the on-chain nonce, the only one that can execute)",
@@ -74,7 +75,11 @@ export default defineCommand<Safe>({
     HASH_OPT,
     ...ALLOW_OPTS,
   ],
-  async run(module, { safe, proposal }, { opts, interpreters, node, report }) {
+  async run(
+    module: Safe,
+    { safe: { value: safe }, proposal },
+    { opts, interpreters, node, report },
+  ) {
     const chainId = await module.getChainId();
     const cancel = isCancelKeyword(node.args[1]);
     if (!cancel && opts.nonce !== undefined)
@@ -91,7 +96,7 @@ export default defineCommand<Safe>({
     if (input)
       acceptSafeInput(input, ["block", "txHash", "signable"], "safe:execute");
     if (
-      opts.salt !== undefined &&
+      opts.salt?.value !== undefined &&
       !(input?.kind === "block" && input.block.smart)
     )
       throw new ErrorException("--salt requires a smart block (!(...))");
@@ -147,7 +152,7 @@ export default defineCommand<Safe>({
             input.block,
             "safe:execute",
             interpreters,
-            { salt: opts.salt, sentWithEnclosing: true },
+            { salt: opts.salt?.value, sentWithEnclosing: true },
           )
         : undefined;
     if (actions?.length === 0) return;
@@ -195,25 +200,26 @@ export default defineCommand<Safe>({
       );
     }
     recordExecution(module, interpreters, chainId, safe, review.after);
-    // The simulated service sees the execution, as the real one would.
-    if (interpreters.simulation) markSimulatedExecuted(module, signable);
     return report
       .task(
         imported || cancel
-          ? words`Execute ${signableTitle(signable)}`
-          : words`Execute as Safe ${safe}`,
+          ? phrase("Execute $signable", { signable: signableTitle(signable) })
+          : phrase("Execute as Safe $safe", { safe }),
       )
       .send(
         "execute it",
         {
-          ...encodeExecTransaction(
-            safe,
-            signable.tx,
-            review.packedSignatures,
-            signable.safeTxHash,
+          ...withReceiptChecks(
+            encodeExecTransaction(
+              safe,
+              signable.tx,
+              review.packedSignatures,
+              signable.safeTxHash,
+            ),
+            actions ?? [],
           ),
           ...(review.executorSigned ? { from: executor } : {}),
-          ...(opts.gas !== undefined ? { gas: BigInt(opts.gas) } : {}),
+          ...(opts.gas !== undefined ? { gas: BigInt(String(opts.gas)) } : {}),
           // Wrapping a call that crosses chains makes the Safe's transaction
           // one: a gateway prices it (see `TransactionAction.crossChain`).
           // A queued transaction is known by its calls: one to a cross-chain

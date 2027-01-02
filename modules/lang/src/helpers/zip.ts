@@ -1,4 +1,5 @@
 import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { liveArray } from "@evmcrispr/sdk/onchain";
 import {
   arrayValuesParam,
   canonicalArgSpec,
@@ -10,7 +11,7 @@ import {
 import type Lang from "..";
 import { arrayArg } from "../utils/genericCollections";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "zip",
   description: "Combine two arrays element-wise into an array of pairs.",
   compileDescription:
@@ -24,7 +25,7 @@ export default defineHelper<Lang>({
     },
     { name: "b", type: "array", description: "Second array to zip" },
   ],
-  async run(_, { a, b }) {
+  async run(_: Lang, { a, b }) {
     if (a.length !== b.length) {
       throw new ErrorException("@zip arrays must have the same length");
     }
@@ -64,19 +65,17 @@ export default defineHelper<Lang>({
         { validated: true },
       );
     }
-    return {
-      kind: "call",
-      param: zipParam(
+    return liveArray(
+      zipParam(
         ctx,
         { param: left.words, aligned: true },
         { param: right.words, aligned: true },
       ),
-      cat: "Bytes",
-      collection: {
+      {
         element: { type: "uint256" },
         transport: "words",
         lanes: [left.element, right.element],
       },
-    };
+    );
   },
 });

@@ -1,11 +1,8 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
-import { lensedDataOperand } from "@evmcrispr/sdk/onchain";
-import {
-  chainArgWithLens,
-  charsetParam,
-  requireBytesLike,
-} from "@evmcrispr/sdk/onchain/compiler";
+import { defineHelper, ErrorException, isString } from "@evmcrispr/sdk";
+import { liveRead } from "@evmcrispr/sdk/onchain";
+import { charsetParam } from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
+import { byteSource } from "../utils/onchain";
 
 /**
  * Compile a character-class spec into the bitSet bitmap: bit i set ⇔ byte
@@ -36,22 +33,24 @@ export function charsetMask(spec: string): bigint {
 }
 
 function requireSpec(spec: unknown): string {
-  if (typeof spec !== "string" || spec.length === 0) {
+  if (!isString(spec) || String(spec).length === 0) {
     throw new ErrorException(
       '@str.charset class must be a non-empty string of allowed characters and ranges, e.g. "a-z0-9-"',
     );
   }
-  return spec;
+  return String(spec);
 }
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "str.charset",
+  inTitles: true,
   description:
     "Check whether every byte of a string is in a character class (ranges like `a-z0-9-`; a leading or trailing dash is the literal `-`).",
   returnType: "bool",
   args: [
     {
       name: "value",
+      compileType: ["string", "bytes"],
       type: "string",
       description: "String to check",
     },
@@ -62,7 +61,7 @@ export default defineHelper<Lang>({
         "Allowed characters and ranges, e.g. `a-z0-9-` (a leading or trailing dash is the literal `-`)",
     },
   ],
-  async run(_, args) {
+  async run(_: Lang, args) {
     const mask = charsetMask(requireSpec(String(args.class)));
     // The same byte-class check the Operations contract folds over: every
     // UTF-8 byte of the value must have its bit set in the mask.
@@ -78,15 +77,10 @@ export default defineHelper<Lang>({
         '@str.charset! expects (call class), e.g. @str.charset!($token::symbol() "a-z0-9-")',
       );
     }
-    const arg = await chainArgWithLens(ctx, "str.charset!", node.args[0]);
-    requireBytesLike(arg, "str.charset!");
+    const source = await byteSource(ctx, "str.charset!", node.args[0]);
     const spec = requireSpec(
       await ctx.interpreters.interpretNode(node.args[1]),
     );
-    return {
-      kind: "call",
-      param: charsetParam(ctx, lensedDataOperand(ctx, arg), charsetMask(spec)),
-      cat: "Bool",
-    };
+    return liveRead(charsetParam(ctx, source, charsetMask(spec)), "bool");
   },
 });

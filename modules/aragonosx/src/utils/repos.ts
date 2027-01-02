@@ -1,5 +1,5 @@
-import type { Address } from "@evmcrispr/sdk";
 import { ErrorNotFound, rethrowUnanswered } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 import { getAddress, isAddress } from "viem";
 import { normalize } from "viem/ens";
 import type AragonOSx from "..";

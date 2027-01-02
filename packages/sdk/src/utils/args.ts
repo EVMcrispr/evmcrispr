@@ -2,6 +2,7 @@ import { ErrorException } from "../errors";
 import type { CommandExpressionNode, NodeInterpreter } from "../types";
 import { commaListItems } from "./formatters";
 import { Num } from "./Num";
+import { isTagged } from "./value";
 
 export enum ComparisonType {
   Between = "Between",
@@ -25,7 +26,7 @@ export const checkComparisonError = (
     case Greater:
       return value < minValue;
     case Between:
-      return !!maxValue && !(value >= minValue && value <= maxValue);
+      return value < minValue || (maxValue !== undefined && value > maxValue);
   }
 };
 
@@ -62,6 +63,14 @@ export const checkOpts = (
     .filter((o) => !validOpts.includes(o.name))
     .map((o) => o.name);
 
+  const repeated = c.opts.find(
+    (o, i) => c.opts.findIndex((other) => other.name === o.name) !== i,
+  );
+  if (repeated)
+    throw new ErrorException(
+      `--${repeated.name} is given twice; an option is written once`,
+    );
+
   if (invalidOpts.length) {
     throw new ErrorException(
       `the following provided options are not defined: ${commaListItems(
@@ -86,19 +95,23 @@ export const getOptValue = (
 };
 
 export function isNum(number: unknown): boolean {
+  if (isTagged(number) && number.kind === "Text") number = number.value;
   return (
     number instanceof Num ||
-    typeof number === "number" ||
+    (typeof number === "number" &&
+      Number.isFinite(number) &&
+      (!Number.isInteger(number) || Number.isSafeInteger(number))) ||
     typeof number === "bigint" ||
     (typeof number === "string" && /^-?\d+(\.\d+)?$/.test(number))
   );
 }
 
 export function isString(value: any): boolean {
-  return typeof value === "string";
+  return typeof value === "string" || isTagged(value);
 }
 
 export function isHexString(value: any): boolean {
+  if (isTagged(value)) return value.kind !== "Text";
   return typeof value === "string" && /^0x[0-9a-fA-F]*$/.test(value);
 }
 

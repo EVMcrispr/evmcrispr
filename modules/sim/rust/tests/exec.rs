@@ -58,12 +58,13 @@ fn transfer_commits_balance_and_nonce() {
     assert_eq!(alice["value"], "0x6f05b59d3b20000");
     assert_eq!(bob["value"], "0x6f05b59d3b20000");
 
-    // Nonce bumped: a second identical transfer succeeds and the journal used
-    // the cached nonce (observable via a second successful commit).
+    assert_eq!(parse(f.get_nonce(ALICE))["value"], "0x1");
+    assert_eq!(parse(f.get_nonce(BOB))["value"], "0x0");
     let env = parse(f.transact(&tx_json));
     assert_eq!(env["kind"], "success", "{env}");
     let alice = parse(f.get_balance(ALICE));
     assert_eq!(alice["value"], "0x0");
+    assert_eq!(parse(f.get_nonce(ALICE))["value"], "0x2");
 }
 
 #[test]
@@ -78,6 +79,10 @@ fn revert_returns_revert_data() {
     let data = env["revertData"].as_str().unwrap();
     assert!(data.ends_with("42"), "revert data carries memory: {data}");
     assert_eq!(data.len(), 2 + 64);
+
+    let overridden = format!(r#"{{"from":"{ALICE}","to":"{CONTRACT}","nonce":"0x7"}}"#);
+    assert_eq!(parse(f.transact(&overridden))["kind"], "revert");
+    assert_eq!(parse(f.get_nonce(ALICE))["value"], "0x0");
 }
 
 #[test]

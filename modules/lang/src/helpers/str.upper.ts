@@ -1,17 +1,10 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
-import {
-  lensedDataOperand,
-  OP_SELECTORS,
-  opReadParam,
-} from "@evmcrispr/sdk/onchain";
-import {
-  chainArgWithLens,
-  requireBytesLike,
-} from "@evmcrispr/sdk/onchain/compiler";
+import { defineHelper, text } from "@evmcrispr/sdk";
 import type Lang from "..";
+import { byteOperation } from "../utils/onchain";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "str.upper",
+  inTitles: true,
   description:
     "Convert ASCII letters in a string to uppercase; preserve other characters.",
   compileDescription:
@@ -20,27 +13,13 @@ export default defineHelper<Lang>({
   args: [
     {
       name: "s",
+      compileType: ["string", "bytes"],
       type: "string",
       description: "Source string",
     },
   ],
-  async run(_, { s }) {
-    return String(s).replace(/[a-z]/g, (letter) => letter.toUpperCase());
+  async run(_: Lang, { s: { value: s } }) {
+    return text(s.replace(/[a-z]/g, (letter) => letter.toUpperCase()));
   },
-  compile: async (ctx, node) => {
-    if (node.args.length !== 1) {
-      throw new ErrorException(
-        "@str.upper! expects a single call argument, e.g. @str.upper!($pool::!{symbol()(string)})",
-      );
-    }
-    const arg = await chainArgWithLens(ctx, "str.upper!", node.args[0]);
-    requireBytesLike(arg, "str.upper!");
-    return {
-      kind: "call",
-      param: opReadParam(ctx, OP_SELECTORS.toUpper, [
-        lensedDataOperand(ctx, arg),
-      ]),
-      cat: "String",
-    };
-  },
+  compile: byteOperation("toUpper"),
 });

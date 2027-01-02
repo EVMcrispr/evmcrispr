@@ -40,4 +40,14 @@ lending:withdraw max 0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d
 
 <!-- HAND-WRITTEN -->
 
+## Compound v3
+
+Compound can turn a withdrawal of the base token into a loan. An explicit
+amount is checked against the supplied balance when a standalone call
+is prepared. If that balance falls before the transaction lands, the
+withdrawal could still open a loan. In a regular or smart batch, the check
+runs on-chain immediately before the withdrawal and requires the assertions
+core. Use `max` to withdraw the full supplied balance at execution, or
+`lending:borrow` to take out a loan.
+
 ## See Also

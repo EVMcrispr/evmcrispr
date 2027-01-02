@@ -1,6 +1,4 @@
 import type { AstSymbol } from "jsymbol";
-
-import type { Param } from "../utils/encoders";
 import type {
   ArgDef,
   ArgType,
@@ -8,6 +6,7 @@ import type {
   CustomArgTypes,
   OptDef,
 } from "../utils/schema";
+import type { Value } from "../utils/value";
 import type { Abi } from ".";
 import type { CommandExpressionNode, Node } from "./ast";
 import type {
@@ -47,6 +46,8 @@ export type ModuleData = {
   helpers: HelperFunctions<any>;
   /** Return type declared by each helper (keyed by helper name). */
   helperReturnTypes?: Record<string, ArgType>;
+  /** The same as it is written in a definition, `uint256` and not `number`. */
+  helperResults?: Record<string, string>;
   /** Whether each helper accepts arguments (keyed by helper name). */
   helperHasArgs?: Record<string, boolean>;
   /** Argument definitions for each helper (keyed by helper name). */
@@ -61,6 +62,8 @@ export type ModuleData = {
   helperBatchable?: Record<string, boolean>;
   /** Helpers declared `switchesChain` (only true values recorded). */
   helperSwitchesChain?: Record<string, boolean>;
+  /** On-chain faces that check the number of their arguments themselves. */
+  helperCountsOwnArgs?: Record<string, boolean>;
   /** Human-readable descriptions for each command (keyed by command name). */
   commandDescriptions?: Record<string, string>;
   /** Module constants (zero-arg `@NAME` values). */
@@ -89,11 +92,13 @@ export interface ModuleBinding extends IBinding<ModuleData> {
   type: BindingsSpace.MODULE;
 }
 
-export interface UserBinding extends IBinding<Param> {
+export interface UserBinding extends IBinding<Value> {
   type: BindingsSpace.USER;
+  /** Editor fallback for an expression the prewarm walk could not evaluate. */
+  syntax?: Node;
 }
 
-export interface CacheBinding extends IBinding<Param> {
+export interface CacheBinding extends IBinding<Value> {
   type: BindingsSpace.CACHE;
 }
 
@@ -103,6 +108,8 @@ interface DefValueBase {
   optDefs?: OptDef[];
   returnType?: ArgType;
   bodyNode: Node;
+  /** The module that hands it out, of an on-chain one (`EvmlModule`). */
+  module?: string;
   /** The original `def` command node, for slicing the def's source back
    *  out of the script. Absent on synthetic defs (on-chain helper proxies). */
   node?: CommandExpressionNode;
@@ -116,6 +123,8 @@ export interface DefCommandValue extends DefValueBase {
 export interface DefHelperValue extends DefValueBase {
   kind: "helper";
   run: HelperFunction;
+  /** What `@x` is when only `@x!` is defined: the same without its `!`. */
+  plain?: DefHelperValue;
 }
 
 export type DefValue = DefCommandValue | DefHelperValue;

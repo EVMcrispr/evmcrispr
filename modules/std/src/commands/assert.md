@@ -2,7 +2,7 @@
 title: "assert"
 ---
 
-Assert that an on-chain expression satisfies a comparison, on-chain.
+Check value equality or an on-chain condition.
 
 Supports runtime fields inside smart blocks. Use explicit `@helper!` expressions or captured outputs; other fields are evaluated at build time.
 
@@ -16,10 +16,10 @@ assert <call> [operator] [expected] [message] [...extra]
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `call` | `expression` | Runtime in smart blocks | A `::!` read or on-chain helper, e.g. `@token(WETH)::!{balanceOf(address)(uint256) @me}` or `@calc!(@balance!(ETH @me) + 1e18)` |
+| `call` | `expression` | Runtime in smart blocks | A value, list, `::!` read or on-chain helper, e.g. `@token(WETH)::!{balanceOf(address)(uint256) @me}` or `@calc!(@balance!(ETH @me) + 1e18)` |
 | `[operator]` | `string` | Build time | Comparison operator: ==, !=, >, <, >=, <=, ~= |
-| `[expected]` | `expression` | Runtime in smart blocks | Expected value — a constant, or another `::!` read/on-chain helper |
-| `[message]` | `string` | Build time | Revert message when the assertion fails |
+| `[expected]` | `expression` | Runtime in smart blocks | A value, list, `::!` read or on-chain helper |
+| `[message]` | `string` | Build time | Message when the assertion fails |
 | `[...extra]` | `any` | Build time | (invalid) trailing tokens — infix expressions must be wrapped in @calc!/@bool! |
 
 ## Options
@@ -31,6 +31,24 @@ assert <call> [operator] [expected] [message] [...extra]
 <!-- HAND-WRITTEN -->
 
 ## Examples
+
+Equality checks every level of a list. A known comparison runs immediately
+and creates no transaction. A list can include live reads. Compare a
+whole array returned by a contract with a list of the expected length.
+The list can go on either side of `==` or `!=`. For example, if
+`$pool` exposes a `values()` view, use
+`assert $pool::!{values()(uint256[])} == [3 5]`. You can also compare
+the results of two views directly, for example
+`assert $old::!{values()(int256[])} == $new::!{values()(uint256[])}`.
+Both views must return the same values in the same order.
+Fixed and dynamic lengths can differ in the declarations at any depth.
+For example, `assert $old::!{rows()(uint256[2][])} == $new::!{rows()(uint256[][])}`
+passes when both views return the same rows and each row has two elements.
+
+```evml
+assert [1 [2 3]] == [1 [2 3]]
+assert [1 [2 3]] != [1 [3 2]] "the order changed"
+```
 
 ```evml
 load lang
@@ -44,6 +62,10 @@ assert @token(WETH)::!{balanceOf(address)(uint256) @me} >= @token:amount(WETH 10
 set $oracle 0x0102030405060708090a0b0c0d0e0f1011121314
 assert $oracle::!{drift()(int256)} <= -5 "drifted"
 
+# Check a whole tuple, or several outputs in their declared order
+assert $vault::!{row()((int8,string,uint256[]))} == [5 "ok" [1 2]]
+assert $vault::!{pair()(int256,uint256)} == [-1 5]
+
 # Select a tuple element with a destructure lens ($ marks the element)
 set $pool 0x44fA8E6f47987339850636F88629646662444217
 assert $pool::!{getReserves()(uint112,uint112,uint32)}[_ $ _] >= 1000 "low reserve"
@@ -54,7 +76,7 @@ assert $pool::!{getReserves()(uint112,uint112,uint32)}[_ $ _] >= 1000 "low reser
 set $safe 0xc0dbDcA66a0636236fAbe1B3C16B1bD4C84bB1E2
 assert $safe::!{getOwners()(address[])}[[_ $]] == @me "second owner changed"
 assert $safe::!{proposals()((address,uint256,bool)[])}[[_ [_ _ $]]] == true
-assert @len!($safe::!{matrix()(address[][])}[[$]]) >= 3
+assert @lang:len!($safe::!{matrix()(address[][])}[[$]]) >= 3
 
 # Approximate comparison with an allowed delta
 assert $oracle::!{price()(uint256)} ~= 2000e8 --delta 50e8 "price out of range"
@@ -72,8 +94,8 @@ assert $pool::!{poolInfo()(uint112,uint112,address)}[_ _ $]::!{symbol()(string)}
 # core read primitive splicing operands into Operations calls
 assert @calc!(@balance!(ETH @me) + @token(WETH)::!{balanceOf(address)(uint256) @me}) > @token(WETH)::!{balanceOf(address)(uint256) @ens(evmcrispr.eth)}
 assert @bool!(($gov::!{quorum()(uint256)} > 0) or ($gov::!{paused()(bool)} == false))
-assert @len!($gov::!{voters()(address[])}) >= 3 "not enough voters"
-assert @str.split!($pool::!{name()(string)} " " 1) == "LP"
+assert @lang:len!($gov::!{voters()(address[])}) >= 3 "not enough voters"
+assert @lang:str.split!($pool::!{name()(string)} " " 1) == "LP"
 
 # Nested live calls as arguments: inner calls resolve at assertion time and
 # splice into the enclosing call's calldata (any nesting depth)
@@ -112,8 +134,12 @@ assert $a::!{a(address[])(uint256) $b::!{b()(address,address[][])}[_ [_ $]]} == 
 - Operations map by return type: `uint`/`int` support `== != > < >= <= ~=`;
   `address`/`bool`/`bytes32`/`string`/`bytes` support `== !=`. Bool `!=`
   folds into the `EQ 0`/`EQ 1` constraint bound.
-- `~=` needs `--delta` and a constant side; for two live values use
-  `@absDiff!(a b) <= delta`.
+- Signed and unsigned integers compare by value. For example, a live
+  `uint256` always exceeds `-1`, even when its bits match the encoding
+  of signed `-1`. The assertion still checks that the read succeeds.
+- `~=` needs `--delta`. A constant center must fit the live side's range.
+  For two live numbers the assertion compares their absolute difference
+  with the tolerance.
 - `<head>::!{sig(argTypes)(returnTypes) args}` constructs a whole call at
   assertion time via the core's `read`: the head may be any expression (an
   earlier `::!` hop, an on-chain helper, a computed word — e.g.
@@ -121,12 +147,11 @@ assert $a::!{a(address[])(uint256) $b::!{b()(address,address[][])}[_ [_ $]]} == 
   the arguments splice like nested live calls. The head must still resolve
   to a clean address word on-chain, and the inline ABI form is mandatory:
   a `::!` hop has no composition-time address to fetch an ABI from.
-- The `!` trails the `::` so it never sits against the head. Written the
-  other way it would be indistinguishable from the trailing `!` of an
-  on-chain helper face: `@name!::{…}` splits as `@name!` before a plain
-  hop or as `@name` before a read hop, and nothing in the text says
-  which. After the operator there is nothing to collide with, so
-  `@me::!{…}` and `@name!::!{…}` both read one way only.
+- A `!` is on one side of the `::`. After a name that already ends in `!`,
+  that one is enough: `$owner!::{…}` in a smart batch or a definition, and
+  `@name!::{…}`. What is read from a live address is live. Anything else
+  takes `::!{…}`: `$vault::!{…}`, `@name!(…)::!{…}`, and every later hop of a
+  chain.
 - Nested live calls as call arguments compile to the core's `read`
   primitive: the enclosing call becomes an on-chain-constructed operand
   whose calldata segments (literal spans + live values) the judge
@@ -138,8 +163,11 @@ assert $a::!{a(address[])(uint256) $b::!{b()(address,address[][])}[_ [_ $]]} == 
   computed on-chain from the earlier payloads' lengths. Four is a hard
   limit because each live value is re-resolved by every offset that
   follows it, so the cost grows with the square.
-- Inside a `batch`, a failed assertion reverts the whole transaction. Run
-  standalone, the assertion is evaluated as a read-only `eth_call`.
+- Inside a `batch`, a failed live assertion reverts the whole transaction.
+  Standalone checks that support `eth_call` run without consuming a nonce,
+  including on simulation forks. Before running these checks or sending a
+  regular batch containing them, the runtime checks for code at the core
+  address. A call to an empty address would otherwise appear to pass.
 - The two contracts an assertion is built against — the ERC-8211 core that
   judges and the Operations periphery that computes — sit at deterministic
   CREATE2 addresses, identical on every chain, so there is nothing to

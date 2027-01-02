@@ -1,4 +1,4 @@
-import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, phrase } from "@evmcrispr/sdk";
 import type AragonOSx from "..";
 import { DAO_ABI } from "../abis";
 import { getDeployment } from "../addresses";
@@ -13,7 +13,7 @@ import {
   withRootGrant,
 } from "../utils/psp";
 
-export default defineCommand<AragonOSx>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -43,10 +43,12 @@ export default defineCommand<AragonOSx>({
     },
   ],
   async run(
-    module,
-    { plugin: pluginIdentifier, params = [] },
+    module: AragonOSx,
+    { plugin: pluginIdentifierArg, params = [] },
     { opts, interpreters, report },
   ) {
+    const pluginIdentifier = String(pluginIdentifierArg);
+
     const batchName = interpreters.batchContext?.name;
     if (batchName !== "propose" && batchName !== "act") {
       throw new ErrorException(
@@ -69,7 +71,7 @@ export default defineCommand<AragonOSx>({
     const newVersion = await resolveVersion(
       module,
       plugin.repoAddress,
-      opts.version,
+      opts.version?.value,
     );
 
     if (newVersion.tag.release !== plugin.versionTag.release) {
@@ -117,7 +119,10 @@ export default defineCommand<AragonOSx>({
 
     return report
       .task(
-        words`Upgrade the plugin ${pluginDisplayName(plugin)} to build ${newVersion.tag.build}`,
+        phrase("Upgrade the plugin $plugin to build $build", {
+          plugin: pluginDisplayName(plugin),
+          build: newVersion.tag.build,
+        }),
       )
       .send(
         "upgrade the plugin",

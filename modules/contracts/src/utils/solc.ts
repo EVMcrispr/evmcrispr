@@ -1,4 +1,4 @@
-import { ErrorException } from "@evmcrispr/sdk";
+import { ErrorException, Num } from "@evmcrispr/sdk";
 import { keccak256, toHex } from "viem";
 
 // ---------------------------------------------------------------------------
@@ -61,8 +61,8 @@ export function buildCompileOptions(args: SolidityOptionArgs): CompileOptions {
     opts.version = version;
   }
   if (args.runs !== undefined) {
-    const runs = Number(String(args.runs));
-    if (!Number.isInteger(runs) || runs < 0) {
+    const runs = optimizerRuns(args.runs);
+    if (runs === undefined) {
       throw new ErrorException(
         `@solidity: invalid runs "${String(args.runs)}" — expected e.g. runs:1000`,
       );
@@ -88,6 +88,17 @@ export function buildCompileOptions(args: SolidityOptionArgs): CompileOptions {
   return opts;
 }
 
+export function optimizerRuns(value: unknown): number | undefined {
+  try {
+    const exact = Num(value);
+    if (!exact.isInteger()) return;
+    const runs = exact.toNumber();
+    return Number.isSafeInteger(runs) && runs >= 0 ? runs : undefined;
+  } catch {
+    return;
+  }
+}
+
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 
 /**
@@ -102,7 +113,7 @@ export function buildLibraries(value: unknown): Record<string, string> {
       "@solidity: libraries must be an entries array like libraries:[[LibName 0x…]]",
     );
   }
-  const libraries: Record<string, string> = {};
+  const libraries: Record<string, string> = Object.create(null);
   for (const entry of value) {
     if (!Array.isArray(entry) || entry.length !== 2) {
       throw new ErrorException(
@@ -124,10 +135,29 @@ export function buildLibraries(value: unknown): Record<string, string> {
   return libraries;
 }
 
-/** Extract the version constraint of the first `pragma solidity` directive. */
+// A string can itself contain a comment opener, including the // of a URL.
+// Match both together so only tokens outside them can start directives.
+const NON_CODE =
+  /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|"(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\]|\\[\s\S])*'/g;
+const IMPORT_TOKENS = new RegExp(`${NON_CODE.source}|\\bimport\\b|;`, "g");
+
+export function* solidityImports(source: string): Iterable<string> {
+  let reading = false;
+  for (const [token] of source.matchAll(IMPORT_TOKENS)) {
+    if (token === "import") reading = true;
+    else if (token === ";") reading = false;
+    else if (reading && token[0] !== "/") {
+      yield token.slice(1, -1);
+      reading = false;
+    }
+  }
+}
+
+/** Every version directive in the root file constrains the compiler. */
 export function parsePragma(source: string): string | undefined {
-  const m = source.match(/pragma\s+solidity\s+([^;]+);/);
-  return m ? m[1].trim() : undefined;
+  const code = source.replace(NON_CODE, " ");
+  const directives = code.matchAll(/\bpragma\s+solidity\s+([^;]+);/g);
+  return Array.from(directives, (m) => m[1].trim()).join(" ") || undefined;
 }
 
 type Semver = [number, number, number];
@@ -150,7 +180,10 @@ interface Comparator {
 }
 
 function parseConstraint(constraint: string): Comparator[] {
-  const parts = constraint.split(/\s+/).filter(Boolean);
+  const parts = constraint
+    .replace(/(\^|>=|<=|>|<|=)\s*/g, " $1")
+    .split(/\s+/)
+    .filter(Boolean);
   const comparators: Comparator[] = [];
   for (const part of parts) {
     const m = part.match(/^(\^|>=|<=|>|<|=)?\s*v?(\d+\.\d+\.\d+)$/);
@@ -222,6 +255,27 @@ export function selectVersion(constraint: string, releases: string[]): string {
     );
   }
   return candidates[0].r;
+}
+
+/** The explorer may only give a bare contract name. Match declarations,
+ * ignoring comments and quoted literals, even between the keyword and name. */
+export function declaringFiles(
+  sources: Record<string, { content?: string }>,
+  name: string,
+): string[] {
+  const matches: string[] = [];
+  for (const [file, source] of Object.entries(sources)) {
+    if (typeof source?.content !== "string") continue;
+    const code = source.content.replace(NON_CODE, " ");
+    for (const declaration of code.matchAll(
+      /\b(?:contract|library|interface)\s+([\w$]+)/g,
+    )) {
+      if (declaration[1] !== name) continue;
+      matches.push(file);
+      break;
+    }
+  }
+  return matches;
 }
 
 /** Build the solc standard-json input for a set of prefetched sources. */
@@ -337,9 +391,14 @@ export function selectContract(
     );
   }
 
+  const bytecode = picked.out.evm!.bytecode!.object!;
+  if (bytecode.includes("__"))
+    throw new ErrorException(
+      `@solidity: ${picked.name} needs external libraries — link their addresses with libraries:[[LibName 0x…]]`,
+    );
   return {
     qualifiedName: `${picked.file}:${picked.name}`,
-    bytecode: `0x${picked.out.evm?.bytecode?.object}` as `0x${string}`,
+    bytecode: `0x${bytecode}`,
     abi: picked.out.abi ?? [],
   };
 }

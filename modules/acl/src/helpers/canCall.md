@@ -62,5 +62,5 @@ load acl
 set $manager 0xa111111111111111111111111111111111111111
 set $token 0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2
 
-assert @canCall!($manager @me $token "mint(address,uint256)")
+assert @acl:canCall!($manager @me $token "mint(address,uint256)")
 ```

@@ -1,4 +1,4 @@
-import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, phrase } from "@evmcrispr/sdk";
 import type AragonOSx from "..";
 import { getDeployment } from "../addresses";
 import { pluginDisplayName } from "../dao";
@@ -10,7 +10,7 @@ import {
   withRootGrant,
 } from "../utils/psp";
 
-export default defineCommand<AragonOSx>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -33,10 +33,12 @@ export default defineCommand<AragonOSx>({
     },
   ],
   async run(
-    module,
-    { plugin: pluginIdentifier, params = [] },
+    module: AragonOSx,
+    { plugin: pluginIdentifierArg, params = [] },
     { interpreters, report },
   ) {
+    const pluginIdentifier = String(pluginIdentifierArg);
+
     const batchName = interpreters.batchContext?.name;
     if (batchName !== "propose" && batchName !== "act") {
       throw new ErrorException(
@@ -92,7 +94,11 @@ export default defineCommand<AragonOSx>({
     dao.plugins.splice(dao.plugins.indexOf(plugin), 1);
 
     return report
-      .task(words`Uninstall the plugin ${pluginDisplayName(plugin)}`)
+      .task(
+        phrase("Uninstall the plugin $plugin", {
+          plugin: pluginDisplayName(plugin),
+        }),
+      )
       .send(
         "uninstall the plugin",
         [

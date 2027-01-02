@@ -7,16 +7,25 @@ import type {
   BlockExpressionNode,
 } from "@evmcrispr/sdk";
 import {
+  abiBindingKey,
+  BindingsSpace,
   defineCommand,
   defineModule,
   ExitSignal,
   passOn,
+  phrase,
   RevertError,
-  words,
+  tokenSymbol,
 } from "@evmcrispr/sdk";
 import type { ActionReport, Entry } from "@evmcrispr/sdk/host";
 import { boxListener, progressOf } from "@evmcrispr/test-utils/evml";
-import { custom } from "viem";
+import {
+  custom,
+  encodeErrorResult,
+  parseAbi,
+  toEventSelector,
+  toHex,
+} from "viem";
 import { createEvml } from "../../../src/evml/tag";
 import { Interpreter } from "../../../src/interpreter/Interpreter";
 
@@ -25,6 +34,7 @@ const EXEC = `exec 0x4f4F9b8D5B4d0Dc10506e5551B0513B61fD59e75 "transfer(address,
 const CALL = "Call transfer on 0x4f4F9b8D5B4d0Dc10506e5551B0513B61fD59e75";
 // The receipt a host-reported hash resolves to (`eth_getTransactionReceipt`).
 let minedStatus: "0x1" | "0x0" = "0x1";
+let minedLogs: unknown[] = [];
 const fakeTransport = custom({
   request: async ({ method, params }: { method: string; params?: any }) => {
     if (method === "eth_chainId") return "0x1";
@@ -41,7 +51,7 @@ const fakeTransport = custom({
         gasUsed: "0x1",
         effectiveGasPrice: "0x1",
         contractAddress: null,
-        logs: [],
+        logs: minedLogs,
         logsBloom: `0x${"00".repeat(256)}`,
         status: minedStatus,
         type: "0x2",
@@ -150,7 +160,7 @@ const single = defineCommand({
       throw new Error("no symbol");
     };
     return report
-      .task(words`Sell ${words.token(unread)}`)
+      .task(phrase("Sell $token", { token: tokenSymbol(unread) }))
       .send("swap", { to: ACCOUNT, data: "0x" }, { noun: "swap" });
   },
 });
@@ -191,7 +201,7 @@ const create = defineCommand({
       "deploy CreateX",
       { to: ACCOUNT, data: "0x" },
       {
-        say: (status) => words`CreateX: ${status}`,
+        say: (status) => phrase("CreateX: $status", { status }),
         failed: (reason) => `CreateX was not deployed: ${reason}`,
       },
     );
@@ -210,7 +220,7 @@ const ask = defineCommand({
       method: "personal_sign",
       params: [],
     });
-    task.done(words`Signed ${signature}`);
+    task.done(phrase("Signed $signature", { signature: String(signature) }));
   },
 });
 const Stub = defineModule({
@@ -235,13 +245,17 @@ function run(
   callback?: (a: Action, report?: ActionReport) => Promise<unknown>,
   signal?: AbortSignal,
   follow = true,
+  onBox?: (entry: Entry) => void,
 ) {
   const snapshots: Entry[] = [];
   const lines: string[] = [];
   const interpreter = new Interpreter(evml.registry, {
     ...evml.config,
     follow,
-    onEntry: boxListener((s) => snapshots.push(s)),
+    onEntry: boxListener((s) => {
+      snapshots.push(s);
+      onBox?.(s);
+    }),
     onLog: (line) => lines.push(line),
   });
   const done = interpreter.interpret(script, callback, { signal });
@@ -652,6 +666,22 @@ describe("Interpreter - status boxes", () => {
     });
   });
 
+  it("never asks the wallet when the host cancels on opening its request", async () => {
+    const controller = new AbortController();
+    const sent: Action[] = [];
+    const { done } = run(
+      "load stub\nstub:ask",
+      async (action) => sent.push(action),
+      controller.signal,
+      true,
+      (entry) => {
+        if (entry.title === "Sign") controller.abort();
+      },
+    );
+    await expect(done).rejects.toThrow("Execution cancelled");
+    expect(sent).toHaveLength(0);
+  });
+
   it("cancel while a send is pending ends its transaction box cancelled", async () => {
     const controller = new AbortController();
     let sending!: () => void;
@@ -736,6 +766,66 @@ describe("Interpreter - status boxes", () => {
     );
   });
 
+  describe("captures from an action on a different chain", () => {
+    const abi = parseAbi([
+      "event Changed(uint256 amount)",
+      "error Refused(uint256 code)",
+    ]);
+    function prepared() {
+      rawAction = { to: ACCOUNT, data: "0x", chainId: 10 };
+      const interpreter = new Interpreter(evml.registry, evml.config);
+      interpreter.bindingsManager.setBinding(
+        abiBindingKey(1, ACCOUNT),
+        parseAbi(["event Changed(bool flag)"]),
+        BindingsSpace.ABI,
+        true,
+      );
+      interpreter.bindingsManager.setBinding(
+        abiBindingKey(10, ACCOUNT),
+        abi,
+        BindingsSpace.ABI,
+        true,
+      );
+      return interpreter;
+    }
+
+    it("uses the emitter ABI on the action chain", async () => {
+      const interpreter = prepared();
+      await interpreter.interpret(
+        "load stub\nstub:raw -> Changed [$amount]",
+        async () => ({
+          status: "success",
+          logs: [
+            {
+              address: ACCOUNT,
+              data: toHex(42n, { size: 32 }),
+              topics: [toEventSelector(abi[0])],
+            },
+          ],
+        }),
+      );
+      expect(
+        String(interpreter.getBinding("$amount", BindingsSpace.USER)),
+      ).toBe("42");
+    });
+
+    it("looks up the reverting contract on the action chain", async () => {
+      const interpreter = prepared();
+      await interpreter.interpret(
+        "load stub\nstub:raw -?!> Refused [$code]",
+        async () => {
+          throw new RevertError(
+            "Transaction reverted",
+            encodeErrorResult({ abi, errorName: "Refused", args: [7n] }),
+          );
+        },
+      );
+      expect(String(interpreter.getBinding("$code", BindingsSpace.USER))).toBe(
+        "7",
+      );
+    });
+  });
+
   it("says whose signature an other-signer send waits for", async () => {
     rawAction = {
       to: ACCOUNT,
@@ -765,6 +855,262 @@ describe("Interpreter - status boxes", () => {
     });
     // Sent, so not `not-sent`: its outcome is unknown.
     expect(last(snapshots, "Follow")).toMatchObject({ detail: "unknown" });
+  });
+
+  it("captures all receipts behind a wallet batch even when only the last hash was reported", async () => {
+    const hashes = [`0x${"aa".repeat(32)}`, `0x${"bb".repeat(32)}`] as const;
+    const { interpreter, done } = run(
+      `batch (\n${EXEC}\n${EXEC}\n) $> $id $*> $ids`,
+      async (_action, report) => {
+        report?.sent(hashes[1]);
+        return { status: "success", transactionHashes: hashes, logs: [] };
+      },
+    );
+    await done;
+    expect(interpreter.getBinding("$id", BindingsSpace.USER)).toBe(hashes[1]);
+    expect(interpreter.getBinding("$ids", BindingsSpace.USER)).toEqual(hashes);
+  });
+
+  it("uses a fetched receipt for tx captures and inline requests", async () => {
+    const hash = `0x${"ef".repeat(32)}` as const;
+    for (const result of [
+      hash,
+      undefined,
+      { transactionHash: hash },
+      { status: "success" },
+    ]) {
+      const callback = async (_action: Action, report?: ActionReport) => {
+        if (
+          result === undefined ||
+          (typeof result === "object" && result.status === "success")
+        )
+          report?.sent(hash);
+        return result;
+      };
+      const { interpreter, done } = run(`${EXEC} $> $id`, callback);
+      await done;
+      expect(interpreter.getBinding("$id", BindingsSpace.USER)).toBe(hash);
+      await run("load stub\nstub:create", callback).done;
+    }
+  });
+
+  it("checks required inner events before confirming a custom host's receipt", async () => {
+    const successTopic = `0x${"11".repeat(32)}` as const;
+    const failureTopic = `0x${"22".repeat(32)}` as const;
+    const tx = {
+      to: ACCOUNT,
+      data: "0x",
+      receiptCheck: { address: ACCOUNT, successTopic, failureTopic },
+    } as const;
+    const log = (topic: string) => ({
+      address: ACCOUNT,
+      topics: [topic],
+      data: "0x",
+    });
+    const script = `load stub\nstub:raw\n${EXEC}`;
+    for (const action of [
+      tx,
+      {
+        type: "batched",
+        chainId: 1,
+        from: ACCOUNT,
+        actions: [tx],
+      } satisfies BatchedAction,
+    ]) {
+      rawAction = action;
+      for (const [result, reason] of [
+        [{ status: "success", logs: [log(failureTopic)] }, "ExecutionFailure"],
+        [{ status: "0x1", logs: [log(failureTopic)] }, "ExecutionFailure"],
+        [{ logs: [log(failureTopic)] }, "ExecutionFailure"],
+        [{ status: "success" }, "missing"],
+        [`0x${"bb".repeat(32)}`, "missing"],
+      ] as const) {
+        let sends = 0;
+        const { done } = run(script, async () => {
+          sends++;
+          return result;
+        });
+        await expect(done).rejects.toThrow(reason);
+        expect(sends).toBe(1);
+      }
+      await run(script, async () => ({
+        status: "success",
+        logs: [log(successTopic)],
+      })).done;
+    }
+  });
+
+  it("stops on raw RPC revert statuses and normalizes success for inline sends", async () => {
+    for (const status of ["0x0", 0, 0n]) {
+      let sends = 0;
+      const { done } = run(`${EXEC}\n${EXEC}`, async () => {
+        sends++;
+        return { status };
+      });
+      await expect(done).rejects.toThrow("reverted");
+      expect(sends).toBe(1);
+    }
+    for (const status of ["0x1", 1, 1n])
+      await run("load stub\nstub:create", async () => ({ status })).done;
+  });
+
+  it("checks a returned deployment address even on a partial receipt", async () => {
+    rawAction = { data: "0x00", expectedContractAddress: ACCOUNT };
+    const { done } = run("load stub\nstub:raw", async () => ({
+      contractAddress: "0x0000000000000000000000000000000000000001",
+    }));
+    await expect(done).rejects.toThrow("deployed at");
+  });
+
+  it("refuses a malformed receipt hash in a transaction capture", async () => {
+    const { done } = run(`${EXEC} $> $id`, async () => ({
+      transactionHash: "0x01",
+    }));
+    await expect(done).rejects.toThrow("transaction hash");
+  });
+
+  it("stops at inconsistent receipt logs before requesting another transaction", async () => {
+    const hash = `0x${"11".repeat(32)}`;
+    const other = `0x${"22".repeat(32)}`;
+    for (const log of [
+      { removed: true },
+      { transactionHash: other },
+      { blockHash: other },
+    ]) {
+      let sends = 0;
+      const { done } = run(`${EXEC}\n${EXEC}`, async () => {
+        sends++;
+        return {
+          transactionHash: hash,
+          blockHash: hash,
+          status: "success",
+          logs: [log],
+        };
+      });
+      await expect(done).rejects.toThrow("inconsistent event");
+      expect(sends).toBe(1);
+    }
+  });
+
+  for (const [source, reply] of [
+    [
+      "success with a short hash",
+      { status: "success", transactionHash: "0x11" },
+    ],
+    ["failed send", { status: "failure" }],
+    ["unrecognized receipt status", { status: "0x2" }],
+    ["invalid reported hash", { status: "success" }],
+  ] as const) {
+    it(`stops before the next request after a host reports ${source}`, async () => {
+      let sends = 0;
+      const { done } = run(`${EXEC}\n${EXEC}`, async (_action, report) => {
+        sends++;
+        if (source === "invalid reported hash") report?.sent("0x01");
+        return reply;
+      });
+      await expect(done).rejects.toThrow(/transaction hash|status/);
+      expect(sends).toBe(1);
+    });
+  }
+
+  it("never handles an inline transaction revert or wallet rejection as a refusal", async () => {
+    for (const command of ["create", "ask"]) {
+      let calls = 0;
+      const { done } = run(
+        `load stub\nstub:${command} -?/> $refused\n${EXEC}`,
+        async () => {
+          calls++;
+          if (command === "ask") throw new Error("wallet rejected");
+          return { status: "reverted" };
+        },
+      );
+      await expect(done).rejects.toThrow(
+        command === "ask" ? "wallet rejected" : "reverted",
+      );
+      expect(calls).toBe(1);
+    }
+  });
+
+  it("halts after a reverted receipt unless the script captures it", async () => {
+    let calls = 0;
+    const send = async () => {
+      calls++;
+      return { status: "reverted" };
+    };
+    await expect(run(`${EXEC}\n${EXEC}`, send).done).rejects.toThrow(
+      "reverted",
+    );
+    expect(calls).toBe(1);
+    const captured = run(`${EXEC} -?!> $failed`, send);
+    await captured.done;
+    expect(captured.interpreter.getBinding("$failed", BindingsSpace.USER)).toBe(
+      true,
+    );
+  });
+
+  it("halts a multi-step command when its first transaction reverts", async () => {
+    let calls = 0;
+    const { done } = run("load stub\nstub:travel", async () => {
+      calls++;
+      return { status: "reverted" };
+    });
+    await expect(done).rejects.toThrow("reverted");
+    expect(calls).toBe(1);
+  });
+
+  const returnedHash = `0x${"ab".repeat(32)}`;
+  for (const [kind, result] of [
+    ["hash object", { transactionHash: returnedHash }],
+    ["partial receipt", { transactionHash: returnedHash, logs: [] }],
+    ["single batch hash", { transactionHashes: [returnedHash] }],
+  ] as const) {
+    it(`stops before the next request when a ${kind} resolves to a revert`, async () => {
+      minedStatus = "0x0";
+      try {
+        let sends = 0;
+        const { done } = run(`${EXEC}\n${EXEC}`, async () => {
+          sends++;
+          return result;
+        });
+        await expect(done).rejects.toThrow("reverted");
+        expect(sends).toBe(1);
+      } finally {
+        minedStatus = "0x1";
+      }
+    });
+  }
+
+  it("does not confirm a multi-transaction batch from the last receipt alone", async () => {
+    const hashes = [`0x${"aa".repeat(32)}`, `0x${"bb".repeat(32)}`] as const;
+    const { interpreter, done } = run(
+      `batch (\n${EXEC}\n${EXEC}\n)`,
+      async (_action, report) => {
+        report?.sent(hashes[1]);
+        return { transactionHashes: hashes };
+      },
+    );
+    const actions = await done;
+    expect((await interpreter.outcomeOf(actions)).kind).toBe("unknown");
+  });
+
+  it("stops before the next request on inconsistent logs in a fetched receipt", async () => {
+    try {
+      for (const log of [
+        { removed: true },
+        { transactionHash: `0x${"ee".repeat(32)}` },
+      ]) {
+        minedLogs = [{ address: ACCOUNT, data: "0x", topics: [], ...log }];
+        let sends = 0;
+        const { done } = run(`${EXEC}\n${EXEC}`, async () => {
+          sends++;
+          return `0x${"ab".repeat(32)}`;
+        });
+        await expect(done).rejects.toThrow("inconsistent event");
+        expect(sends).toBe(1);
+      }
+    } finally {
+      minedLogs = [];
+    }
   });
 
   it("fetches the receipt when the host returns a bare hash", async () => {
@@ -803,6 +1149,22 @@ describe("Interpreter - status boxes", () => {
     });
   });
 
+  it("will not confirm a different transaction than the one the host reported", async () => {
+    const hash = `0x${"ab".repeat(32)}` as const;
+    const other = `0x${"cd".repeat(32)}`;
+    for (const result of [
+      other,
+      { status: "success", transactionHash: other },
+    ]) {
+      rawAction = { to: ACCOUNT, data: "0x" };
+      const { done } = run("load stub\nstub:raw", async (_action, report) => {
+        report?.sent(hash);
+        return result;
+      });
+      await expect(done).rejects.toThrow("transaction hash");
+    }
+  });
+
   it("fetches the receipt of a reported hash when the host returns none", async () => {
     for (const [status, state, detail, kind] of [
       ["0x1", "done", "Confirmed in block 9", "confirmed"],
@@ -810,17 +1172,19 @@ describe("Interpreter - status boxes", () => {
     ] as const) {
       minedStatus = status;
       rawAction = { to: ACCOUNT, data: "0x" };
+      const sent: Action[] = [];
       const { interpreter, done, snapshots } = run(
         "load stub\nstub:raw",
-        async (_action, report) => {
+        async (action, report) => {
+          sent.push(action);
           report?.sent(`0x${"ab".repeat(32)}`);
-          return `0x${"ab".repeat(32)}`;
         },
       );
-      const [action] = await done;
+      if (kind === "reverted") await expect(done).rejects.toThrow("reverted");
+      else await done;
       const tx = snapshots.find((s) => s.title.startsWith("Transaction to "))!;
       expect(last(snapshots, tx.title)).toMatchObject({ state, detail });
-      expect((await interpreter.outcomeOf([action])).kind).toBe(kind);
+      expect((await interpreter.outcomeOf(sent)).kind).toBe(kind);
     }
     minedStatus = "0x1";
   });
@@ -889,6 +1253,12 @@ describe("Interpreter - status boxes", () => {
       );
       await done;
       expect(new Set(snapshots.map((s) => s.id)).size).toBe(1);
+      expect(
+        snapshots.find((s) => s.steps?.[0]?.state === "active")?.steps?.[0],
+      ).toMatchObject({
+        title: `${READ} >= 5`,
+        code: true,
+      });
       expect(snapshots[0]).toMatchObject({
         title: "Assertions",
         detail: "Checking",

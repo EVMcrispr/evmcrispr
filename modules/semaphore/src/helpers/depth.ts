@@ -1,8 +1,7 @@
 import { defineReadHelper } from "@evmcrispr/sdk/onchain";
-import type Semaphore from "..";
 import { requireSemaphore, SEMAPHORE_ABI } from "../utils/semaphore";
 
-export default defineReadHelper<Semaphore>({
+export default defineReadHelper({
   name: "depth",
   description: "The current depth of a Semaphore group's member tree.",
   returnType: "number",

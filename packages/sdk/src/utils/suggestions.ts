@@ -10,6 +10,7 @@ import {
 import { NATIVE_LOG_ADDRESS } from "./events";
 import { truncateAddress } from "./format";
 import { PLAIN_WORD } from "./tokenlist";
+import { pctToBps } from "./trade";
 
 /**
  * Assertions suggested from a simulated run. A module declares the events
@@ -774,7 +775,7 @@ export function floorAfter(
   tolerance: number,
 ): bigint {
   const change = after > before ? after - before : before - after;
-  const bps = BigInt(Math.round(tolerance * 100));
+  const bps = BigInt(pctToBps(tolerance, "tolerance"));
   const slack = (change * bps + 9999n) / 10000n;
   return after > slack ? after - slack : 0n;
 }

@@ -4,18 +4,26 @@ import {
   markSignedInteger,
   Num,
 } from "@evmcrispr/sdk";
-import { compileOperand, materializeWord } from "@evmcrispr/sdk/onchain";
+import {
+  compileOperand,
+  isRuntimeValue,
+  kindOf,
+  liveRead,
+  materializeWord,
+} from "@evmcrispr/sdk/onchain";
 import {
   type ArgSpec,
   buildCall,
   opCallParam,
+  scaleOf,
 } from "@evmcrispr/sdk/onchain/compiler";
 import { type AbiFunction, parseAbiItem, stringToHex } from "viem";
 import type Lang from "..";
 import { decimalRounding, decimalSignedness, parseDecimal } from "./_decimal";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "num.parse",
+  inTitles: true,
   description:
     "Parse ordinary decimal notation into base units with explicit rounding and signedness.",
   compileDescription:
@@ -25,6 +33,7 @@ export default defineHelper<Lang>({
     {
       name: "value",
       type: ["string", "number"],
+      fractional: true,
       description: "Input decimal string",
     },
     {
@@ -45,7 +54,13 @@ export default defineHelper<Lang>({
       description: "signed (default) or unsigned",
     },
   ],
-  async run(_, { value, decimals, rounding, signedness }) {
+  async run(
+    _: Lang,
+    { value, decimals, rounding: roundingArg, signedness: signednessArg },
+  ) {
+    const rounding = roundingArg?.value;
+    const signedness = signednessArg?.value;
+
     const result = Num(parseDecimal(value, decimals, rounding, signedness));
     return decimalSignedness(signedness) ? markSignedInteger(result) : result;
   },
@@ -66,13 +81,13 @@ export default defineHelper<Lang>({
     );
     const value = await compileOperand(ctx, node.args[0]);
     const precision = await compileOperand(ctx, node.args[1]);
-    if (precision.cat !== "Uint" || precision.scale)
+    if (kindOf(precision) !== "Uint" || scaleOf(precision))
       throw new ErrorException("Decimal precision must be an unsigned integer");
     const specs: ArgSpec[] = [];
-    if (value.kind === "const")
-      specs.push({ kind: "value", value: stringToHex(String(value.value)) });
+    if (!isRuntimeValue(value))
+      specs.push({ kind: "value", value: stringToHex(String(value)) });
     else {
-      if (value.cat !== "String" && value.cat !== "Bytes")
+      if (kindOf(value) !== "String" && kindOf(value) !== "Bytes")
         throw new ErrorException(
           "@num.parse! live input must be a string or bytes",
         );
@@ -86,10 +101,6 @@ export default defineHelper<Lang>({
       `function ${signed ? "parseUnits" : "parseUnitsUnsigned"}(bytes,uint256,uint8) pure returns (${signed ? "int256" : "uint256"})`,
     ) as AbiFunction;
     const call = buildCall(ctx, fn, specs);
-    return {
-      kind: "call",
-      cat: signed ? "Int" : "Uint",
-      param: opCallParam(ctx, call),
-    };
+    return liveRead(opCallParam(ctx, call), signed ? "int256" : "uint256");
   },
 });

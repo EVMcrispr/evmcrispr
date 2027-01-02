@@ -18,7 +18,7 @@ acl:grant <role> <on> <target> <to> <account>
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `role` | `number \| string` | Runtime in smart blocks | Role name (e.g. MINTER_ROLE), bytes32 value, or AccessManager role id; runtime roles must be bytes32 or integers |
+| `role` | `number \| string \| bytes32` | Runtime in smart blocks | Role name (e.g. MINTER_ROLE), bytes32 value, or AccessManager role id; runtime roles must be bytes32 or integers |
 | `on` | `keyword` | Build time | Keyword `on` |
 | `target` | `address` | Runtime in smart blocks | AccessControl contract or AccessManager address |
 | `to` | `keyword` | Build time | Keyword `to` |
@@ -31,6 +31,8 @@ acl:grant <role> <on> <target> <to> <account>
 | `--delay` | `number` | Runtime in smart blocks | Execution delay for the grantee, in time units (e.g. 1d; AccessManager role ids only) |
 
 <!-- HAND-WRITTEN -->
+
+Omit `--delay` or use `--delay 0` for immediate execution. A nonzero delay that would round to zero seconds is rejected.
 
 ## Examples
 

@@ -1,5 +1,5 @@
-import type { Address } from "@evmcrispr/sdk";
-import { ErrorException, Num } from "@evmcrispr/sdk";
+import { assertTypedDataIntegers, ErrorException, Num } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 import {
   concatHex,
   type Hex,
@@ -8,6 +8,13 @@ import {
   recoverAddress,
 } from "viem";
 import { hashSafeTx, type SafeTx } from "./safeTx";
+
+/** Validate the spelling before any rounded number can enter a Safe hash. */
+export function parseSafeJson(json: string): unknown {
+  const value = JSON.parse(json);
+  assertTypedDataIntegers(json);
+  return value;
+}
 
 export const stringifySafeTransaction = (value: unknown): string =>
   JSON.stringify(value, (_, v) => (typeof v === "bigint" ? v.toString() : v));
@@ -61,6 +68,32 @@ const address = (value: unknown, field: string): Address => {
   return value;
 };
 
+/** Offline and service transactions must reach review with identical
+ * field types, especially the numeric call/delegatecall discriminator. */
+export function parseSafeTxFields(raw: Record<string, unknown>): SafeTx {
+  if (
+    typeof raw.data !== "string" ||
+    !/^0x(?:[0-9a-fA-F]{2})*$/.test(raw.data)
+  ) {
+    throw new ErrorException("Safe transaction data must be hex-encoded bytes");
+  }
+  if (raw.operation !== 0 && raw.operation !== 1) {
+    throw new ErrorException("Safe transaction operation must be 0 or 1");
+  }
+  return {
+    to: address(raw.to, "to"),
+    value: safeUint(raw.value, "value"),
+    data: raw.data as Hex,
+    operation: raw.operation,
+    safeTxGas: safeUint(raw.safeTxGas, "safeTxGas"),
+    baseGas: safeUint(raw.baseGas, "baseGas"),
+    gasPrice: safeUint(raw.gasPrice, "gasPrice"),
+    gasToken: address(raw.gasToken, "gasToken"),
+    refundReceiver: address(raw.refundReceiver, "refundReceiver"),
+    nonce: safeUint(raw.nonce, "nonce"),
+  };
+}
+
 export const importSafeTransaction = (
   json: string,
   chainId: number,
@@ -68,8 +101,9 @@ export const importSafeTransaction = (
 ): { tx: SafeTx; signatures: Hex[] } => {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(json);
-  } catch {
+    parsed = parseSafeJson(json);
+  } catch (error) {
+    if (error instanceof ErrorException) throw error;
     throw new ErrorException(
       "expected Safe transaction JSON; a hash or nonce alone cannot recover transaction data without the Safe Transaction Service",
     );
@@ -90,27 +124,7 @@ export const importSafeTransaction = (
     );
   }
   const raw = record(data.tx);
-  if (
-    typeof raw.data !== "string" ||
-    !/^0x(?:[0-9a-fA-F]{2})*$/.test(raw.data)
-  ) {
-    throw new ErrorException("Safe transaction data must be hex-encoded bytes");
-  }
-  if (raw.operation !== 0 && raw.operation !== 1) {
-    throw new ErrorException("Safe transaction operation must be 0 or 1");
-  }
-  const tx: SafeTx = {
-    to: address(raw.to, "to"),
-    value: safeUint(raw.value, "value"),
-    data: raw.data as Hex,
-    operation: raw.operation,
-    safeTxGas: safeUint(raw.safeTxGas, "safeTxGas"),
-    baseGas: safeUint(raw.baseGas, "baseGas"),
-    gasPrice: safeUint(raw.gasPrice, "gasPrice"),
-    gasToken: address(raw.gasToken, "gasToken"),
-    refundReceiver: address(raw.refundReceiver, "refundReceiver"),
-    nonce: safeUint(raw.nonce, "nonce"),
-  };
+  const tx = parseSafeTxFields(raw);
   if (
     typeof data.safeTxHash !== "string" ||
     hashSafeTx(chainId, safe, tx).toLowerCase() !==

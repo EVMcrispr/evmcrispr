@@ -140,6 +140,18 @@ describe("the lines of a run", () => {
     ]);
   });
 
+  it("groups a local list comparison with the live checks beside it", async () => {
+    const list = "[1 [2 3]] == [1 [2 3]]";
+    expect(
+      await printed(`assert ${list}\nassert ${READ} >= 5`, async () => "0x"),
+    ).toEqual([
+      "Assertions: Checking",
+      `✓ ${list}`,
+      `✓ ${READ} >= 5`,
+      "Assertions: 2 passed",
+    ]);
+  });
+
   it("a print", async () => {
     expect(await printed('print "one\\ntwo" 3', confirmed)).toEqual([
       "one\ntwo3",

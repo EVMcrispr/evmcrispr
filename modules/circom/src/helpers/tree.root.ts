@@ -4,7 +4,7 @@ import { parseFieldArray } from "../utils/field";
 import { loadPoseidon2 } from "../utils/poseidon";
 import { buildTreeMode, fixedRoot, leanRoot } from "../utils/tree";
 
-export default defineHelper<Circom>({
+export default defineHelper({
   name: "tree.root",
   description:
     "Compute the Poseidon Merkle root of an array of field-element leaves. A single-leaf lean tree has root = leaf.",
@@ -29,7 +29,7 @@ export default defineHelper<Circom>({
       description: "`depth:<n>` — zero-padded fixed-depth tree",
     },
   ],
-  async run(_, { leaves, lean, depth }) {
+  async run(_: Circom, { leaves, lean, depth }) {
     const treeMode = buildTreeMode({ lean, depth });
     const elements = parseFieldArray(leaves, "leaves");
     const h = await loadPoseidon2();

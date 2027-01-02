@@ -1,9 +1,10 @@
 import { afterEach, describe, it } from "bun:test";
+import { createEvml, Interpreter } from "@evmcrispr/core";
 import { Num } from "@evmcrispr/sdk";
 import { expect } from "@evmcrispr/test-utils";
 import type { Address } from "viem";
 import { zeroAddress } from "viem";
-import type Swaps from "../../src";
+import Swaps from "../../src";
 import { fetchUniswapRoute } from "../../src/route/uniswap-api";
 import { viaPaths } from "../../src/route/via";
 
@@ -67,8 +68,8 @@ function api(route: unknown, routing = "CLASSIC") {
   return requests;
 }
 
-const module = (key: string | null = "test-key") =>
-  ({ getConfigBinding: () => key }) as unknown as Swaps;
+const module = (key: string | null = "test-key", signal?: AbortSignal) =>
+  ({ getConfigBinding: () => key, context: { signal } }) as unknown as Swaps;
 
 const req = {
   chainId: 1,
@@ -78,7 +79,90 @@ const req = {
   kind: "exactIn" as const,
 };
 
+describe("Swaps > quote validation", () => {
+  for (const [expression, reason] of [
+    [`@swaps:quote(0 ${USDC} ${WBTC})`, "<amountIn> must be greater than zero"],
+    [
+      `@swaps:uniswapRoute(0 ${USDC} ${WBTC})`,
+      "<amount> must be greater than zero",
+    ],
+    [
+      `@swaps:quote(1 ${USDC} ${WBTC} only:[uniswap] via:[])`,
+      "pass only: or via:, not both",
+    ],
+  ]) {
+    it(`refuses ${expression} before looking for a route`, async () => {
+      const requests = api(SPLIT);
+      const runner = new Interpreter(createEvml().use(Swaps).registry, {
+        account: USDC,
+        chainId: 1,
+      });
+      const result = await runner
+        .interpret(`load swaps
+set $swaps:uniswapApiKey "test"
+set $route ${expression}`)
+        .catch((e) => e);
+      expect(requests).to.have.length(0);
+      expect(result).to.be.instanceOf(Error);
+      expect(result.message).to.include(reason);
+    });
+  }
+});
+
 describe("Swaps > @swaps:uniswapRoute", () => {
+  it("does not spend a user's API quota on editor previews", async () => {
+    const requests = api(SPLIT);
+    const workspace = createEvml().use(Swaps).workspace();
+    await workspace.prewarm(`load swaps
+set $swaps:uniswapApiKey "preview-test"
+set $route @swaps:uniswapRoute(20e18 ${zeroAddress} ${WBTC})`);
+    expect(requests).to.have.length(0);
+  });
+
+  it("does not submit a cancelled request", async () => {
+    const requests = api(SPLIT);
+    const signal = AbortSignal.abort(new Error("cancelled"));
+    const result = await fetchUniswapRoute(module("key", signal), req).catch(
+      (e) => e,
+    );
+    expect(requests).to.have.length(0);
+    expect(result).to.equal(signal.reason);
+  });
+
+  for (const [label, route, reason] of [
+    ["empty path", [[]], "empty path"],
+    [
+      "missing input",
+      [[{ ...SPLIT[0][0], amountIn: undefined }], SPLIT[1]],
+      "amountIn",
+    ],
+    [
+      "a rounded JSON number",
+      [[{ ...SPLIT[0][0], amountIn: 3e18 }], SPLIT[1]],
+      "amountIn",
+    ],
+    [
+      "wrong total",
+      [[{ ...SPLIT[0][0], amountIn: "1" }], SPLIT[1]],
+      "requested amount",
+    ],
+    [
+      "invalid pool address",
+      [[{ ...SPLIT[0][0], address: "0xabc" }]],
+      "pool address",
+    ],
+    ["invalid hook address", [[{ ...SPLIT[1][0], hooks: "bad" }]], "hooks"],
+  ] as const) {
+    it(`refuses an API route with ${label}`, async () => {
+      api(route);
+      const error = await fetchUniswapRoute(module(), req).then(
+        () => undefined,
+        (e) => e,
+      );
+      expect(error?.message).to.contain(reason);
+    });
+  }
+
   it("asks for its key when none is set", async () => {
     api(SPLIT);
     const error = await fetchUniswapRoute(module(null), req).then(

@@ -8,7 +8,7 @@ import {
 import { compileSmartBatch } from "@evmcrispr/sdk/onchain";
 import type Std from "..";
 
-export default defineCommand<Std>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -34,8 +34,8 @@ export default defineCommand<Std>({
   ],
   batchable: false,
   createsBatchContext: true,
-  async run(module, { block }, { opts, interpreters }) {
-    if (opts.salt !== undefined && !block.smart)
+  async run(module: Std, { block }, { opts, interpreters }) {
+    if (opts.salt?.value !== undefined && !block.smart)
       throw new ErrorException("--salt requires a smart block (!(...))");
     if (block.smart) {
       const account = await module.getSender();
@@ -47,7 +47,7 @@ export default defineCommand<Std>({
           name: "batch",
           account,
           route: "executor",
-          salt: opts.salt,
+          salt: opts.salt?.value,
         },
       );
       if (!plan.steps.length) return;
@@ -64,15 +64,6 @@ export default defineCommand<Std>({
 
     const chainId = await module.getChainId();
     const from = await module.getSender();
-
-    const mismatch = txActions.find(
-      (a) => a.from && a.from.toLowerCase() !== from.toLowerCase(),
-    );
-    if (mismatch) {
-      throw new ErrorException(
-        `action from ${mismatch.from} does not match batch sender ${from}`,
-      );
-    }
 
     const batched: BatchedAction = {
       type: "batched",

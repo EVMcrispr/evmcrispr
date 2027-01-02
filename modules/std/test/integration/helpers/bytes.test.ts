@@ -72,6 +72,11 @@ describeHelper("@bytes", {
   ],
   errorCases: [
     {
+      name: "rejects an extra operand after utf8",
+      input: "@bytes(0x12 utf8 3)",
+      error: "expects 1 arg",
+    },
+    {
       name: "should reject invalid 2-arg form",
       input: "@bytes(1 &)",
       error: "@bytes expects 1 arg (conversion), 2 with utf8, or 3 (bitwise)",

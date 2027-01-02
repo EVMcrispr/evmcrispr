@@ -1,7 +1,9 @@
 import type { Address, Hex, PublicClient } from "viem";
 import { encodeAbiParameters, encodeFunctionData, parseAbi } from "viem";
 import { rethrowUnanswered } from "../errors";
+import type { BatchedAction } from "../types/actions";
 import { detectDelegation } from "./address-info";
+import { assertCallOptions } from "./block";
 
 /** ERC-7579 / ERC-7821 execution mode: a batch (call type 0x01) that
  *  reverts as a whole when one call reverts, with no extra data. */
@@ -16,6 +18,27 @@ export interface BatchCall {
   to: Address;
   value?: bigint;
   data?: Hex;
+}
+
+/** Wallet batches and Safe Apps both have one sender and only a target,
+ * data and value per call. Refuse fields either would silently discard. */
+export function walletBatchCalls(action: BatchedAction): BatchCall[] {
+  return action.actions.map((inner) => {
+    if (inner.chainId !== undefined && inner.chainId !== action.chainId)
+      throw new Error("Batch contains transactions for multiple chains");
+    if (inner.plannedCall)
+      throw new Error("uncompiled runtime call; use a smart batch");
+    if (inner.operation === 1)
+      throw new Error("delegatecall requires an explicit account adapter");
+    if (inner.to === undefined)
+      throw new Error(
+        "Contract deployments (no target address) cannot be executed in a batch",
+      );
+    if (inner.from && inner.from.toLowerCase() !== action.from.toLowerCase())
+      throw new Error("Transaction sender does not match the batch sender");
+    assertCallOptions(inner, "wallet batch");
+    return { to: inner.to, data: inner.data, value: BigInt(inner.value ?? 0n) };
+  });
 }
 
 /**

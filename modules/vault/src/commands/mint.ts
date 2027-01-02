@@ -2,7 +2,9 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
+  tokenAmount,
+  unwrap,
 } from "@evmcrispr/sdk";
 import { approvalsFor, parseAmount } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
@@ -11,7 +13,7 @@ import { isAsyncDepositVault } from "../erc7540";
 import { rejectNative } from "../utils/amounts";
 import { readVaultUint } from "../utils/smart";
 
-export default defineCommand<Vault>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "mint",
   primaryCall: -1,
@@ -37,6 +39,7 @@ export default defineCommand<Vault>({
       name: "to",
       type: "address",
       runtime: true,
+      snapshot: true,
       description:
         "Receiver of the minted shares (defaults to the connected account)",
     },
@@ -46,7 +49,11 @@ export default defineCommand<Vault>({
       description: "Skip the automatic allowance check and approve action",
     },
   ],
-  async run(module, { shares, vault }, { opts, report }) {
+  async run(
+    module: Vault,
+    { shares, vault: { value: vault } },
+    { opts, report },
+  ) {
     rejectNative(vault);
     if (await isAsyncDepositVault(module, vault)) {
       throw new ErrorException(
@@ -55,7 +62,7 @@ export default defineCommand<Vault>({
     }
     const amount = parseAmount(shares, module);
     const owner = await module.getSender();
-    const receiver = opts.to ?? owner;
+    const receiver = unwrap(opts.to) ?? owner;
     const asset = await vaultAsset(module, vault);
     const required = await readVaultUint(module, vault, "previewMint", [
       amount,
@@ -66,7 +73,11 @@ export default defineCommand<Vault>({
       [amount, receiver],
     );
     return report
-      .task(words`Mint vault shares for ${words.amount(asset, required)}`)
+      .task(
+        phrase("Mint vault shares for $amount", {
+          amount: tokenAmount(asset, required),
+        }),
+      )
       .send(
         "mint the shares",
         [

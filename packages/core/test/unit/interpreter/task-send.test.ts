@@ -4,8 +4,8 @@ import "../../setup.js";
 import {
   type CommandReport,
   described,
+  phrase,
   RevertError,
-  words,
 } from "@evmcrispr/sdk";
 import { progressOf } from "@evmcrispr/test-utils/evml";
 import { ACCOUNT, EXEC, HASH, MINED, runTasks, tx } from "./tasks";
@@ -20,6 +20,48 @@ const deposit = (report: CommandReport) =>
     .send("deposit", tx("0x02"), { noun: "deposit" });
 
 describe("A task that sends", () => {
+  it("checks every action before sending a line with transaction captures", async () => {
+    const { done, sent } = runTasks(
+      {
+        go: async () => [
+          tx(),
+          { type: "rpc", method: "eth_chainId", params: [] },
+        ],
+      },
+      "stub:go $> $hash",
+    );
+    await expect(done).rejects.toThrow("captures require transaction actions");
+    expect(sent).toEqual([]);
+  });
+
+  it("drops the line's CREATE reservation if its first send reverts", async () => {
+    const key = `1:${ACCOUNT.toLowerCase()}`;
+    const observed: number[] = [];
+    const { done, sent } = runTasks(
+      {
+        reserve: async (_, module) => {
+          await module.reserveNextAddress(ACCOUNT, { nonce: 3n });
+        },
+        go: async (_, module) => {
+          await module.reserveNextAddress(ACCOUNT, { nonce: 9n });
+          return [tx(), tx("0x02")];
+        },
+        check: async (_, module) => {
+          observed.push(module.nonces[key]);
+        },
+      },
+      "stub:reserve\nstub:go -!> $failed\nstub:check",
+      {
+        send: async () => {
+          throw new RevertError("Transaction reverted");
+        },
+      },
+    );
+    await done;
+    expect(sent).toHaveLength(1);
+    expect(observed).toEqual([4]);
+  });
+
   it("has no steps when it sends one transaction", async () => {
     const { done, last } = runTasks(
       { go: async ({ report }) => report.task("Transfer").send("send", tx()) },
@@ -135,7 +177,7 @@ describe("A task that sends", () => {
       {
         go: async ({ report }) => {
           const task = report.task("Deposit").send("deposit", tx());
-          task.warn(words`Only ${"one"} signer is left`);
+          task.warn(phrase("Only $count signer is left", { count: "one" }));
           return task;
         },
       },
@@ -177,7 +219,7 @@ describe("A task that sends", () => {
           const task = report
             .task("Create a Safe", { links: { App: "https://a.example" } })
             .send("create", tx())
-            .done(words`Safe ${ACCOUNT} created`);
+            .done(phrase("Safe $safe created", { safe: ACCOUNT }));
           task.link("Docs", "https://b.example");
           return task;
         },

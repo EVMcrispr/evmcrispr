@@ -54,6 +54,11 @@ describeCommand("clone", {
   ],
   errorCases: [
     {
+      name: "rejects a factory override without a CREATE2 salt",
+      script: `proxies:clone $clone ${GNO} --via ${ARACHNID_CREATE2}`,
+      error: "--via requires --salt",
+    },
+    {
       name: "should reject plain CREATE clones inside a batch",
       script: `batch (
   proxies:clone $clone ${GNO}

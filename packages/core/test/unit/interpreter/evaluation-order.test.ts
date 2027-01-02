@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { BindingsManager, NodeType } from "@evmcrispr/sdk";
+import { BindingsManager, dataOf, NodeType } from "@evmcrispr/sdk";
 import { createInterpreter } from "../../../src/interpreter";
 import { parseScript } from "../../../src/parsers/script";
 
@@ -12,7 +12,7 @@ async function order(array: string): Promise<{ log: string[]; value: any }> {
     chainId: 1,
     client: undefined,
     onError: "throw",
-    mayChangeChain: (h) => h.name === "far",
+    runsAlone: (h) => h.name === "far",
     resolveHelper: async (h, { interpretNodes }) => {
       log.push(`${h.name} starts`);
       await interpretNodes(h.args);
@@ -30,7 +30,7 @@ describe("evaluation order", () => {
   it("evaluates values side by side", async () => {
     const { log, value } = await order("[@a() @b()]");
     expect(log).toEqual(["a starts", "b starts", "a ends", "b ends"]);
-    expect(value).toEqual(["a", "b"]);
+    expect(value).toEqual(dataOf(["a", "b"]));
   });
 
   it("evaluates them one after another beside a helper that may change the chain", async () => {
@@ -43,7 +43,7 @@ describe("evaluation order", () => {
       "b starts",
       "b ends",
     ]);
-    expect(value).toEqual(["a", "far", "b"]);
+    expect(value).toEqual(dataOf(["a", "far", "b"]));
   });
 
   it("finds that helper inside another value, and in a record", async () => {
@@ -52,7 +52,7 @@ describe("evaluation order", () => {
       nested.log.indexOf("b starts"),
     );
     // An array stays one value of the array it is in.
-    expect(nested.value).toEqual(["a", ["b"]]);
+    expect(nested.value).toEqual(dataOf(["a", ["b"]]));
 
     const record = await order("[x:@a() y:@far()]");
     expect(record.log).toEqual([
@@ -61,9 +61,11 @@ describe("evaluation order", () => {
       "far starts",
       "far ends",
     ]);
-    expect(record.value).toEqual([
-      ["x", "a"],
-      ["y", "far"],
-    ]);
+    expect(record.value).toEqual(
+      dataOf([
+        ["x", "a"],
+        ["y", "far"],
+      ]),
+    );
   });
 });

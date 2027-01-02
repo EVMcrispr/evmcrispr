@@ -29,19 +29,22 @@ import {
 import { ErrorException } from "../errors";
 import type { HelperFunctionNode, Node } from "../types";
 import { NodeType } from "../types";
-import { operandNode, PRECOMPILED_OPERAND } from "./compile";
+import { operandNode, operandsOf, PRECOMPILED_OPERAND } from "./compile";
 import { CORE_ABI } from "./core";
-import { lookupOnchainDef } from "./defs";
+import { lookupOnchainDef, requireLiveParameters } from "./defs";
 import { compileOnchainHelper } from "./dispatch";
 import type { InputParam } from "./erc8211";
 import { FETCHER_TYPE, rawParam } from "./erc8211";
+import { kindOf, liveRead } from "./live";
 import { opSelector, REDUCE_CMP, SIGNED_OVERLOADS } from "./operators";
-import type { Category, CompileCtx, Operand } from "./types";
+import { isRuntimeValue } from "./smart-types";
+import type { CompileCtx, Scalar } from "./types";
+import { firstWordOf } from "./unchecked-words";
 
 /** Shown when a face is handed something that is not a definition. */
 const DEF_EXAMPLE: Record<number, string> = {
-  1: 'def @big! "$x: number -> bool" @bool!($x >= 100)',
-  2: 'def @sum! "$acc: number $x: number -> number" @calc!($acc + $x)',
+  1: "def @big! [x!: number] bool @bool!($x! >= 100)",
+  2: "def @sum! [acc!: number  x!: number] number @calc!($acc! + $x!)",
 };
 
 /** The marker word standing in for the fold element while the predicate
@@ -56,8 +59,8 @@ export const ELEMENT_MARKER: Hex = keccak256(
  *  marker word passes through `materializeWord` untouched. The category
  *  is the array's element category, so bool-element predicates
  *  (`@bool!(not $x)`) take their boolean paths. */
-export function elementOperand(cat: Category = "Uint"): Operand {
-  return { kind: "call", param: rawParam(ELEMENT_MARKER), cat };
+export function elementOperand(type = "uint256"): Scalar {
+  return liveRead(rawParam(ELEMENT_MARKER), type);
 }
 
 /** The accumulator's marker, for the folds that carry one. Distinct from
@@ -67,8 +70,8 @@ export const ACCUMULATOR_MARKER: Hex = keccak256(
 );
 
 /** The accumulator placeholder, same shape as {@link elementOperand}. */
-export function accumulatorOperand(cat: Category = "Uint"): Operand {
-  return { kind: "call", param: rawParam(ACCUMULATOR_MARKER), cat };
+export function accumulatorOperand(type = "uint256"): Scalar {
+  return liveRead(rawParam(ACCUMULATOR_MARKER), type);
 }
 
 /** A single-staticcall lambda template: fixed calldata for `target` with
@@ -171,9 +174,9 @@ function findAllWindows(
 function astCapturesOuterElement(node: Node): boolean {
   const pre = (node as unknown as Record<string, unknown>)[
     PRECOMPILED_OPERAND
-  ] as Operand | undefined;
+  ] as Scalar | undefined;
   if (
-    pre?.kind === "call" &&
+    isRuntimeValue(pre) &&
     pre.param.fetcherType === FETCHER_TYPE.RawBytes &&
     pre.param.paramData.toLowerCase() === ELEMENT_MARKER.toLowerCase()
   ) {
@@ -209,7 +212,8 @@ function astCapturesOuterElement(node: Node): boolean {
  * form the FIRST return word is the value — which is what the
  * word-category guard protects: a bytes/string result's first word is its
  * ABI offset, so those reject instead of silently folding offsets. Every
- * marker window is zeroed.
+ * marker window is zeroed. The engine refuses an answer that is not one word,
+ * so a read cut to its first word goes in uncut.
  *
  * With `direct`, a literal `read` on ANY contract flattens the same way,
  * to that contract's own calldata. The caller it sees is then the engine
@@ -217,7 +221,7 @@ function astCapturesOuterElement(node: Node): boolean {
  */
 export function extractLambdaTemplate(
   ctx: CompileCtx,
-  o: Operand,
+  o: Scalar,
   label: string,
   { direct = false }: { direct?: boolean } = {},
 ): LambdaTemplate {
@@ -227,12 +231,12 @@ export function extractLambdaTemplate(
     );
   };
 
-  if (o.kind !== "call") {
+  if (!isRuntimeValue(o)) {
     return fail("it folded to a build-time constant");
   }
-  if (o.cat === "Bytes" || o.cat === "String") {
+  if (kindOf(o) === "Bytes" || kindOf(o) === "String") {
     return fail(
-      `it produces a ${o.cat} value, and the engine reads ONE return word per element — a bytes/string result's first word is its ABI offset, not the value`,
+      `it produces a ${kindOf(o)} value, and the engine reads ONE return word per element — a bytes/string result's first word is its ABI offset, not the value`,
     );
   }
   if (o.param.fetcherType !== FETCHER_TYPE.StaticCall) {
@@ -240,7 +244,7 @@ export function extractLambdaTemplate(
   }
   const [target, data] = decodeAbiParameters(
     [{ type: "address" }, { type: "bytes" }],
-    o.param.paramData,
+    firstWordOf(o.param).paramData,
   ) as [Hex, Hex];
 
   // Fast path: one direct Operations call, all segments literal. The
@@ -365,10 +369,10 @@ const carriesElement = (p: InputParam): boolean =>
  */
 export function splitComparison(
   ctx: CompileCtx,
-  o: Operand,
+  o: Scalar,
 ): WordComparison | undefined {
   if (
-    o.kind !== "call" ||
+    !isRuntimeValue(o) ||
     o.param.fetcherType !== FETCHER_TYPE.StaticCall ||
     o.param.constraints.length !== 0
   )
@@ -385,11 +389,12 @@ export function splitComparison(
     return undefined;
   }
   if (decoded.functionName !== "read") return undefined;
-  const [readTarget, selector, sides] = decoded.args as unknown as [
+  const [readTarget, selector, segments] = decoded.args as unknown as [
     InputParam,
     Hex,
     readonly InputParam[],
   ];
+  const sides = operandsOf(o.param) ?? segments;
   const codes = COMPARISONS.get(selector.toLowerCase());
   if (
     !codes ||
@@ -423,7 +428,7 @@ export function splitComparison(
  * template.
  *
  * The lambda is a NAMED on-chain definition, taken by name with no
- * arguments: `def @big! "$x: number -> bool" @bool!($x >= 100)` applied as
+ * arguments: `def @big! [x!: number] bool @bool!($x! >= 100)` applied as
  * `@all!(caps @big!)`. The face supplies what the definition declares, as
  * precompiled marker operands, so each parameter substitutes wherever the
  * body names it — including more than once, which is how a body like
@@ -436,9 +441,9 @@ export async function compileLambdaTemplate(
   ctx: CompileCtx,
   lambdaNode: Node | undefined,
   label: string,
-  elemCat: Category = "Uint",
+  elementType = "uint256",
   arity = 1,
-): Promise<LambdaTemplate & { operand: Operand }> {
+): Promise<LambdaTemplate & { operand: Scalar }> {
   const supplies =
     arity === 1
       ? "the face supplies the element"
@@ -457,7 +462,7 @@ export async function compileLambdaTemplate(
     );
   }
 
-  const def = lookupOnchainDef(ctx, lambda.name);
+  const def = lookupOnchainDef(ctx, lambda);
   if (!def) {
     throw new ErrorException(
       `${label} needs a \`def @name!\` definition, and @${lambda.name} is not one. Name the operation first: ${DEF_EXAMPLE[arity] ?? DEF_EXAMPLE[1]}`,
@@ -465,6 +470,7 @@ export async function compileLambdaTemplate(
   }
 
   const params = def.argDefs ?? [];
+  requireLiveParameters(lambda.name, params);
   if (params.length !== arity) {
     throw new ErrorException(
       `${label} applies a definition of ${arity} parameter(s), and @${lambda.name} declares ${params.length} — ${supplies}`,
@@ -487,10 +493,10 @@ export async function compileLambdaTemplate(
   const supplied =
     arity === 2
       ? [
-          operandNode(accumulatorOperand(elemCat)),
-          operandNode(elementOperand(elemCat)),
+          operandNode(accumulatorOperand(elementType)),
+          operandNode(elementOperand(elementType)),
         ]
-      : [operandNode(elementOperand(elemCat))];
+      : [operandNode(elementOperand(elementType))];
   const synthetic: HelperFunctionNode = {
     ...lambda,
     args: supplied as never,
@@ -505,15 +511,23 @@ export async function compilePredicateTemplate(
   ctx: CompileCtx,
   predNode: Node | undefined,
   label: string,
-  elemCat: Category = "Uint",
-): Promise<LambdaTemplate> {
+  elementType = "uint256",
+): Promise<LambdaTemplate & { operand: Scalar }> {
   if (predNode && predNode.type === NodeType.HelperFunctionExpression) {
     // Surface the category error before the template-shape error: a
     // numeric lambda may well be a single call yet still not a predicate.
-    const compiled = await compileLambdaTemplate(ctx, predNode, label, elemCat);
-    if (compiled.operand.kind === "call" && compiled.operand.cat !== "Bool") {
+    const compiled = await compileLambdaTemplate(
+      ctx,
+      predNode,
+      label,
+      elementType,
+    );
+    if (
+      isRuntimeValue(compiled.operand) &&
+      kindOf(compiled.operand) !== "Bool"
+    ) {
       throw new ErrorException(
-        `${label} predicate must evaluate to a boolean, got a ${compiled.operand.cat} value`,
+        `${label} predicate must evaluate to a boolean, got a ${kindOf(compiled.operand)} value`,
       );
     }
     return compiled;

@@ -1,0 +1,6 @@
+def module acl (
+  # Current owner of an Ownable contract.
+  def @owner! [
+    contract!: address    # Ownable contract address
+  ] address $contract!::{owner()(address)}
+)

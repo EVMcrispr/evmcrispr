@@ -1,3 +1,4 @@
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import "../../setup";
 import { test } from "bun:test";
 import { encodeResolve } from "@evmcrispr/sdk/onchain";
@@ -40,7 +41,7 @@ async function resolved(
   const { operand, ctx } = await compileExpression(expression, {
     module: "superfluid",
   });
-  if (operand.kind !== "call") throw new Error("expected a live operand");
+  if (!isRuntimeValue(operand)) throw new Error("expected a live operand");
   const { data } = await client.call({
     to: ctx.core,
     data: encodeResolve(operand.param),
@@ -94,7 +95,7 @@ test("the forwarder takes a live SuperToken and a live rate", async () => {
       `@superfluid:buffer!(${args})`,
       { module: "superfluid" },
     );
-    if (operand.kind !== "call") throw new Error("expected a call");
+    if (!isRuntimeValue(operand)) throw new Error("expected a call");
     const { data } = await client.call({
       to: ctx.core,
       data: encodeResolve(operand.param),

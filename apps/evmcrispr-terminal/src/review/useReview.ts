@@ -1,7 +1,7 @@
 import { useEvmlTag } from "@evmcrispr/editor";
 import type { Action } from "@evmcrispr/sdk";
 import { isReviewed } from "@evmcrispr/space";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useApp } from "../app/AppContext";
 import { useMarkers, useScript, useSpace } from "../app/SpaceContext";
 import { useScriptInput } from "../hooks/useScriptInput";
@@ -80,67 +80,57 @@ export function useReview(): Review {
     simulation: IDLE,
     unfetched: [] as string[],
   });
-  const simulation = result.of === of ? result.simulation : IDLE;
-  const unfetched = result.of === of ? result.unfetched : [];
-  // Of two requests the later one reports; none reports once unmounted.
+  // Drop the previous result permanently: editing and undoing must not
+  // bring back a ready result or an abandoned "validating" spinner.
+  if (result.of !== of) setResult({ of, simulation: IDLE, unfetched: [] });
+  const { simulation, unfetched } = result;
+
+  // A later check, a changed input, or closing the review cancels a
+  // pending check before it can start a run.
   const latest = useRef(0);
-  useEffect(
+  // biome-ignore lint/correctness/useExhaustiveDependencies: invalidate when the inputs change
+  useLayoutEffect(
     () => () => {
       latest.current++;
     },
-    [],
+    [of],
   );
 
-  const check = async () => {
+  const check = async (simulate: boolean) => {
     const request = ++latest.current;
     let left: string[] = [];
+    let diagnostics: Diagnostic[] = [];
     const set = (next: Simulation) => {
       if (request === latest.current)
         setResult({ of, simulation: next, unfetched: left });
-      return request === latest.current;
     };
-    set({ status: "validating", diagnostics: [] });
-    // Reading a text nobody approved must not send a request to an
-    // address that text chose: its external modules are left unfetched.
-    // Asked of the space now, for the very text being checked.
-    const checked = await tag.script(text).validate({
-      remoteModules: isReviewed(text, space.markers.getState().approvedText),
-    });
-    left = checked.unfetched ?? [];
-    const diagnostics = checked.diagnostics.map(
-      ({ line, col, severity, message }) => ({ line, col, severity, message }),
-    );
-    const valid = checked.valid
-      ? set({ status: "valid", diagnostics })
-      : !set({
-          status: "error",
-          diagnostics,
-          message: "Fix the validation errors before simulating.",
-          actions: [],
-        });
-    return valid ? { set, diagnostics } : null;
-  };
-
-  return {
-    text,
-    unreviewed,
-    simulation,
-    unfetched,
-    canExecute: simulation.status === "ready" && !unreviewed,
-    async validate() {
-      await check();
-    },
-    async simulate() {
-      const checked = await check();
-      if (!checked) return;
-      const { set, diagnostics } = checked;
+    const fail = (message: string, actions: Action[] = []) =>
+      set({ status: "error", diagnostics, message, actions });
+    set({ status: "validating", diagnostics });
+    try {
+      // Only fetch external modules if this exact text is approved.
+      const checked = await tag.script(text).validate({
+        remoteModules: isReviewed(text, space.markers.getState().approvedText),
+      });
+      if (request !== latest.current) return;
+      left = checked.unfetched ?? [];
+      diagnostics = checked.diagnostics.map(
+        ({ line, col, severity, message }) => ({
+          line,
+          col,
+          severity,
+          message,
+        }),
+      );
+      if (!checked.valid)
+        return fail("Fix the validation errors before simulating.");
+      if (!simulate) return set({ status: "valid", diagnostics });
       set({ status: "simulating", diagnostics });
-      const fail = (message: string, actions: Action[] = []) =>
-        void set({ status: "error", diagnostics, message, actions });
       // Bound to the text this render shows: a script that changed since
       // is not simulated under this review's name.
       const started = await runs.start(space.id, {
         mode: "simulated",
+        reviewedAccount: address ?? null,
         stdin,
         text,
       });
@@ -158,7 +148,19 @@ export function useReview(): Review {
       if (!success)
         return fail(error ?? "The fork simulation failed.", actions);
       set({ status: "ready", diagnostics, actions });
-    },
+    } catch (error) {
+      fail(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  return {
+    text,
+    unreviewed,
+    simulation,
+    unfetched,
+    canExecute: simulation.status === "ready" && !unreviewed,
+    validate: () => check(false),
+    simulate: () => check(true),
   };
 }
 

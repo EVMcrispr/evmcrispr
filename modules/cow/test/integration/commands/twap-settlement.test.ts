@@ -233,12 +233,45 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
   });
   afterEach(() => server.resetHandlers());
 
+  it("ends a short-window schedule when the last part stops trading", async () => {
+    const saved = await client.request({ method: "evm_snapshot" as any });
+    try {
+      const interpreter = await run(fromSafe(`${twapLine} --window 15`));
+      const order = await findReference(
+        client,
+        100,
+        interpreter.getBinding("$order", BindingsSpace.USER),
+      );
+      const began = BigInt((await cowTwap.status(client, order)).start!);
+      await advance(began + 15n);
+      expect((await cowTwap.status(client, order)).schedule).toBe(
+        "between-windows",
+      );
+      await advance(began + 134n);
+      const last = await trade(order);
+      expect(BigInt(last.validTo)).toBe(began + 134n);
+      expect((await cowTwap.status(client, order)).schedule).toBe("active");
+      await advance(began + 135n);
+      await expect(trade(order)).rejects.toThrow();
+      const { status, items } = await twapSnapshot(client, order);
+      expect(items[0].window).toBe("expired");
+      expect(status.schedule).toBe("expired");
+      expect(status.expired).toBe(true);
+      expect(status.end).toBe((began + 135n).toString());
+    } finally {
+      await client.request({
+        method: "evm_revert" as any,
+        params: [saved] as any,
+      });
+    }
+  }, 120000);
+
   it("registers a schedule and distinguishes no fills from a missing history", async () => {
     const interpreter = await run(fromSafe(twapLine));
     ref = await findReference(
       client,
       100,
-      interpreter.bindingsManager.getBindingValue("$order", BindingsSpace.USER),
+      interpreter.getBinding("$order", BindingsSpace.USER),
     );
     expect(ref.owner).toBe(safe);
     const state = await cowTwap.status(client, ref);
@@ -381,9 +414,18 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
     expect(submitted.discovery).toBe("not-observed");
     expect(submitted.submission.state).toBe("observed");
     expect(submitted.filled).toBe("partial");
-    await expect(
-      twapSnapshot(client, ref, {}, { offset: 0, limit: 0xffffffff }),
-    ).rejects.toThrow("128");
+    for (const [offset, limit] of [
+      [0, 0xffffffff],
+      [0.5, 1],
+      [-1, 1],
+      [0, 1.5],
+      [0, 0],
+      [2 ** 32, 1],
+    ]) {
+      await expect(
+        twapSnapshot(client, ref, {}, { offset, limit }),
+      ).rejects.toThrow("128");
+    }
     const snapshot = await twapSnapshot(
       client,
       ref,
@@ -403,10 +445,7 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
     );
     const interpreter = await run(`set $page @cow:twapParts(${refArg()} 1 1)`);
     const page = JSON.parse(
-      interpreter.bindingsManager.getBindingValue(
-        "$page",
-        BindingsSpace.USER,
-      ) as string,
+      interpreter.getBinding("$page", BindingsSpace.USER) as string,
     );
     expect(page.items[0].index).toBe(1);
     expect(page.nextOffset).toBe(2);
@@ -497,7 +536,7 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
     ref = await findReference(
       client,
       100,
-      interpreter.bindingsManager.getBindingValue("$order", BindingsSpace.USER),
+      interpreter.getBinding("$order", BindingsSpace.USER),
     );
     expect(ref.owner).toBe(previous.owner);
     const pending = await trade();
@@ -580,10 +619,7 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
       const order = await findReference(
         client,
         100,
-        interpreter.bindingsManager.getBindingValue(
-          "$order",
-          BindingsSpace.USER,
-        ),
+        interpreter.getBinding("$order", BindingsSpace.USER),
       );
       const began = BigInt(
         (await cowTwap.status(client, order)).start as string,

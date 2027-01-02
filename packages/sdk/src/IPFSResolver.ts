@@ -1,6 +1,8 @@
 import { ErrorConnection, ErrorUnexpectedResult } from "./errors";
+import { pinToIpfs } from "./utils/ipfsPin";
 import {
   primedIpfsContent,
+  singleBlockCid,
   verifiedEvmlFetch,
   verifiedIpfsFetch,
 } from "./utils/verifiedIpfs";
@@ -18,9 +20,24 @@ export class IPFSResolver {
     typeof process !== "undefined" &&
     process.env?.EVMCRISPR_TRUST_IPFS_GATEWAY === "true";
 
+  /** The default CIDv0 pin can be computed locally for single-block files. */
+  async textCid(text: string): Promise<string> {
+    const cid = await singleBlockCid(new TextEncoder().encode(text));
+    if (!cid)
+      throw new ErrorUnexpectedResult(
+        "Simulating an IPFS pin requires at most 256 KiB of UTF-8 text",
+      );
+    return cid;
+  }
+
+  readonly pin = pinToIpfs;
+
   /** Successful text fetches keyed by cid path — CIDs are immutable, so
    *  entries never expire. Failures are not cached. */
   #textCache = new Map<string, string>();
+  // EVML has a single-block requirement and strips a UTF-8 BOM. A generic
+  // text read does neither, so the two cannot serve each other's results.
+  #evmlCache = new Map<string, string>();
 
   /**
    * Fetch the raw bytes behind `cidPath` ("<cid>" or "<cid>/file/inside"),
@@ -46,7 +63,7 @@ export class IPFSResolver {
     const cached = this.#textCache.get(cidPath);
     if (cached !== undefined) return cached;
 
-    const text = new TextDecoder().decode(
+    const text = new TextDecoder("utf-8", { ignoreBOM: true }).decode(
       await this.bytes(cidPath, ipfsGateway),
     );
     this.#textCache.set(cidPath, text);
@@ -61,7 +78,7 @@ export class IPFSResolver {
    * elsewhere.
    */
   async evml(cid: string, ipfsGateway?: string): Promise<string> {
-    const cached = this.#textCache.get(cid);
+    const cached = this.#evmlCache.get(cid);
     if (cached !== undefined) return cached;
 
     let bytes = primedIpfsContent(cid);
@@ -71,7 +88,7 @@ export class IPFSResolver {
         : await verifiedEvmlFetch(cid, this.#gatewayBase(ipfsGateway));
     }
     const text = new TextDecoder().decode(bytes);
-    this.#textCache.set(cid, text);
+    this.#evmlCache.set(cid, text);
     return text;
   }
 
@@ -83,7 +100,7 @@ export class IPFSResolver {
     const cidPath = path ? `${cid}/${path.replace(/^\//, "")}` : cid;
     const text = await this.text(cidPath, ipfsGateway);
     try {
-      return JSON.parse(text);
+      return JSON.parse(text.replace(/^\uFEFF/, ""));
     } catch (_) {
       throw new ErrorUnexpectedResult(
         `Couldn't parse the content of ${cidPath} as JSON.`,

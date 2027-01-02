@@ -49,6 +49,8 @@ server.use(
       if (address === HOLDER)
         return HttpResponse.json([
           holding(WXDAI.toLowerCase(), "1500000000000000000000"),
+          holding(WXDAI, "1500000000000000000000"),
+          holding(`0x${"00".repeat(20)}`, "42"),
           holding(SOME_ADDRESS, "1", "ERC-721"),
           holding(GNO, "42000000000000000000"),
           holding(SOME_ADDRESS, "0"),
@@ -143,13 +145,9 @@ describe("Token > @token:holdings > NoExplorer captures", () => {
     const seen: Action[] = [];
     return {
       seen,
-      value: (name: string) =>
-        interpreter.bindingsManager.getBindingValue(name, BindingsSpace.USER),
+      value: (name: string) => interpreter.getBinding(name, BindingsSpace.USER),
       text: (name: string) => {
-        const value = interpreter.bindingsManager.getBindingValue(
-          name,
-          BindingsSpace.USER,
-        );
+        const value = interpreter.getBinding(name, BindingsSpace.USER);
         return value === undefined ? undefined : String(value);
       },
       exec: (script: string) =>

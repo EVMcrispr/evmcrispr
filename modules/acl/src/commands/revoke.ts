@@ -1,9 +1,8 @@
-import { defineCommand, encodeAction } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase, unwrap } from "@evmcrispr/sdk";
 import type AccessControl from "..";
-import { named } from "../named";
 import { resolveSmartRole } from "../utils";
 
-export default defineCommand<AccessControl>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "revoke",
   description:
@@ -12,7 +11,7 @@ export default defineCommand<AccessControl>({
     {
       name: "role",
       runtime: true,
-      type: ["number", "string"],
+      type: ["number", "string", "bytes32"],
       description:
         "Role name (e.g. MINTER_ROLE), bytes32 value, or AccessManager role id; runtime roles must be bytes32 or integers",
     },
@@ -31,31 +30,38 @@ export default defineCommand<AccessControl>({
       description: "Account to revoke from",
     },
   ],
-  async run(_module, { role, target, account }, { report }) {
+  async run(
+    _module: AccessControl,
+    { role, target: targetArg, account: accountArg },
+    { report },
+  ) {
+    const target = unwrap(targetArg);
+    const account = unwrap(accountArg);
+
     const resolved = resolveSmartRole(role);
 
     if (resolved.system === "access-control") {
-      return named(
-        report,
-        encodeAction(target, "revokeRole(bytes32,address)", [
-          resolved.role,
-          account,
-        ]),
-        "Revoke a role from",
-        account,
-        { does: "revoke the role", noun: "revocation" },
-      );
+      return report
+        .task(phrase("Revoke a role from $account", { account }))
+        .send(
+          "revoke the role",
+          encodeAction(target, "revokeRole(bytes32,address)", [
+            resolved.role,
+            account,
+          ]),
+          { noun: "revocation" },
+        );
     }
 
-    return named(
-      report,
-      encodeAction(target, "revokeRole(uint64,address)", [
-        resolved.roleId,
-        account,
-      ]),
-      "Revoke a role from",
-      account,
-      { does: "revoke the role", noun: "revocation" },
-    );
+    return report
+      .task(phrase("Revoke a role from $account", { account }))
+      .send(
+        "revoke the role",
+        encodeAction(target, "revokeRole(uint64,address)", [
+          resolved.roleId,
+          account,
+        ]),
+        { noun: "revocation" },
+      );
   },
 });

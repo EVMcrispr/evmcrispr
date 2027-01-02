@@ -22,6 +22,8 @@ export const STRING_PARSER_ERROR = "StringParserError";
  */
 const ESCAPE_RE = /\\(u\{([0-9A-Fa-f]+)\}|['"\\nrt])/g;
 
+const utf8 = new TextEncoder();
+
 const unescapeStringLiteral = (raw: string): string =>
   raw.replace(ESCAPE_RE, (_match, esc: string, hex?: string) => {
     if (hex) return String.fromCodePoint(parseInt(hex, 16));
@@ -61,8 +63,8 @@ export const stringParser: EnclosingNodeParser<StringLiteralNode> = (
       const newlineCount = (raw.match(/\n/g) || []).length;
       if (newlineCount > 0) {
         const ctx = run(currentContexDataParser);
-        const contentStart = ctx!.index - 1 - raw.length;
-        const newOffset = contentStart + raw.lastIndexOf("\n") + 1;
+        const lastLine = raw.slice(raw.lastIndexOf("\n") + 1);
+        const newOffset = ctx!.index - 1 - utf8.encode(lastLine).length;
         run(
           getData.chain<any>((state: NodeParserState) =>
             setData<any, string, NodeParserState>({

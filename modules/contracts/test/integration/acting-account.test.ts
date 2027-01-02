@@ -32,9 +32,10 @@ switch --as ${WHO} (
     interpreter.evm.setConnectedAccount(undefined);
     const nonce = await client.getTransactionCount({ address: WHO });
     const actions = await interpreter.interpret();
-    expect(actions).toEqual([{ data: BYTECODE, from: WHO }]);
-    expect(interpreter.getBinding("$addr", BindingsSpace.USER)).toBe(
-      getContractAddress({ from: WHO, nonce: BigInt(nonce) }),
-    );
+    const predicted = getContractAddress({ from: WHO, nonce: BigInt(nonce) });
+    expect(actions).toEqual([
+      { data: BYTECODE, from: WHO, expectedContractAddress: predicted },
+    ]);
+    expect(interpreter.getBinding("$addr", BindingsSpace.USER)).toBe(predicted);
   });
 });

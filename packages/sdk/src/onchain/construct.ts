@@ -1,7 +1,7 @@
 import type { AbiFunction, AbiParameter, Hex } from "viem";
 import { toFunctionSelector } from "viem";
 import { ErrorException } from "../errors";
-import type { Param } from "../utils/encoders";
+import { arrayDimension } from "../utils/abiShape";
 import { encodeParams } from "../utils/encoders";
 import { encodeGet, encodeRead } from "./core";
 import { type InputParam, rawParam, staticCallParam } from "./erc8211";
@@ -47,7 +47,7 @@ import { argumentRead } from "./unchecked-words";
  *  is what lets a later argument's offset be computed from it. Without
  *  one it can only go last. */
 export type ArgSpec =
-  | { kind: "value"; value: Param }
+  | { kind: "value"; value: unknown }
   | { kind: "word"; param: InputParam }
   | { kind: "encoded"; param: InputParam }
   | { kind: "dyn"; param: InputParam; payload?: bigint | InputParam };
@@ -163,14 +163,8 @@ export function callParam(
 
 /** Whether a parameter is ABI-dynamic (mirrors the core's shape rules). */
 export function isDynamicParam(p: AbiParameter): boolean {
-  const suffix = p.type.match(/\[(\d*)\]$/);
-  if (suffix) {
-    if (suffix[1] === "") return true;
-    return isDynamicParam({
-      ...p,
-      type: p.type.slice(0, -suffix[0].length),
-    } as AbiParameter);
-  }
+  const array = arrayDimension(p);
+  if (array) return !array.length || isDynamicParam(array.element);
   if (p.type === "bytes" || p.type === "string") return true;
   if (p.type === "tuple") {
     const components =
@@ -184,16 +178,8 @@ export function isDynamicParam(p: AbiParameter): boolean {
  *  values — their head word is an offset). */
 export function headWords(p: AbiParameter): number {
   if (isDynamicParam(p)) return 1;
-  const suffix = p.type.match(/\[(\d+)\]$/);
-  if (suffix) {
-    return (
-      Number(suffix[1]) *
-      headWords({
-        ...p,
-        type: p.type.slice(0, -suffix[0].length),
-      } as AbiParameter)
-    );
-  }
+  const array = arrayDimension(p);
+  if (array) return Number(array.length) * headWords(array.element);
   if (p.type === "tuple") {
     const components =
       (p as { components?: readonly AbiParameter[] }).components ?? [];
@@ -269,7 +255,7 @@ export function buildCallSegments(
     }
     const encoded = encodeParams(
       [input],
-      [spec.value as Param],
+      [spec.value],
       `${fnAbi.name} argument ${i}`,
     ).slice(2);
     if (isDynamicParam(input)) {

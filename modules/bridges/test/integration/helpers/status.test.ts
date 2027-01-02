@@ -6,6 +6,7 @@ import {
   ATTESTED_MESSAGE,
   BURN_HASH,
   createCctpRunner,
+  MESSAGE,
 } from "../../fixtures/cctp-transfer";
 import { irisState } from "../../fixtures/msw-handlers";
 
@@ -56,6 +57,13 @@ describe("Bridges > helpers > @bridges:status", () => {
       },
     ];
     expect(await statusOf(1n)).to.include("done");
+  });
+
+  it("does not report a mint from the unassigned source nonce", async () => {
+    irisState.messages = [
+      { status: "complete", message: MESSAGE, attestation: ATTESTATION },
+    ];
+    expect(await statusOf(0n)).to.include("unknown");
   });
 
   it("rejects a transferId that is not a transaction hash", async () => {

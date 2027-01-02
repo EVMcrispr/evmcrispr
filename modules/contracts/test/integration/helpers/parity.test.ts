@@ -13,10 +13,13 @@ const EOA = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
 const MOCK = "0x00000000000000000000000000000000005107ab";
 const KEY_CALL = `${MOCK}::{key()(address)}`;
 const NAME_CALL = `${MOCK}::{name()(string)}`;
+const BYTES_CALL = `${MOCK}::{raw()(bytes)}`;
+const HEX_TEXT_CALL = `${MOCK}::{hexText()(string)}`;
 const LEN_CALL = `${MOCK}::{len()(uint256)}`;
 
 describeParity("@contracts", {
   module: "contracts",
+  preamble: "load lang",
   helpers,
   setup: (client) =>
     installSelectorMock(client, MOCK, [
@@ -27,6 +30,16 @@ describeParity("@contracts", {
       {
         selector: toFunctionSelector("function name() view returns (string)"),
         data: encodeAbiParameters([{ type: "string" }], ["giv"]),
+      },
+      {
+        selector: toFunctionSelector("function raw() view returns (bytes)"),
+        data: encodeAbiParameters([{ type: "bytes" }], ["0x1234"]),
+      },
+      {
+        selector: toFunctionSelector(
+          "function hexText() view returns (string)",
+        ),
+        data: encodeAbiParameters([{ type: "string" }], ["0x1234"]),
       },
       {
         selector: toFunctionSelector("function len() view returns (uint256)"),
@@ -50,9 +63,47 @@ describeParity("@contracts", {
     {
       // A live string key hashes its raw payload, like encodeKey does for
       // string keys.
-      name: "slot.mapping of a live string key",
-      run: '@contracts:slot.mapping(7 "giv")',
+      name: "slot.mapping.string of a live key",
+      run: '@contracts:slot.mapping.string(7 "giv")',
+      compile: `@contracts:slot.mapping.string!(7 ${NAME_CALL})`,
+    },
+    {
+      // What slot.mapping.md says to write for a mapping with bytes keys.
+      name: "the slot of a bytes key, from its concatenation",
+      run: `@hash(@lang:bytes.concat(${BYTES_CALL} @bytes32(7)))`,
+      compile: `@hash!(@lang:bytes.concat!(${BYTES_CALL} @bytes32(7)))`,
+    },
+    {
+      name: "slot.mapping.string of a live key that reads as hex",
+      run: `@contracts:slot.mapping.string(7 ${HEX_TEXT_CALL})`,
+      compile: `@contracts:slot.mapping.string!(7 ${HEX_TEXT_CALL})`,
+    },
+    {
+      // Off-chain its type is not known, and it could be padded as a number.
+      name: "slot.mapping refuses a live bytes key",
+      run: `@contracts:slot.mapping(7 ${BYTES_CALL})`,
+      compile: `@contracts:slot.mapping!(7 ${BYTES_CALL})`,
+      helper: "slot.mapping",
+      refuses: /cannot take a live key of type bytes/,
+    },
+    {
+      name: "slot.mapping sends a live string key to slot.mapping.string",
+      run: '@contracts:slot.mapping.string(7 "giv")',
       compile: `@contracts:slot.mapping!(7 ${NAME_CALL})`,
+      helper: "slot.mapping",
+      refuses: /use @contracts:slot\.mapping\.string!/,
+    },
+    {
+      name: "slot.mapping.string folds a constant key to the plain answer",
+      run: '@contracts:slot.mapping.string(7 "0x1234")',
+      compile: '@contracts:slot.mapping.string!(7 "0x1234")',
+    },
+    {
+      name: "slot.mapping.string refuses a live key that is not a string",
+      run: `@contracts:slot.mapping(7 ${BYTES_CALL})`,
+      compile: `@contracts:slot.mapping.string!(7 ${BYTES_CALL})`,
+      helper: "slot.mapping.string",
+      refuses: /the key is not a string/,
     },
     {
       name: "slot.mapping refuses a live base slot",

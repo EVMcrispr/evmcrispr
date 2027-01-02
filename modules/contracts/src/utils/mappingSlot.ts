@@ -1,0 +1,55 @@
+import { bytes, ErrorException, NodeType } from "@evmcrispr/sdk";
+import type { CompileCtx, Scalar } from "@evmcrispr/sdk/onchain";
+import {
+  type BytesPart,
+  compileOperand,
+  concatParam,
+  fixedArg,
+  hashParamOf,
+  isBangHelperNode,
+  isRuntimeValue,
+  type Live,
+  liveRead,
+} from "@evmcrispr/sdk/onchain";
+import type { Hex } from "viem";
+import { concat, keccak256 } from "viem";
+
+type Nodes = Parameters<typeof compileOperand>[1];
+type LiveKey = Live;
+
+/** The slot of a key, already encoded: keccak256(h(key) . base). */
+export const mappingSlot = (key: Hex, base: Hex): Hex =>
+  keccak256(concat([key, base]));
+
+/** The on-chain face of a helper that gives such a slot: a known key is
+ *  encoded now, and what a live one adds is read when the assertion runs. */
+export async function compileMappingSlot(
+  ctx: CompileCtx,
+  helper: string,
+  baseNode: Nodes | undefined,
+  keyNode: Nodes | undefined,
+  known: (key: unknown) => Hex,
+  live: (key: LiveKey) => BytesPart,
+): Promise<Scalar> {
+  const isLive = (node: Nodes) =>
+    node.type === NodeType.CallExpression || isBangHelperNode(node);
+  if (!baseNode || isLive(baseNode))
+    throw new ErrorException(
+      `@${helper}! base slot must be a constant — it names a position in a declared storage layout`,
+    );
+  if (!keyNode) throw new ErrorException(`@${helper}! expects a key`);
+  const base = await fixedArg(ctx, baseNode, "base slot", "bytes32");
+  if (!isLive(keyNode))
+    return bytes(
+      mappingSlot(known(await ctx.interpreters.interpretNode(keyNode)), base),
+    );
+  const key = await compileOperand(ctx, keyNode);
+  if (!isRuntimeValue(key))
+    throw new ErrorException(
+      `@${helper}! could not compile the key — pass it as a plain constant`,
+    );
+  return liveRead(
+    hashParamOf(ctx, concatParam(ctx, [live(key), base])),
+    "bytes32",
+  );
+}

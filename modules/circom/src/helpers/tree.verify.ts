@@ -4,7 +4,7 @@ import { parseFieldArray, parseFieldInput } from "../utils/field";
 import { loadPoseidon2 } from "../utils/poseidon";
 import { buildTreeMode, fixedVerify, leanVerify } from "../utils/tree";
 
-export default defineHelper<Circom>({
+export default defineHelper({
   name: "tree.verify",
   description:
     "Verify a Poseidon Merkle inclusion proof against a root, using the path index and siblings produced by @circom:tree.proof.",
@@ -37,7 +37,7 @@ export default defineHelper<Circom>({
       description: "`depth:<n>` — zero-padded fixed-depth tree",
     },
   ],
-  async run(_, { root, leaf, index, proof, lean, depth }) {
+  async run(_: Circom, { root, leaf, index, proof, lean, depth }) {
     const treeMode = buildTreeMode({ lean, depth });
     const rootValue = parseFieldInput(root, "root");
     const leafValue = parseFieldInput(leaf, "leaf");

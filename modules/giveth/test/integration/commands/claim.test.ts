@@ -52,6 +52,24 @@ describeCommand("claim", {
       },
     },
     {
+      name: "counts a pending claim only once in a batch",
+      timeout: 30000,
+      script: `load sim
+sim:fork --using revm (
+  sim:set-balance @me 1e18
+  sim:set-storage-at ${TOKEN_DISTRO} ${allocatedTokensSlot} ${THOUSAND_GIV}
+  sim:expect @bool(@giveth:claimable(@me) > 0)
+  batch (
+    giveth:claim
+    giveth:claim
+    giveth:stake max
+  )
+  sim:expect @bool(@giveth:claimable(@me) == 0)
+  sim:expect @bool(@giveth:staked() > 0)
+)`,
+      validate: () => {},
+    },
+    {
       name: "claims a GIVstream allocation inside sim:fork",
       timeout: 30000,
       script: `load sim

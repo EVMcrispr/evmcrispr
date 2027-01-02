@@ -1,10 +1,10 @@
 import { parseFieldInput } from "@evmcrispr/module-circom";
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import { isRuntimeValue, smartValueElement } from "@evmcrispr/sdk/onchain";
 import type Semaphore from "..";
 import { parseGroupId, requireSemaphore } from "../utils/semaphore";
 
-export default defineCommand<Semaphore>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "add-member",
   description:
@@ -19,13 +19,18 @@ export default defineCommand<Semaphore>({
     { name: "to", type: "keyword" },
     { name: "group", type: "number", runtime: true, description: "Group id" },
   ],
-  async run(module, { commitment, group }, { report }) {
+  async run(module: Semaphore, { commitment, group }, { report }) {
     const { address } = await requireSemaphore(module);
     const groupId = isRuntimeValue(group) ? group : parseGroupId(group);
     if (isRuntimeValue(commitment) && /\[\]$/.test(commitment.abiType.type)) {
       return report
         .task(
-          words`Add ${Array.isArray(commitment) ? `${commitment.length} members` : "a member"} to group ${groupId}`,
+          phrase("Add $members to group $group", {
+            members: Array.isArray(commitment)
+              ? `${commitment.length} members`
+              : "a member",
+            group: groupId,
+          }),
         )
         .send(
           "add to the group",
@@ -51,7 +56,12 @@ export default defineCommand<Semaphore>({
       );
       return report
         .task(
-          words`Add ${Array.isArray(commitment) ? `${commitment.length} members` : "a member"} to group ${groupId}`,
+          phrase("Add $members to group $group", {
+            members: Array.isArray(commitment)
+              ? `${commitment.length} members`
+              : "a member",
+            group: groupId,
+          }),
         )
         .send(
           "add to the group",
@@ -64,7 +74,12 @@ export default defineCommand<Semaphore>({
     }
     return report
       .task(
-        words`Add ${Array.isArray(commitment) ? `${commitment.length} members` : "a member"} to group ${groupId}`,
+        phrase("Add $members to group $group", {
+          members: Array.isArray(commitment)
+            ? `${commitment.length} members`
+            : "a member",
+          group: groupId,
+        }),
       )
       .send(
         "add to the group",

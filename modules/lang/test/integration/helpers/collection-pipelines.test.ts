@@ -1,3 +1,4 @@
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import "../../setup";
 import { beforeAll, expect, test } from "bun:test";
 import { encodeResolve } from "@evmcrispr/sdk/onchain";
@@ -38,11 +39,11 @@ test("generic pipelines preserve ABI results and measure encoding overhead", asy
       `@reverse!(@filter!(@map!(${source}::{items()(string[])} @duplicate!) @keep!))`,
       {
         module: "lang",
-        preamble: `def @duplicate! "$x: string -> string" @str.concat!($x $x)
-def @keep! "$x: string -> bool" @bool!(@str.len!($x) > 0)`,
+        preamble: `def @duplicate! "$x!: string -> string" @str.concat!($x! $x!)
+def @keep! "$x!: string -> bool" @bool!(@str.len!($x!) > 0)`,
       },
     );
-    if (operand.kind !== "call") throw new Error("expected call");
+    if (!isRuntimeValue(operand)) throw new Error("expected call");
     expect(operand.collection?.transport).toBe("abi");
     const call = { to: ctx.core, data: encodeResolve(operand.param) };
     const { data } = await client.call(call);

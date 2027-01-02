@@ -1,10 +1,10 @@
-import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, phrase } from "@evmcrispr/sdk";
 import { isAddressEqual } from "viem";
 import type Cow from "..";
 import { resolveReference } from "../twap/reference";
 import { resolveTwap } from "../twap/registry";
 
-export default defineCommand<Cow>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason: "The concrete order identifies its hash and settlement contract.",
@@ -19,7 +19,7 @@ export default defineCommand<Cow>({
       description: "Order hash bound by cow:twap",
     },
   ],
-  async run(module, { order }, { report }) {
+  async run(module: Cow, { order: { value: order } }, { report }) {
     const ref = await resolveReference(module, order);
     const provider = await resolveTwap(module, ref.provider);
     if ((await module.getChainId()) !== ref.chainId)
@@ -31,7 +31,7 @@ export default defineCommand<Cow>({
         `TWAP is cancelled by the Safe that owns it, ${ref.owner}: run twap-cancel inside its safe:execute`,
       );
     return report
-      .task(words`Cancel the TWAP ${ref.orderHash}`)
+      .task(phrase("Cancel the TWAP $hash", { hash: ref.orderHash }))
       .send("cancel the order", provider.cancel(ref.orderHash), {
         noun: "cancellation",
       });

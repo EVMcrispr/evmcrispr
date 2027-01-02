@@ -1,13 +1,13 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
-import { lensedDataOperand } from "@evmcrispr/sdk/onchain";
 import {
-  chainArgWithLens,
-  requireBytesLike,
-} from "@evmcrispr/sdk/onchain/compiler";
+  defineHelper,
+  ErrorException,
+  bytes as evmlBytes,
+  wholeBytes,
+} from "@evmcrispr/sdk";
 import type Lang from "..";
-import { byteIndex, byteRangeParam } from "../utils/byteIndex";
+import { byteIndex, byteRange } from "../utils/byteIndex";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "bytes.slice",
   description: "Extract a byte range from a bytes value.",
   returnType: "bytes",
@@ -30,11 +30,11 @@ export default defineHelper<Lang>({
       optional: true,
     },
   ],
-  async run(_, { value, start, end }) {
+  async run(_: Lang, { value: { value }, start, end }) {
     const s = byteIndex(start);
     const e = end !== undefined ? byteIndex(end) : undefined;
-    const bytes = String(value).slice(2).match(/.{2}/g) ?? [];
-    return `0x${bytes.slice(s, e).join("")}`;
+    const bytes = wholeBytes(value).slice(2).match(/.{2}/g) ?? [];
+    return evmlBytes(`0x${bytes.slice(s, e).join("")}`);
   },
   compile: async (ctx, node) => {
     if (node.args.length < 2 || node.args.length > 3) {
@@ -42,20 +42,6 @@ export default defineHelper<Lang>({
         "@bytes.slice! expects (call start end?), e.g. @bytes.slice!($oracle::!{blob()(bytes)} 0 4)",
       );
     }
-    const arg = await chainArgWithLens(ctx, "bytes.slice!", node.args[0]);
-    requireBytesLike(arg, "bytes.slice!");
-    const source = lensedDataOperand(ctx, arg);
-    return {
-      kind: "call",
-      param: await byteRangeParam(
-        ctx,
-        source,
-        node.args[1],
-        node.args[2],
-        false,
-        false,
-      ),
-      cat: "Bytes",
-    };
+    return byteRange(ctx, node, "bytes.slice!");
   },
 });

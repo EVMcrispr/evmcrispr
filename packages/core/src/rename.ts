@@ -6,6 +6,8 @@ import type {
 } from "@evmcrispr/sdk";
 import { NodeType, parseImportList } from "@evmcrispr/sdk";
 import type { Position } from "@evmcrispr/sdk/host";
+import { isLoadCommand, lineHelpers } from "./astWalk";
+import { inlineScopes } from "./definitions";
 import { parseScript } from "./parsers/script";
 
 // ---------------------------------------------------------------------------
@@ -38,8 +40,8 @@ export interface RenameRange {
 
 export type RenameResult = { edits: RenameEdit[] } | { error: string };
 
-const COMMAND_NAME_RE = /^[a-zA-Z-]{1,63}!?$/;
-const HELPER_NAME_RE = /^(?!-|\.)[a-zA-Z0-9_\-.]+!?$/;
+const COMMAND_NAME_RE = /^[a-zA-Z-]{1,63}(?<!-)$/;
+const HELPER_NAME_RE = /^(?!-|\.)[a-zA-Z0-9_\-.]+(?<!-|\.)!?$/;
 
 interface ImportEntryTarget {
   kind: "command" | "helper";
@@ -51,34 +53,35 @@ interface ImportEntryTarget {
 
 interface ScriptIndex {
   commands: CommandExpressionNode[];
+  scopes: ReturnType<typeof inlineScopes>;
   /** All import entries across every load line. */
   entries: ImportEntryTarget[];
-  /** Import-list element nodes, so usage scans can skip them. */
-  listElements: Set<Node>;
 }
 
 function indexScript(script: string): ScriptIndex | undefined {
   let commands: CommandExpressionNode[];
   try {
-    commands = parseScript(script).ast.getAllCommandsUntilLine(
-      Number.POSITIVE_INFINITY,
-    );
+    const { ast, errors } = parseScript(script);
+    // Error recovery can drop uses, leaving them bound to the old name.
+    if (errors.length) return undefined;
+    commands = ast.getAllCommandsUntilLine(Number.POSITIVE_INFINITY);
   } catch {
     return undefined;
   }
 
   const entries: ImportEntryTarget[] = [];
-  const listElements = new Set<Node>();
+  const bindings = new Set<string>();
 
   for (const c of commands) {
-    if ((c.module ?? "std") !== "std" || c.name !== "load") continue;
+    if (!isLoadCommand(c)) continue;
     const listNode = c.args[1];
     if (listNode?.type !== NodeType.ArrayExpression) continue;
-    for (const el of (listNode as ArrayExpressionNode).elements) {
-      listElements.add(el);
-    }
     const parsed = parseImportList(listNode as ArrayExpressionNode);
+    if (parsed.errors.length) return undefined;
     for (const entry of parsed.entries) {
+      const binding = `${entry.kind}:${entry.boundName}`;
+      if (bindings.has(binding)) return undefined;
+      bindings.add(binding);
       entries.push({
         kind: entry.kind,
         sourceName: entry.sourceName,
@@ -88,7 +91,7 @@ function indexScript(script: string): ScriptIndex | undefined {
     }
   }
 
-  return { commands, entries, listElements };
+  return { commands, entries, scopes: inlineScopes(commands) };
 }
 
 function within(node: Node, line: number, col: number): boolean {
@@ -132,33 +135,6 @@ function helperNameRange(
   };
 }
 
-function collectHelperNodes(node: Node, out: HelperFunctionNode[]): void {
-  switch (node.type) {
-    case NodeType.HelperFunctionExpression: {
-      const h = node as HelperFunctionNode;
-      out.push(h);
-      for (const a of h.args) collectHelperNodes(a, out);
-      break;
-    }
-    case NodeType.ArrayExpression:
-      for (const el of (node as ArrayExpressionNode).elements) {
-        collectHelperNodes(el, out);
-      }
-      break;
-    case NodeType.CallExpression: {
-      const call = node as any;
-      collectHelperNodes(call.target, out);
-      for (const a of call.args) collectHelperNodes(a, out);
-      break;
-    }
-    case NodeType.NamedArg:
-      collectHelperNodes((node as any).value as Node, out);
-      break;
-    default:
-      break;
-  }
-}
-
 interface ResolvedTarget {
   entry: ImportEntryTarget;
   /** Span of the token under the cursor (usage name or list entry). */
@@ -199,21 +175,16 @@ function resolveTarget(
   );
 
   for (const c of index.commands) {
-    if (!c.module && byCommand.has(c.name)) {
+    const local = index.scopes.get(c);
+    if (!c.module && !local?.commands[c.name] && byCommand.has(c.name)) {
       const r = commandNameRange(c);
       if (r && line === r.line && col >= r.startCol && col < r.endCol) {
         return { entry: byCommand.get(c.name)!, tokenRange: r };
       }
     }
-    const helpers: HelperFunctionNode[] = [];
-    for (const arg of c.args) {
-      if (arg.type === NodeType.BlockExpression) continue;
-      collectHelperNodes(arg, helpers);
-    }
-    for (const opt of c.opts) collectHelperNodes(opt.value, helpers);
-    for (const h of helpers) {
-      if (h.module || index.listElements.has(h)) continue;
-      if (!byHelper.has(h.name)) continue;
+    for (const h of lineHelpers(c)) {
+      if (h.module) continue;
+      if (local?.helpers[h.name] || !byHelper.has(h.name)) continue;
       const r = helperNameRange(h);
       if (r && line === r.line && col >= r.startCol && col < r.endCol) {
         return { entry: byHelper.get(h.name)!, tokenRange: r };
@@ -255,9 +226,11 @@ export function getRenameEdits(
   }
   const target = resolved.entry;
 
-  const cleanName = newName.startsWith("@") ? newName.slice(1) : newName;
+  let cleanName = newName.startsWith("@") ? newName.slice(1) : newName;
+  const live = target.boundName.endsWith("!");
+  if (live && !cleanName.endsWith("!")) cleanName += "!";
   const nameRe = target.kind === "command" ? COMMAND_NAME_RE : HELPER_NAME_RE;
-  if (!nameRe.test(cleanName) || cleanName.endsWith("-")) {
+  if (!nameRe.test(cleanName) || cleanName.endsWith("!") !== live) {
     return {
       error:
         target.kind === "command"
@@ -271,6 +244,7 @@ export function getRenameEdits(
   if (collides) {
     return { error: `"${cleanName}" is already bound by another import.` };
   }
+  if (cleanName === target.boundName) return { edits: [] };
 
   const edits: RenameEdit[] = [];
 
@@ -294,7 +268,24 @@ export function getRenameEdits(
 
   // 2. Rewrite every unqualified usage of the bound name.
   for (const c of index.commands) {
-    if (target.kind === "command" && !c.module && c.name === target.boundName) {
+    const local = index.scopes.get(c);
+    const definition =
+      (c.module ?? "std") === "std" && c.name === "def" ? c.args[0] : undefined;
+    if (
+      target.kind === "command" &&
+      ((!c.module && c.name === cleanName) ||
+        (definition?.type === NodeType.Bareword &&
+          definition.value === cleanName))
+    )
+      return {
+        error: `Command "${cleanName}" is already used in this script.`,
+      };
+    if (
+      target.kind === "command" &&
+      !c.module &&
+      !local?.commands[c.name] &&
+      c.name === target.boundName
+    ) {
       const r = commandNameRange(c);
       if (r) {
         edits.push({
@@ -306,15 +297,16 @@ export function getRenameEdits(
       }
     }
     if (target.kind === "helper") {
-      const helpers: HelperFunctionNode[] = [];
-      for (const arg of c.args) {
-        if (arg.type === NodeType.BlockExpression) continue;
-        collectHelperNodes(arg, helpers);
-      }
-      for (const opt of c.opts) collectHelperNodes(opt.value, helpers);
-      for (const h of helpers) {
-        if (h.module || index.listElements.has(h)) continue;
-        if (h.name !== target.boundName) continue;
+      for (const h of lineHelpers(c)) {
+        if (h.module) continue;
+        if (
+          h.name === cleanName ||
+          (h === definition && h.name === `${cleanName}!`)
+        )
+          return {
+            error: `Helper "@${cleanName}" is already used in this script.`,
+          };
+        if (h.name !== target.boundName || local?.helpers[h.name]) continue;
         const r = helperNameRange(h);
         if (r) {
           edits.push({

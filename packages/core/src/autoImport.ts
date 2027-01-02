@@ -6,6 +6,8 @@ import type {
 } from "@evmcrispr/sdk";
 import { NodeType, parseImportList } from "@evmcrispr/sdk";
 import type { ModuleData } from "@evmcrispr/sdk/host";
+import { isLoadCommand, lineHelpers, loadedAs } from "./astWalk";
+import { inlineScopes } from "./definitions";
 import { parseScript } from "./parsers/script";
 import type { RenameEdit } from "./rename";
 
@@ -55,6 +57,7 @@ interface TokenRange {
 }
 
 interface Candidate {
+  local?: ModuleData;
   kind: "command" | "helper";
   module: string;
   name: string;
@@ -74,29 +77,9 @@ export function collectQualifiedModules(script: string): string[] {
   } catch {
     return [];
   }
-  const visitHelpers = (node: Node): void => {
-    if (node.type === NodeType.HelperFunctionExpression) {
-      const h = node as HelperFunctionNode;
-      if (h.module) found.add(h.module);
-      for (const a of h.args) visitHelpers(a);
-    } else if (node.type === NodeType.ArrayExpression) {
-      for (const el of (node as ArrayExpressionNode).elements) {
-        visitHelpers(el);
-      }
-    } else if (node.type === NodeType.CallExpression) {
-      const call = node as any;
-      visitHelpers(call.target);
-      for (const a of call.args) visitHelpers(a);
-    } else if (node.type === NodeType.NamedArg) {
-      visitHelpers((node as any).value as Node);
-    }
-  };
   for (const c of commands) {
     if (c.module) found.add(c.module);
-    for (const arg of c.args) {
-      if (arg.type !== NodeType.BlockExpression) visitHelpers(arg);
-    }
-    for (const opt of c.opts) visitHelpers(opt.value);
+    for (const h of lineHelpers(c)) if (h.module) found.add(h.module);
   }
   found.delete("std");
   return [...found];
@@ -111,10 +94,6 @@ function touches(token: TokenRange, regions: NormalizationRegion[]): boolean {
   });
 }
 
-function isLoadCommand(c: CommandExpressionNode): boolean {
-  return (c.module ?? "std") === "std" && c.name === "load";
-}
-
 function isDefCommand(c: CommandExpressionNode): boolean {
   return (c.module ?? "std") === "std" && c.name === "def";
 }
@@ -123,7 +102,8 @@ function isDefCommand(c: CommandExpressionNode): boolean {
  * Compute the text edits that normalize qualified names written inside
  * `regions` (whole script when omitted) to unqualified spellings backed by
  * load import-list entries. Returns an empty list when there is nothing
- * safe to normalize or the script doesn't parse.
+ * safe to normalize. A partial parse may still identify a qualified name
+ * but cannot establish that an import is unused.
  */
 export function getAutoImportEdits(
   script: string,
@@ -131,10 +111,19 @@ export function getAutoImportEdits(
   regions?: NormalizationRegion[],
 ): RenameEdit[] {
   let commands: CommandExpressionNode[];
+  let lastTopLevelLoadLine = 0;
+  let canPrune: boolean;
   try {
-    commands = parseScript(script).ast.getAllCommandsUntilLine(
-      Number.POSITIVE_INFINITY,
-    );
+    const { ast, errors } = parseScript(script);
+    // Error recovery can omit a whole usage while the user is typing it.
+    // Pruning against that partial tree would lose an import or its alias.
+    canPrune = errors.length === 0;
+    commands = ast.getAllCommandsUntilLine(Number.POSITIVE_INFINITY);
+    // Insert after the leading loads, never inside a block or after a use.
+    for (const command of ast.body) {
+      if (!isLoadCommand(command) || !command.loc) break;
+      lastTopLevelLoadLine = command.loc.end.line;
+    }
   } catch {
     return [];
   }
@@ -152,33 +141,39 @@ export function getAutoImportEdits(
     }[];
   }
   const loads = new Map<string, LoadInfo>();
+  const external = new Set<string>();
+  const scopes = inlineScopes(commands);
   const defCommands = new Set<string>();
   const defHelpers = new Set<string>();
-  const importListNodes = new Set<Node>();
 
   for (const c of commands) {
     if (isLoadCommand(c)) {
-      const moduleName = c.args[0]?.value as string | undefined;
-      if (!moduleName) continue;
+      const rawName = c.args[0]?.value;
+      const moduleName = loadedAs(rawName);
+      if (!moduleName || loads.has(moduleName)) return [];
+      if (c.opts.some((opt) => opt.name === "from")) external.add(moduleName);
       const listArg = c.args[1];
       const listNode =
         listArg?.type === NodeType.ArrayExpression
           ? (listArg as ArrayExpressionNode)
           : undefined;
-      if (listNode) importListNodes.add(listNode);
       const listLoc =
         listNode?.loc ??
         (listArg?.type === NodeType.DestructurePattern
           ? listArg.loc
           : undefined);
-      const entries = listNode ? parseImportList(listNode).entries : [];
+      const parsed = listNode && parseImportList(listNode);
+      if (parsed?.errors.length) return [];
+      const entries = parsed?.entries ?? [];
       loads.set(moduleName, { node: c, listLoc, entries });
     } else if (isDefCommand(c)) {
       const nameNode = c.args[0];
       if (nameNode?.type === NodeType.Bareword) {
         defCommands.add(nameNode.value as string);
       } else if (nameNode?.type === NodeType.HelperFunctionExpression) {
-        defHelpers.add((nameNode as HelperFunctionNode).name);
+        const name = (nameNode as HelperFunctionNode).name;
+        defHelpers.add(name);
+        if (name.endsWith("!")) defHelpers.add(name.slice(0, -1));
       }
     }
   }
@@ -186,33 +181,6 @@ export function getAutoImportEdits(
   // ---- unqualified usages (what the import lists must keep supporting) ----
   const usedCommands = new Set<string>();
   const usedHelpers = new Set<string>();
-
-  const collectHelperUsages = (node: Node): void => {
-    if (importListNodes.has(node)) return;
-    if (node.type === NodeType.HelperFunctionExpression) {
-      const h = node as HelperFunctionNode;
-      if (!h.module) usedHelpers.add(h.name);
-      for (const a of h.args) collectHelperUsages(a);
-    } else if (node.type === NodeType.ArrayExpression) {
-      for (const el of (node as ArrayExpressionNode).elements) {
-        collectHelperUsages(el);
-      }
-    } else if (node.type === NodeType.CallExpression) {
-      const call = node as any;
-      collectHelperUsages(call.target);
-      for (const a of call.args) collectHelperUsages(a);
-    } else if (node.type === NodeType.NamedArg) {
-      collectHelperUsages((node as any).value as Node);
-    }
-  };
-
-  for (const c of commands) {
-    if (!c.module) usedCommands.add(c.name);
-    for (const arg of c.args) {
-      if (arg.type !== NodeType.BlockExpression) collectHelperUsages(arg);
-    }
-    for (const opt of c.opts) collectHelperUsages(opt.value);
-  }
 
   const boundNameTaken = (
     kind: "command" | "helper",
@@ -239,39 +207,11 @@ export function getAutoImportEdits(
   // ---- candidate qualified tokens ----------------------------------------
   const candidates: Candidate[] = [];
 
-  const addHelperCandidates = (node: Node): void => {
-    if (importListNodes.has(node)) return;
-    if (node.type === NodeType.HelperFunctionExpression) {
-      const h = node as HelperFunctionNode;
-      if (h.module && h.loc) {
-        candidates.push({
-          kind: "helper",
-          module: h.module,
-          name: h.name,
-          token: {
-            line: h.loc.start.line,
-            startCol: h.loc.start.col,
-            endCol: h.loc.start.col + 1 + h.module.length + 1 + h.name.length,
-          },
-        });
-      }
-      for (const a of h.args) addHelperCandidates(a);
-    } else if (node.type === NodeType.ArrayExpression) {
-      for (const el of (node as ArrayExpressionNode).elements) {
-        addHelperCandidates(el);
-      }
-    } else if (node.type === NodeType.CallExpression) {
-      const call = node as any;
-      addHelperCandidates(call.target);
-      for (const a of call.args) addHelperCandidates(a);
-    } else if (node.type === NodeType.NamedArg) {
-      addHelperCandidates((node as any).value as Node);
-    }
-  };
-
   for (const c of commands) {
+    const local = scopes.get(c);
     if (c.module && c.loc) {
       candidates.push({
+        local,
         kind: "command",
         module: c.module,
         name: c.name,
@@ -282,10 +222,23 @@ export function getAutoImportEdits(
         },
       });
     }
-    for (const arg of c.args) {
-      if (arg.type !== NodeType.BlockExpression) addHelperCandidates(arg);
+    if (!c.module) usedCommands.add(c.name);
+    for (const h of lineHelpers(c)) {
+      if (!h.module) usedHelpers.add(h.name);
+      if (h.module && h.loc) {
+        candidates.push({
+          local,
+          kind: "helper",
+          module: h.module,
+          name: h.name,
+          token: {
+            line: h.loc.start.line,
+            startCol: h.loc.start.col,
+            endCol: h.loc.start.col + 1 + h.module.length + 1 + h.name.length,
+          },
+        });
+      }
     }
-    for (const opt of c.opts) addHelperCandidates(opt.value);
   }
 
   // ---- decide rewrites -----------------------------------------------------
@@ -299,7 +252,7 @@ export function getAutoImportEdits(
   const additions = new Map<string, ListEntry[]>();
   /** Bound names claimed by additions queued in this pass, per kind. */
   const queuedBound = { command: new Set<string>(), helper: new Set<string>() };
-  /** module → source name → bound name queued in this pass (for dedupe). */
+  /** module → source spelling (including @) → bound name. */
   const queuedByModule = new Map<string, Map<string, string>>();
 
   /** `aragonos` → `Aragonos`, `access-control` → `AccessControl`. */
@@ -309,12 +262,22 @@ export function getAutoImportEdits(
       .map((s) => (s ? s[0].toUpperCase() + s.slice(1) : s))
       .join("");
 
-  const stdHas = (kind: "command" | "helper", name: string): boolean => {
-    const std = moduleData("std");
+  const exportsName = (
+    module: string,
+    kind: Candidate["kind"],
+    name: string,
+  ) => {
+    // A file can bind a registry name without exporting the same names.
+    if (external.has(module)) return false;
+    const data = moduleData(module);
+    if (!data) return false;
     return kind === "command"
-      ? !!std?.commands[name]
-      : !!std?.helpers[name] || std?.constants?.[name] !== undefined;
+      ? Object.hasOwn(data.commands, name)
+      : Object.hasOwn(data.helpers, name) ||
+          (!!data.constants && Object.hasOwn(data.constants, name));
   };
+  const stdHas = (kind: Candidate["kind"], name: string) =>
+    exportsName("std", kind, name);
 
   /** A bound name is free when nothing else means it: no import, no def,
    *  no same-kind std export it would shadow, nothing queued this pass. */
@@ -339,20 +302,22 @@ export function getAutoImportEdits(
       continue;
     }
 
-    const data = moduleData(cand.module);
-    if (!data) continue;
-    const exists =
-      cand.kind === "command"
-        ? !!data.commands[cand.name]
-        : !!data.helpers[cand.name] ||
-          data.constants?.[cand.name] !== undefined;
-    if (!exists) continue;
+    if (!exportsName(cand.module, cand.kind, cand.name)) continue;
 
     // Already imported (possibly renamed): rewrite to the bound name.
+    const load = loads.get(cand.module);
+    if (load?.node.loc && load.node.loc.end.line >= cand.token.line) continue;
     const existing = existingImport(cand.kind, cand.module, cand.name);
-    const queuedForSource = queuedByModule.get(cand.module)?.get(cand.name);
+    const source = cand.kind === "helper" ? `@${cand.name}` : cand.name;
+    const queuedForSource = queuedByModule.get(cand.module)?.get(source);
     const bound = existing ?? queuedForSource;
     if (bound) {
+      if (
+        cand.kind === "helper"
+          ? cand.local?.helpers[bound]
+          : cand.local?.commands[bound]
+      )
+        continue;
       edits.push({
         line: cand.token.line,
         startCol: cand.token.startCol,
@@ -365,13 +330,20 @@ export function getAutoImportEdits(
       continue;
     }
 
+    // A single-line edit cannot add a binding to a multi-line list.
+    if (load?.listLoc && load.listLoc.start.line !== load.listLoc.end.line)
+      continue;
+
     // Pick the bound name: the export's own name when free; otherwise
     // rename it to name + PascalCase(module) — `act` taken (by std, an
     // import, or a `def`) becomes `act>actAragonos`. When even that is
     // taken, keep the token qualified.
     let boundName = cand.name;
     if (!isFree(cand.kind, boundName)) {
-      const fallback = `${cand.name}${pascalModule(cand.module)}`;
+      const fallback = cand.name.replace(
+        /!?$/,
+        (mark) => pascalModule(cand.module) + mark,
+      );
       if (!isFree(cand.kind, fallback)) continue;
       boundName = fallback;
     }
@@ -389,7 +361,7 @@ export function getAutoImportEdits(
     additions.set(cand.module, queued);
     queuedBound[cand.kind].add(boundName);
     const perModule = queuedByModule.get(cand.module) ?? new Map();
-    perModule.set(cand.name, boundName);
+    perModule.set(source, boundName);
     queuedByModule.set(cand.module, perModule);
   }
 
@@ -402,12 +374,7 @@ export function getAutoImportEdits(
     kind: "command" | "helper",
     name: string,
   ): string[] =>
-    [...loads.keys()].filter((m) => {
-      const d = moduleData(m);
-      return kind === "command"
-        ? !!d?.commands[name]
-        : !!d?.helpers[name] || d?.constants?.[name] !== undefined;
-    });
+    [...loads.keys()].filter((module) => exportsName(module, kind, name));
 
   for (const kind of ["command", "helper"] as const) {
     const used = kind === "command" ? usedCommands : usedHelpers;
@@ -433,13 +400,6 @@ export function getAutoImportEdits(
   // dropped, queued additions are merged in, and a changed list is rewritten
   // sorted — commands first, then helpers, each alphabetically. Lists whose
   // membership didn't change keep their spelling untouched.
-  let lastTopLevelLoadLine = 0;
-  for (const c of commands) {
-    if (isLoadCommand(c) && c.loc) {
-      lastTopLevelLoadLine = Math.max(lastTopLevelLoadLine, c.loc.end.line);
-    }
-  }
-
   const entryText = (e: ListEntry): string => {
     const rename = e.boundName !== e.sourceName;
     return e.kind === "command"
@@ -461,8 +421,10 @@ export function getAutoImportEdits(
   for (const module of new Set([...loads.keys(), ...additions.keys()])) {
     const info = loads.get(module);
     const adds = additions.get(module) ?? [];
-    const kept = (info?.entries ?? []).filter((e) =>
-      (e.kind === "command" ? usedCommands : usedHelpers).has(e.boundName),
+    const kept = (info?.entries ?? []).filter(
+      (e) =>
+        !canPrune ||
+        (e.kind === "command" ? usedCommands : usedHelpers).has(e.boundName),
     );
     const removed = (info?.entries.length ?? 0) - kept.length;
     if (!adds.length && removed === 0) continue;

@@ -2,6 +2,23 @@ import { formatGwei, formatUnits } from "viem";
 import { ErrorException } from "../errors";
 import { viemChainById } from "./chains";
 
+/** The first price from a single-block eth_feeHistory is the block's own.
+ * The next one is a forecast. A moving or mismatched answer prices neither. */
+export function blobFeeFromHistory(
+  history: unknown,
+  number: bigint,
+): bigint | undefined {
+  if (!history || typeof history !== "object") return;
+  const { oldestBlock, baseFeePerBlobGas } = history as Record<string, unknown>;
+  const fee = Array.isArray(baseFeePerBlobGas)
+    ? baseFeePerBlobGas[0]
+    : undefined;
+  const quantity = (v: unknown): v is string =>
+    typeof v === "string" && /^0x[0-9a-f]{1,64}$/i.test(v);
+  if (quantity(oldestBlock) && BigInt(oldestBlock) === number && quantity(fee))
+    return BigInt(fee) || undefined;
+}
+
 /** The fees a transaction says it pays (EIP-1559), either of them optional. */
 export interface FeeFields {
   maxFeePerGas?: bigint;

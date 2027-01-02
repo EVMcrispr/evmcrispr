@@ -1,10 +1,10 @@
-import { defineHelper } from "@evmcrispr/sdk";
+import { bytes, defineHelper } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { getSafeNonce } from "../utils";
 import { safeUint } from "../utils/offline";
 import { getQueuedTransactions } from "../utils/txService";
 
-export default defineHelper<Safe>({
+export default defineHelper({
   name: "queue",
   description:
     "safeTxHashes of the trusted transactions queued on the Safe Transaction Service that can still execute (not executed, at the on-chain nonce or later), in nonce order, or with nonce:<n> only those at that nonce.",
@@ -25,7 +25,9 @@ export default defineHelper<Safe>({
       description: "`nonce:<n>` — only the transactions queued at this nonce",
     },
   ],
-  async run(module, { safe, nonce }) {
+  async run(module: Safe, { safe: safeArg, nonce }) {
+    const safe = safeArg?.value;
+
     const address = await module.resolveSafe(safe);
     const chainNonce = await getSafeNonce(await module.getClient(), address);
     const only = nonce === undefined ? undefined : safeUint(nonce, "nonce");
@@ -38,6 +40,6 @@ export default defineHelper<Safe>({
     );
     return queued
       .filter((t) => only === undefined || BigInt(t.nonce) === only)
-      .map((t) => t.safeTxHash);
+      .map((t) => bytes(t.safeTxHash));
   },
 });

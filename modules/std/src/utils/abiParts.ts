@@ -1,22 +1,24 @@
-import type { Node } from "@evmcrispr/sdk";
+import type { Node, Value } from "@evmcrispr/sdk";
 import {
+  bytes,
   coerceAbiValue,
   ErrorException,
   encodeParams,
-  NodeType,
 } from "@evmcrispr/sdk";
-import type { BytesPart, CompileCtx } from "@evmcrispr/sdk/onchain";
+import type { BytesPart, CompileCtx, Scalar } from "@evmcrispr/sdk/onchain";
 import {
   canonicalBytesParam,
-  compileOperand,
   guardAbiInteger,
-  isBangHelperNode,
+  isLiveArg,
+  isRuntimeValue,
+  kindOf,
   wordPartParam,
 } from "@evmcrispr/sdk/onchain";
 import {
   buildCall,
   canonicalArgSpec,
   compileArgSpecs,
+  compileTypedOperand,
   encodeValuesParam,
   formatReturnTuple,
   opCallParam,
@@ -24,8 +26,8 @@ import {
 import {
   type AbiFunction,
   type AbiParameter,
-  encodeAbiParameters,
   encodePacked,
+  type Hex,
   parseAbiItem,
 } from "viem";
 
@@ -61,32 +63,69 @@ export function packedWidth(t: string): { start: bigint; len: bigint } | null {
 
 const isDynamicBytesLike = (t: string) => t === "string" || t === "bytes";
 
-export const isLiveNode = (n: Node): boolean =>
-  n.type === NodeType.CallExpression || isBangHelperNode(n);
-
 /** Coerce an interpreted constant for viem's encoders. */
-export function toPackedValue(type: string, v: unknown): unknown {
+function toPackedValue(type: string, v: unknown): unknown {
   return coerceAbiValue({ type } as AbiParameter, v);
 }
 
-/**
- * Build the concat parts for one encoder call. `types` are canonical
- * Solidity type strings, one per value node. In `packed` mode a value's
- * packed bytes are appended directly; in `head` mode every value —
- * constant or live — must be an elementary static type contributing its
- * full 32-byte head word. `prefix` (hex span, no 0x) seeds the first
- * constant run — the selector of an encoded call.
- */
+export function packedEncoding(
+  types: readonly string[],
+  values: readonly unknown[],
+): Hex {
+  const resolved = types.map((type, i) => toPackedValue(type, values[i]));
+  return encodePacked(types as never, resolved as never);
+}
+
+type Encoder = "abi.encode!" | "abi.encodeCall!" | "abi.encodePacked!";
+
+export async function encodingDescriptor(
+  ctx: CompileCtx,
+  helper: Encoder,
+  node: Node | undefined,
+): Promise<string> {
+  if (!node || isLiveArg(ctx, node)) {
+    const what = helper === "abi.encodeCall!" ? "signature" : "type list";
+    throw new ErrorException(`@${helper} ${what} must be a constant string`);
+  }
+  return String(await ctx.interpreters.interpretNode(node));
+}
+
+/** Check arity before dispatch. A mixed call leaves every node to its live encoder. */
+export async function constantEncoding(
+  ctx: CompileCtx,
+  helper: Encoder,
+  count: number,
+  nodes: readonly Node[],
+  encode: (values: Value[]) => Hex,
+): Promise<Scalar | undefined> {
+  if (nodes.length !== count) {
+    const what = helper === "abi.encodeCall!" ? "argument" : "value";
+    throw new ErrorException(
+      `@${helper} expected ${count} ${what}(s), got ${nodes.length}`,
+    );
+  }
+  if (nodes.some((node) => isLiveArg(ctx, node))) return undefined;
+
+  const values: Value[] = [];
+  for (const node of nodes)
+    values.push(await ctx.interpreters.interpretNode(node));
+  try {
+    return bytes(encode(values));
+  } catch (err) {
+    const prefix = helper === "abi.encodePacked!" ? "failed: " : "";
+    throw new ErrorException(`@${helper} ${prefix}${(err as Error).message}`);
+  }
+}
+
+/** Pack live values from their source word and merge runs of constants. */
 export async function buildAbiParts(
   ctx: CompileCtx,
   types: readonly string[],
   valueNodes: readonly Node[],
-  mode: "packed" | "head",
-  helper: string,
-  prefix = "",
 ): Promise<BytesPart[]> {
+  const helper = "abi.encodePacked!";
   const parts: BytesPart[] = [];
-  let constRun: string | null = prefix === "" ? null : prefix;
+  let constRun: string | null = null;
   const flushConstRun = () => {
     if (constRun !== null) {
       parts.push(`0x${constRun}`);
@@ -98,22 +137,13 @@ export async function buildAbiParts(
     const t = types[i];
     const width = packedWidth(t);
     const node = valueNodes[i];
-    const live = isLiveNode(node);
-
-    if (mode === "head" && width === null) {
-      throw new ErrorException(
-        `@${helper} can only encode elementary static types on-chain — a \`${t}\` value re-encodes through offsets; keep the whole call constant, or use \`@abi.encodePacked!\` for raw bytes`,
-      );
-    }
+    const live = isLiveArg(ctx, node);
 
     if (!live) {
       const value = await ctx.interpreters.interpretNode(node);
       let encoded: string;
       try {
-        encoded =
-          mode === "packed"
-            ? encodePacked([t] as never, [toPackedValue(t, value)] as never)
-            : encodeAbiParameters([{ type: t }], [toPackedValue(t, value)]);
+        encoded = packedEncoding([t], [value]);
       } catch (err) {
         throw new ErrorException(
           `@${helper} could not encode value ${i + 1} as \`${t}\`: ${
@@ -133,8 +163,8 @@ export async function buildAbiParts(
       );
     }
 
-    const o = await compileOperand(ctx, node);
-    if (o.kind === "const") {
+    const o = await compileTypedOperand(ctx, node);
+    if (!isRuntimeValue(o)) {
       throw new ErrorException(
         `@${helper} could not compile value ${i + 1} — pass it as a plain constant`,
       );
@@ -146,18 +176,31 @@ export async function buildAbiParts(
     }
 
     if (width !== null) {
-      if (o.cat === "String" || o.cat === "Bytes") {
+      if (kindOf(o) === "String" || kindOf(o) === "Bytes") {
         throw new ErrorException(
-          `@${helper} value ${i + 1} resolves a ${o.cat.toLowerCase()} value where \`${t}\` expects a word`,
+          `@${helper} value ${i + 1} resolves a ${kindOf(o).toLowerCase()} value where \`${t}\` expects a word`,
         );
       }
+      // Fixed bytes start at byte zero. An address occupies the last
+      // twenty bytes. The destination alone cannot select the source slice.
+      const source = o.abiType.type;
+      const addressPair =
+        (source === "address" && t === "bytes20") ||
+        (source === "bytes20" && t === "address");
+      if (
+        source !== t &&
+        !addressPair &&
+        !(/^u?int\d*$/.test(t) && /^u?int\d*$/.test(source))
+      )
+        throw new ErrorException(
+          `@${helper} cannot encode live ${source} as ${t}`,
+        );
       flushConstRun();
-      const { start, len } =
-        mode === "packed" ? width : { start: 0n, len: 32n };
+      const { start, len } = addressPair ? packedWidth(source)! : width;
       parts.push({
         param: wordPartParam(
           ctx,
-          guardAbiInteger(ctx, o.param, o.cat, t),
+          guardAbiInteger(ctx, o.param, kindOf(o), t),
           start,
           len,
         ),
@@ -168,7 +211,7 @@ export async function buildAbiParts(
 
     // packed string/bytes: the resolved envelope's payload IS the packed
     // encoding, so the operand rides as a plain live part.
-    if (o.cat !== "String" && o.cat !== "Bytes") {
+    if (o.abiType.type !== "string" && o.abiType.type !== "bytes") {
       throw new ErrorException(
         `@${helper} value ${i + 1} resolves a word where \`${t}\` expects a string/bytes value`,
       );

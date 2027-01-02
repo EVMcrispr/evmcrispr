@@ -4,8 +4,8 @@ import "../../setup.js";
 import {
   type Action,
   type BlockExpressionNode,
+  phrase,
   RevertError,
-  words,
 } from "@evmcrispr/sdk";
 import { EXEC, MINED, runTasks, tx } from "./tasks";
 
@@ -20,7 +20,7 @@ describe("When a task ends", () => {
         go: async ({ report }) => {
           const login = report.task("Sign in");
           await login.ask("sign in", SIGN);
-          login.done(words`Signed in as ${"me"}`);
+          login.done(phrase("Signed in as $who", { who: "me" }));
           await report.task("Donate").ask("donate", tx());
         },
       },

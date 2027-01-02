@@ -10,6 +10,7 @@ import {
   toFunctionSelector,
   toHex,
 } from "viem";
+import { compileArgSpecs, operandNode } from "../../src/onchain/compile";
 import {
   type ArgSpec,
   buildCall,
@@ -27,6 +28,7 @@ import {
 } from "../../src/onchain/erc8211";
 import { EXPRESSIONS_ABI } from "../../src/onchain/expressions";
 import { bytesPayloadParam } from "../../src/onchain/layout";
+import { liveRead } from "../../src/onchain/live";
 import { opSelector } from "../../src/onchain/operators";
 import {
   concatParam,
@@ -52,6 +54,17 @@ const ctx = { core: CORE, operators: OPERATIONS } as unknown as CompileCtx;
 
 const fn = (sig: string): AbiFunction =>
   parseAbiItem(`function ${sig} view returns (uint256)`) as AbiFunction;
+
+it("keeps a precompiled address as a live call argument", async () => {
+  const param = leaf(1);
+  const [arg] = await compileArgSpecs(
+    ctx,
+    [operandNode(liveRead(param, "address"))],
+    fn("balanceOf(address)"),
+    "balanceOf",
+  );
+  expect(arg).toEqual({ kind: "encoded", param });
+});
 
 function leaf(index: number): InputParam {
   const target = padHex(toHex(0xbeef00 + index), { size: 20 });

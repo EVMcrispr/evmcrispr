@@ -1,8 +1,16 @@
-import { defineHelper, ErrorException, NodeType } from "@evmcrispr/sdk";
+import {
+  type CallExpressionNode,
+  defineHelper,
+  ErrorException,
+  NodeType,
+} from "@evmcrispr/sdk";
 import {
   canonicalBytesParam,
   constBigInt,
   isBangHelperNode,
+  isRuntimeValue,
+  lensedDataOperand,
+  liveRead,
   rawParam,
   toWord,
   unwrapBytesParam,
@@ -10,14 +18,15 @@ import {
 import {
   arrayValuesParam,
   canonicalArgSpec,
-  categoryFromAbiType,
-  chainArgWithLens,
   collectionReadParam,
+  compileCallSelection,
   compileCheckedExpr,
   compileOnchainHelper,
   encodeValuesParam,
   formatParamType,
   formatReturnTuple,
+  typedArrayFromOperand,
+  typedArrayFromValue,
 } from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
 import {
@@ -28,7 +37,7 @@ import {
   typedValueOperand,
 } from "../utils/genericCollections";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "at",
   description: "Access an element by index in an array.",
   compileDescription:
@@ -46,7 +55,7 @@ export default defineHelper<Lang>({
       description: "Zero-based index (negative counts from the end)",
     },
   ],
-  async run(_, { value, index }) {
+  async run(_: Lang, { value, index }) {
     const i = Number(indexValue(index));
     const resolved = i < 0 ? value.length + i : i;
 
@@ -64,12 +73,13 @@ export default defineHelper<Lang>({
         "@at! expects (call index), e.g. @at!($safe::!{getOwners()(address[])} 0)",
       );
     }
+    let array: Awaited<ReturnType<typeof arrayArg>>;
     if (isBangHelperNode(node.args[0])) {
       const operand = await compileOnchainHelper(ctx, node.args[0]);
       if (
-        operand.kind === "call" &&
+        isRuntimeValue(operand) &&
         !operand.collection &&
-        operand.abiType?.type === "tuple" &&
+        operand.abiType.type === "tuple" &&
         "components" in operand.abiType
       ) {
         const components = operand.abiType.components;
@@ -78,7 +88,7 @@ export default defineHelper<Lang>({
             "@at! tuple projection currently requires a pair",
           );
         const index = await compileCheckedExpr(ctx, [node.args[1]]);
-        if (index.kind !== "const")
+        if (isRuntimeValue(index))
           throw new ErrorException(
             "@at! a heterogeneous tuple requires a constant index to determine its result type",
           );
@@ -104,30 +114,42 @@ export default defineHelper<Lang>({
           components[Number(lane)],
         );
       }
-    }
-    if (node.args[0].type === NodeType.CallExpression) {
-      const arg = await chainArgWithLens(ctx, "at!", node.args[0]);
+      array = typedArrayFromOperand(ctx, operand, "at!");
+    } else if (node.args[0].type === NodeType.CallExpression) {
+      const arg = await compileCallSelection(
+        ctx,
+        node.args[0] as CallExpressionNode,
+      );
+      if (!arg.path && arg.outputs.length > 1)
+        throw new ErrorException(
+          "@at! needs a single array return value; select one with a lens",
+        );
       const type = arg.terminal ?? arg.outputs[0];
       if (!type || !/\[\d*\]$/.test(type.type))
         throw new ErrorException("@at! needs an array value");
       const element = { ...type, type: type.type.replace(/\[\d*\]$/, "") };
       if (!element.type.startsWith("tuple") && !element.type.includes("[")) {
         const index = await indexParam(ctx, node.args[1]);
-        return {
-          kind: "call",
-          cat: categoryFromAbiType(element.type),
-          abiType: element,
-          param: indexedNav(
+        return liveRead(
+          indexedNav(
             ctx,
             arg.param,
             formatReturnTuple(arg.outputs),
             (arg.path ?? [0]).map(BigInt),
             index,
           ),
-        };
+          element,
+        );
       }
+      array = typedArrayFromValue(
+        ctx,
+        lensedDataOperand(ctx, arg),
+        type,
+        "at!",
+      );
+    } else {
+      array = await arrayArg(ctx, node.args[0], "at!");
     }
-    const array = await arrayArg(ctx, node.args[0], "at!");
     const index = await indexParam(ctx, node.args[1]);
     const element = array.element;
     const scalar =
@@ -150,22 +172,6 @@ export default defineHelper<Lang>({
             index,
           ),
         );
-    return {
-      kind: "call",
-      param,
-      cat:
-        element.type.startsWith("tuple") || element.type.includes("[")
-          ? "Bytes"
-          : categoryFromAbiType(element.type),
-      abiType: element,
-      ...(element.type.endsWith("[]")
-        ? {
-            collection: {
-              element: { ...element, type: element.type.slice(0, -2) },
-              transport: "abi" as const,
-            },
-          }
-        : {}),
-    };
+    return typedValueOperand(param, element);
   },
 });

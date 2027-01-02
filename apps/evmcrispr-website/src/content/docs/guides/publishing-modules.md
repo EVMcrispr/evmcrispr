@@ -14,14 +14,25 @@ A module file contains exactly one `def module <name> ( ... )` command whose
 block contains only `def`s:
 
 ```evml
+# Arithmetic for tokens.
 def module math (
-  def @double "$x: number -> number" @num($x * 2)
+  # Twice a number.
+  def @double [x: number] number @num($x * 2)
 
-  def sendDouble "$token: address $to: address $amount: number" (
+  # Send twice an amount.
+  def sendDouble [
+    token: address
+    to: address
+    amount: number    # in base units, before it is doubled
+  ] (
     exec $token "transfer(address,uint256)" $to @math:double($amount)
   )
 )
 ```
+
+The comments directly above a `def`, and beside its parameters, are what the
+editor shows to whoever loads the module, as plain text and with the module's
+name. Publishing warns of each definition without one.
 
 Module defs run isolated: their `set` bindings are scope-local, they cannot
 read or write `$mod:key` config variables, and nested `def module`s are not

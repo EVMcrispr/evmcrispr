@@ -41,8 +41,8 @@ Read decimals() at assertion time. The symbol resolves to the token
 address at composition time (like the plain face); the native token
 folds to its chain constant at build time.
 
-The token may also be a `::!` call that returns its address: the read
-is then made against whatever address that call returns when the
-assertion runs.
+When a `::!` call returns the token address, the assertion reads the
+decimals at that address. The zero address selects the chain's native
+currency decimals.
 
 #

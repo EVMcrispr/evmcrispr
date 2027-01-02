@@ -1,9 +1,11 @@
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 /** Exercise declared runtime fields using each command's existing successful fixture. */
 
 import { parseScript } from "@evmcrispr/core";
 import {
   BindingsSpace,
   defineHelper,
+  isTagged,
   type Node,
   NodeType,
   Num,
@@ -26,6 +28,12 @@ import { createInterpreter } from "../evml";
 import type { CommandTestConfig } from "./describeCommand";
 
 function live(value: any, type: unknown, salt: `0x${string}`): any {
+  if (isTagged(value)) {
+    if (value.kind !== "Bytes" || type !== "bytes32")
+      type = value.kind.toLowerCase();
+    if (type === "text") type = "string";
+    value = value.value;
+  }
   if (Array.isArray(value)) return value.map((v) => live(v, "any", salt));
   let abi: AbiParameter;
   if (
@@ -41,13 +49,17 @@ function live(value: any, type: unknown, salt: `0x${string}`): any {
   } else if (typeof value === "string") {
     abi = {
       type:
-        type === "address" || isAddress(value)
-          ? "address"
-          : type === "bytes32"
-            ? "bytes32"
-            : type === "bytes" || /^0x[0-9a-f]*$/i.test(value)
-              ? "bytes"
-              : "string",
+        type === "string"
+          ? "string"
+          : type === "bytes"
+            ? "bytes"
+            : type === "address" || isAddress(value)
+              ? "address"
+              : type === "bytes32"
+                ? "bytes32"
+                : /^0x[0-9a-f]*$/i.test(value)
+                  ? "bytes"
+                  : "string",
     };
   } else if (value && typeof value === "object") {
     return Object.fromEntries(
@@ -181,23 +193,23 @@ export async function checkSmartCommandFields(
                   ctx,
                   node.args[0],
                 );
-                return runtimeValue(param, terminal, salt).operand;
+                return runtimeValue(param, terminal, salt);
               }
               const operand = await compileOperand(ctx, node.args[0]);
-              return operand.kind === "call"
+              return isRuntimeValue(operand)
                 ? operand
-                : live(operand.value, "any", salt).operand;
+                : live(operand, "any", salt);
             }
             const value = live(
               await ctx.interpreters.interpretNode(node.args[0]),
               field.type,
               salt,
             );
-            if (!value.operand)
+            if (!isRuntimeValue(value))
               throw new Error(
                 "Use a literal array fixture to preserve build-time shape",
               );
-            return value.operand;
+            return value;
           },
           async run() {
             throw new Error("fixture must compile");

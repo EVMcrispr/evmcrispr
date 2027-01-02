@@ -21,6 +21,12 @@ export const VARIABLE_PARSER_ERROR = "VariableParserError";
 
 export const BAREWORD_PARSER_ERROR = "IdentifierParserError";
 
+/** `$name!` is the variable `$name`, marked as live. */
+export const liveName = (written: string): { value: string; live?: true } =>
+  /[^$]!$/.test(written)
+    ? { value: written.slice(0, -1), live: true }
+    : { value: written };
+
 export const variableIdentifierParser: EnclosingNodeParser<
   VariableIdentifierNode
 > = (enclosingParsers = []) =>
@@ -38,7 +44,7 @@ export const variableIdentifierParser: EnclosingNodeParser<
       ),
       ({ data, index, result: [initialContext, [value]] }) => ({
         type: NodeType.VariableIdentifier,
-        value: value as VariableIdentifierNode["value"],
+        ...liveName(value as string),
         loc: createNodeLocation(initialContext, {
           line: data.line,
           index,

@@ -23,6 +23,30 @@ const FORK = `--using ethereumjs --block-number ${BLOCK}`;
 const wxdaiOf = (who: string) =>
   `@get(${WXDAI} "balanceOf(address)(uint256)" ${who})`;
 
+describe("Sim > simulation guide", () => {
+  for (const [heading, count] of [
+    ["Basic Usage", 1],
+    ["Impersonating Accounts", 2],
+    ["Set Contract Bytecode", 1],
+    ["Set Storage Slots", 1],
+  ] as const) {
+    it(`runs the examples in ${heading}`, async () => {
+      const guide = await Bun.file(
+        new URL(
+          "../../../../../apps/evmcrispr-website/src/content/docs/guides/simulation.md",
+          import.meta.url,
+        ),
+      ).text();
+      const section = guide.split(`# ${heading}\n`)[1].split("\n##")[0];
+      const examples = [...section.matchAll(/```evml\n([\s\S]*?)```/g)];
+      expect(examples).to.have.length(count);
+      for (const [, script] of examples) {
+        await createInterpreter(script, getPublicClient()).interpret();
+      }
+    }, 120000);
+  }
+});
+
 describeCommand("fork", {
   describeName: "Sim > commands > fork (...) [--using <backend>]",
   module: "sim",

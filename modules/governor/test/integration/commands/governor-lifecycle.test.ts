@@ -136,6 +136,11 @@ describeCommand("vote", {
   ],
   errorCases: [
     {
+      name: "does not vote on a proposal selected by a fractional calculation",
+      script: `governor:vote ${GOVERNOR} @num(3 / 2) for`,
+      error: "proposalId",
+    },
+    {
       name: "should fail on invalid support values",
       script: `governor:vote ${GOVERNOR} 1 maybe`,
       error: "must be for, against or abstain",

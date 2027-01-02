@@ -1,9 +1,4 @@
-import type {
-  Action,
-  Address,
-  Module,
-  TransactionAction,
-} from "@evmcrispr/sdk";
+import type { Action, Module, TransactionAction } from "@evmcrispr/sdk";
 import {
   ErrorInvalid,
   encodeAction,
@@ -16,12 +11,12 @@ import {
   constrainWord,
   encodeAssertParam,
   getSmartCompileContext,
-  type RuntimeValue,
+  type Live,
   type SmartAmount,
   smartReadOutput,
   snapshotSmartAmount,
 } from "@evmcrispr/sdk/onchain";
-import type { PublicClient } from "viem";
+import type { Address, PublicClient } from "viem";
 import { parseAbi, toHex, zeroAddress } from "viem";
 import { encodeSmartCallScript } from "./evmscripts";
 
@@ -96,13 +91,14 @@ export const batchForwarderActions = async (
   context?: string,
   checkForwarder = true,
 ): Promise<Action[]> => {
-  let script: string | RuntimeValue;
+  let script: string | Live;
   let value: SmartAmount = 0n;
   const actions: Action[] = [];
 
   const client = await module.getClient();
 
-  for (const forwarderAddress of forwarders) {
+  const smart = getSmartCompileContext(module);
+  for (const [index, forwarderAddress] of forwarders.entries()) {
     script = encodeSmartCallScript(module, forwarderActions);
 
     if (checkForwarder && !(await isForwarder(forwarderAddress, client))) {
@@ -111,9 +107,14 @@ export const batchForwarderActions = async (
 
     const fee = await getForwarderFee(forwarderAddress, client);
 
-    if (fee) {
+    if (fee && (smart || fee[1] !== 0n)) {
       const [feeTokenAddress, quotedFee] = fee;
-      const smart = getSmartCompileContext(module);
+      // We wrap from the inside out. Only the last call is made by the
+      // sender. CallsScript cannot pass ETH or spend the sender's allowance.
+      if (index !== forwarders.length - 1)
+        throw new ErrorInvalid(
+          `cannot pay a fee to inner forwarder ${forwarderAddress}`,
+        );
       if (smart) {
         const token = smartReadOutput(
           module,
@@ -137,7 +138,7 @@ export const batchForwarderActions = async (
                 data: encodeAssertParam(
                   constrainWord(
                     smart,
-                    token.operand.param,
+                    token.param,
                     constraint("Eq", BigInt(feeTokenAddress)),
                   ),
                   "forwarder fee token changed",
@@ -147,7 +148,7 @@ export const batchForwarderActions = async (
           },
         );
       }
-      const feeAmount = getSmartCompileContext(module)
+      const feeAmount = smart
         ? await snapshotSmartAmount(
             module,
             smartReadOutput(

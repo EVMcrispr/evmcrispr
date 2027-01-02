@@ -40,4 +40,6 @@ aragonosx:connect 0x2222222222222222222222222222222222222222 (
 
 <!-- HAND-WRITTEN -->
 
+The lowest bit of `--allow-failure-map` selects the first encoded call, the next bit the second, and so on. Count any approvals or other calls a command adds. Bits beyond the last call are rejected. A successful DAO execution can include failures in the selected calls.
+
 ## See Also

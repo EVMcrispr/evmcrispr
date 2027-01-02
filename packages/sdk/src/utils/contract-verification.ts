@@ -1,7 +1,9 @@
 import { getAddress } from "viem";
 import type { Address } from "../types";
 import { fetchBlockscoutSource } from "./blockscout";
+import { matchesContractRecord } from "./clients";
 import { fetchInTime } from "./fetchInTime";
+import { addressKey } from "./value";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -30,11 +32,8 @@ export interface VerifiedContractInfo {
   runs: number;
   /** SPDX license identifier, when published (e.g. `MIT`). */
   license?: string;
-  /**
-   * Match quality. Etherscan only exposes verified contracts (no notion
-   * of partial match) — kept on the type for parity with the previous
-   * Sourcify-backed shape, but always `"perfect"` here.
-   */
+  /** Match quality, including Sourcify's distinction between a partial
+   * match and an exact match. */
   matchType: "perfect" | "partial";
   /** Etherscan's own proxy flag. We don't rely on it — proxy detection
    * is done by `fetchImplementationAddress` against on-chain bytecode. */
@@ -59,8 +58,11 @@ const MAX_ENTRIES = 200;
 const cache = new Map<string, CacheEntry>();
 const inflight = new Map<string, Promise<VerifiedContractInfo | null>>();
 
-const makeKey = (chainId: number, address: Address): string =>
-  `${chainId}:${getAddress(address)}`;
+// A host can switch services without restarting. Separate their answers
+// (including pending lookups) without retaining keys or URLs in the cache.
+let services = 0;
+export const explorerCacheKey = (chainId: number, address: Address): string =>
+  `${services}:${readEtherscanApiKey() !== undefined}:${chainId}:${addressKey(address)}`;
 
 function readCache(key: string): VerifiedContractInfo | null | undefined {
   const entry = cache.get(key);
@@ -130,6 +132,7 @@ let etherscanProxy: string | undefined;
  * is simply not asked and lookups fall back to Blockscout.
  */
 export function setEtherscanProxy(url: string | undefined): void {
+  if (etherscanProxy !== url) services++;
   etherscanProxy = url;
 }
 
@@ -179,7 +182,9 @@ let sourcifyApi: string | undefined = SOURCIFY_URL;
  * `undefined` not to ask Sourcify. Set to {@link SOURCIFY_URL} by default.
  */
 export function setSourcifyApi(url: string | undefined): void {
-  sourcifyApi = url?.replace(/\/+$/, "");
+  const next = url?.replace(/\/+$/, "");
+  if (sourcifyApi !== next) services++;
+  sourcifyApi = next;
 }
 
 /** The parts of Sourcify's `GET /v2/contract/<chainId>/<address>` answer
@@ -218,7 +223,12 @@ export async function fetchSourcifyContract(
     );
     if (!res.ok) return null;
     const json = (await res.json()) as SourcifyContract;
-    if (!json.match || !json.compilation?.name?.trim()) return null;
+    if (
+      (json.match !== "match" && json.match !== "exact_match") ||
+      !json.compilation?.name?.trim() ||
+      !matchesContractRecord(json, chainId, address)
+    )
+      return null;
     return json;
   } catch {
     return null;
@@ -261,13 +271,16 @@ let contractApi: string | undefined = CONTRACT_API_URL;
  * {@link CONTRACT_API_URL} by default.
  */
 export function setContractApi(url: string | undefined): void {
-  contractApi = url?.replace(/\/+$/, "");
+  const next = url?.replace(/\/+$/, "");
+  if (contractApi !== next) services++;
+  contractApi = next;
 }
 
 /** What `/contract/<chainId>/<address>` answers for a verified contract.
  * A proxy's implementation is not in it (it changes on upgrade): read it
  * on-chain. */
 export interface ContractApiMetadata {
+  matchType?: VerifiedContractInfo["matchType"];
   name: string;
   abi: unknown[];
   compilerVersion: string;
@@ -302,7 +315,8 @@ export async function fetchContractApi<T>(
       `${contractApi}/${route}/${chainId}/${getAddress(address)}`,
     );
     if (!res.ok) return null;
-    return (await res.json()) as T;
+    const record = (await res.json()) as T;
+    return matchesContractRecord(record, chainId, address) ? record : null;
   } catch {
     return null;
   }
@@ -316,7 +330,7 @@ function apiMetadataToInfo(meta: ContractApiMetadata): VerifiedContractInfo {
     optimizationUsed,
     runs: optimizationUsed ? Number(meta.runs ?? 0) || 0 : 0,
     license: normalizeLicense(meta.license),
-    matchType: "perfect",
+    matchType: meta.matchType === "partial" ? "partial" : "perfect",
     isProxy: meta.isProxy === true,
     // The API leaves it out on purpose; see `ContractApiMetadata`.
     implementation: undefined,
@@ -336,6 +350,7 @@ export interface EtherscanSourceResult {
   SourceCode?: string;
   ABI?: string;
   ContractName?: string;
+  ContractFileName?: string;
   CompilerVersion?: string;
   OptimizationUsed?: string;
   Runs?: string;
@@ -373,7 +388,12 @@ function normalizeLicense(raw: string | undefined): string | undefined {
 function extractEntry(
   res: EtherscanSourceResponse,
 ): EtherscanSourceResult | null {
-  if (res.status !== "1" || !Array.isArray(res.result) || !res.result[0]) {
+  if (
+    res.status !== "1" ||
+    !Array.isArray(res.result) ||
+    res.result.length !== 1 ||
+    !res.result[0]
+  ) {
     return null;
   }
   const entry = res.result[0];
@@ -425,7 +445,8 @@ async function fetchEtherscanEntry(
     const res = await fetchInTime(url.toString());
     if (!res.ok) return null;
     const json = (await res.json()) as EtherscanSourceResponse;
-    return extractEntry(json);
+    const entry = extractEntry(json);
+    return matchesContractRecord(entry, chainId, address) ? entry : null;
   } catch {
     return null;
   }
@@ -461,7 +482,7 @@ export async function fetchVerifiedContract(
   chainId: number,
   address: Address,
 ): Promise<VerifiedContractInfo | null> {
-  const key = makeKey(chainId, address);
+  const key = explorerCacheKey(chainId, address);
 
   const cached = readCache(key);
   if (cached !== undefined) return cached;
@@ -489,10 +510,10 @@ export async function fetchVerifiedContract(
   inflight.set(key, promise);
   try {
     const value = await promise;
-    writeCache(key, value);
+    if (inflight.get(key) === promise) writeCache(key, value);
     return value;
   } finally {
-    inflight.delete(key);
+    if (inflight.get(key) === promise) inflight.delete(key);
   }
 }
 
@@ -565,8 +586,8 @@ interface EtherscanCreationResponse {
  * chain reproduces the original deployment.
  *
  * Returns `null` when Etherscan cannot be asked (no key, no proxy), the
- * address isn't found, the response omits `creationBytecode` (older Etherscan
- * snapshots), or the request fails. Uncached for the same reason as
+ * address isn't uniquely identified or the request fails. Older records
+ * may omit `creationBytecode`. Uncached for the same reason as
  * `fetchVerifiedContractFull` — bytecode payloads can be large and are
  * typically read once per `deploy --source-...`.
  */
@@ -583,10 +604,18 @@ export async function fetchContractCreation(
     const res = await fetchInTime(url.toString());
     if (!res.ok) return null;
     const json = (await res.json()) as EtherscanCreationResponse;
-    if (json.status !== "1" || !Array.isArray(json.result) || !json.result[0]) {
+    if (
+      json.status !== "1" ||
+      !Array.isArray(json.result) ||
+      json.result.length !== 1
+    ) {
       return null;
     }
-    return json.result[0];
+    const [record] = json.result;
+    return record?.contractAddress &&
+      matchesContractRecord(record, chainId, address)
+      ? record
+      : null;
   } catch {
     return null;
   }

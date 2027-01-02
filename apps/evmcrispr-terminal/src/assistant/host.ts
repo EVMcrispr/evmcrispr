@@ -137,7 +137,10 @@ export function createAssistantHost(deps: {
     if (!current) return refuse("No message is being answered.");
     // Checked here whatever the tool's schema did: this line is kept in
     // a record other people and other programs will read.
-    const explanation = plainLine(String(request.explanation ?? ""));
+    const explanation =
+      typeof request.explanation === "string"
+        ? plainLine(request.explanation)
+        : "";
     if (!explanation || explanation.length > MAX_EXPLANATION)
       return refuse(
         `An edit needs an explanation: one plain sentence of at most ${MAX_EXPLANATION} characters.`,

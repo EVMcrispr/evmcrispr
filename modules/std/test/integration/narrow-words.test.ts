@@ -128,12 +128,39 @@ describe("a narrow word out of its declared range", () => {
     expect(target).toBe(CORE_ADDRESS);
   });
 
+  it("validates the live read even when the opposite sign decides the result", async () => {
+    for (const [valid, dirty, bound] of [
+      [read("valid8"), read("dirty8"), ">= -5"],
+      [read("valid8"), read("dirty8"), "> -0.5"],
+      [
+        read("validI8", "n()(int8)"),
+        read("dirtyI8", "n()(int8)"),
+        `< ${1n << 255n}`,
+      ],
+    ]) {
+      expect(await holds(`assert ${valid} ${bound}`)).toBe(true);
+      expect(await holds(`assert ${dirty} ${bound}`)).toBe(false);
+    }
+  });
+
   it("fails a signed comparison over an intN that is not sign-extended", async () => {
     const i8 = "number()(int8)";
     // 0x80 is +128 as an int256; no int8 is above 127.
     expect(await holds(`assert ${read("dirtyI8", i8)} > 127 "m"`)).toBe(false);
     expect(await holds(`assert ${read("dirtyI8", i8)} != 0 "m"`)).toBe(false);
     expect(await holds(`assert ${read("validI8", i8)} < -127 "m"`)).toBe(true);
+  });
+
+  it("fails through a definition too, for its result and its argument", async () => {
+    const result = (name: keyof typeof SOURCES) =>
+      `def @f! [c!: address] uint8 $c!::{number()(uint8)}\nassert @calc!(@f!(${at(name)}) * 2) >= 510 "m"`;
+    const argument = (name: keyof typeof SOURCES) =>
+      `def @f! [n!: uint8] number @calc!($n! * 2)\nassert @f!(${read(name)}) >= 510 "m"`;
+    for (const line of [result, argument]) {
+      expect(await holds(line("valid8"))).toBe(true);
+      // The malformed 0x100 would give 512.
+      expect(await holds(line("dirty8"))).toBe(false);
+    }
   });
 
   it("fails a bool or address comparison", async () => {
@@ -163,7 +190,15 @@ describe("a narrow word out of its declared range", () => {
     expect(await holds(balance("dirtyTarget"))).toBe(false);
     const { target, data } = judgedCall(await compile(balance("dirtyTarget")));
     expect(target).toBe(CORE_ADDRESS);
-    const call = decodeFunctionData({ abi: CORE_ABI, data });
+    const choice = decodeFunctionData({ abi: CORE_ABI, data });
+    expect(choice.functionName).toBe("cond");
+    const erc20 = choice.args[2] as unknown as { paramData: Hex };
+    const [core, readData] = decodeAbiParameters(
+      [{ type: "address" }, { type: "bytes" }],
+      erc20.paramData,
+    );
+    expect(core).toBe(CORE_ADDRESS);
+    const call = decodeFunctionData({ abi: CORE_ABI, data: readData });
     expect(call.functionName).toBe("read");
     const [targetParam] = call.args as unknown as [{ paramData: Hex }];
     const [inner] = decodeAbiParameters(
@@ -173,14 +208,14 @@ describe("a narrow word out of its declared range", () => {
     expect(inner.toLowerCase()).toBe(at("dirtyTarget"));
   });
 
-  it("is checked as an argument of a wider type, raw as one of its own type", async () => {
+  it("is checked as an argument of a wider type, cut as one of its own type", async () => {
     // valid8 ignores its arguments and answers 255.
     const call = (name: keyof typeof SOURCES, type: string) =>
       `assert ${at("valid8")}::!{f(${type})(uint256) ${read(name)}} == 255 "m"`;
     expect(await holds(call("valid8", "uint256"))).toBe(true);
     expect(await holds(call("dirty8", "uint256"))).toBe(false);
     // A uint8 parameter is decoded by the callee, which refuses or cleans
-    // the word: no nav hop is spent on it.
+    // the word: it is cut to one, and no nav is spent on it.
     const { data } = judgedCall(await compile(call("dirty8", "uint8")));
     const outer = decodeFunctionData({ abi: CORE_ABI, data });
     expect(outer.functionName).toBe("read");
@@ -189,11 +224,18 @@ describe("a narrow word out of its declared range", () => {
       unknown,
       { paramData: Hex }[],
     ];
-    const [argTarget] = decodeAbiParameters(
+    const [argTarget, argData] = decodeAbiParameters(
       [{ type: "address" }, { type: "bytes" }],
       segments[0].paramData,
     );
-    expect(argTarget.toLowerCase()).toBe(at("dirty8"));
+    expect(argTarget).toBe(CORE_ADDRESS);
+    const cut = decodeFunctionData({ abi: CORE_ABI, data: argData });
+    expect(cut.functionName).toBe("pick");
+    const [source] = decodeAbiParameters(
+      [{ type: "address" }, { type: "bytes" }],
+      (cut.args as unknown as [{ paramData: Hex }])[0].paramData,
+    );
+    expect(source.toLowerCase()).toBe(at("dirty8"));
   });
 
   it("fails a cond whose condition is out of range, on either branch", async () => {

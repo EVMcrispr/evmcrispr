@@ -1,6 +1,6 @@
 import { describe, it } from "bun:test";
 import type { Module } from "@evmcrispr/sdk";
-import { readWords, silentReport } from "@evmcrispr/sdk/host";
+import { readPhrase, silentReport } from "@evmcrispr/sdk/host";
 import { expect } from "@evmcrispr/test-utils";
 import { zeroAddress } from "viem";
 import { enforceFindings, type SafeFinding } from "../../src/utils/assess";
@@ -40,7 +40,7 @@ describe("Safe transaction output", () => {
       {
         ...silentReport,
         exact: (title, exact) =>
-          said.push([readWords(title, {} as Module) as string, exact]),
+          said.push([readPhrase(title, {} as Module) as string, exact]),
       },
       contentMessageSignable(100, SAFE, text),
     );

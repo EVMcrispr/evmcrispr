@@ -1,10 +1,9 @@
 import { defineReadHelper } from "@evmcrispr/sdk/onchain";
-import type Superfluid from "..";
 import { gdaForwarderAbi } from "../abis";
 import { GDA_FORWARDER } from "../addresses";
 import { superTokenAddress } from "../utils/onchain";
 
-export default defineReadHelper<Superfluid>({
+export default defineReadHelper({
   name: "distributionFlowrate",
   batchable: false,
   description:

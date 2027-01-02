@@ -1,6 +1,6 @@
 import "../../setup";
 import { beforeAll, describe, it } from "bun:test";
-import { Num } from "@evmcrispr/sdk";
+import { type Data, Num } from "@evmcrispr/sdk";
 import {
   expect,
   getPublicClient,
@@ -9,10 +9,8 @@ import {
 import {
   compileExpression,
   installAssertionsCore,
-  type Norm,
-  normalizeRun,
   resolveValue,
-  runExpression,
+  runTypedExpression,
   sameValue,
   show,
 } from "@evmcrispr/test-utils/onchain";
@@ -135,20 +133,18 @@ async function send(
 }
 
 /** Compare one expression across both faces. */
-async function bothFaces(run: string, compile: string): Promise<[Norm, Norm]> {
+async function bothFaces(run: string, compile: string): Promise<[Data, Data]> {
   const { operand } = await compileExpression(compile, {
     module: "superfluid",
     core: CORE,
     operators: OPERATIONS,
   });
   const onchain = await resolveValue(pub, operand, { core: CORE });
-  const offchain = normalizeRun(
-    await runExpression(run, { module: "superfluid" }),
-  );
+  const offchain = await runTypedExpression(run, { module: "superfluid" });
   return [offchain, onchain];
 }
 
-function expectParity(offchain: Norm, onchain: Norm, label: string) {
+function expectParity(offchain: Data, onchain: Data, label: string) {
   expect(
     sameValue(offchain, onchain),
     `${label}\n  run     -> ${show(offchain)}\n  compile -> ${show(onchain)}`,
@@ -313,9 +309,9 @@ describe("@superfluid GDA > parity", () => {
     // Guard against the case going vacuous: if the time advance or the units
     // ever stop taking effect this reads zero on BOTH faces and would pass
     // while testing nothing.
-    expect(a.t, "claimable should be numeric").to.equal("num");
+    expect(a, "claimable should be numeric").to.be.instanceOf(Num);
     expect(
-      a.t === "num" && !a.v.eq(Num(0n)),
+      a instanceof Num && !a.eq(Num(0n)),
       `claimable accrued nothing (${show(a)}) — the fixture is not distributing`,
     ).to.be.true;
   }, 30_000);

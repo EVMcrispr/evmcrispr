@@ -3,7 +3,8 @@ import {
   ErrorException,
   encodeAction,
   Num,
-  words,
+  phrase,
+  unwrap,
 } from "@evmcrispr/sdk";
 import { smartAbiParameters } from "@evmcrispr/sdk/onchain";
 import { labelhash, toHex, zeroAddress } from "viem";
@@ -19,7 +20,7 @@ import { refuseV2 } from "../ethRegistry";
 import { PARENT_CANNOT_CONTROL, validateFusePrereqs } from "../fuses";
 import { assertSupportedChain, eth2LDLabel, isEth2LD } from "../utils";
 
-export default defineCommand<Ens>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "wrap",
   experimental: true,
@@ -41,14 +42,14 @@ export default defineCommand<Ens>({
         "Owner-controlled fuses to burn while wrapping (.eth second-level names only; use @ens:fuses)",
     },
   ],
-  async run(module, { name }, { opts, report }) {
+  async run(module: Ens, { name: { value: name } }, { opts, report }) {
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     await refuseV2(await module.getClient(), chainId, name, "ens:wrap");
     const nameWrapper = requireAddress(nameWrapperMap, chainId, "NameWrapper");
     const owner = await module.getSender();
-    const resolver = opts.resolver ?? zeroAddress;
-    const task = report.task(words`Wrap ${words.or(name, "the name")}`);
+    const resolver = unwrap(opts.resolver) ?? zeroAddress;
+    const task = report.task(phrase("Wrap $name", { name }));
 
     if (isEth2LD(name)) {
       const label = eth2LDLabel(name);

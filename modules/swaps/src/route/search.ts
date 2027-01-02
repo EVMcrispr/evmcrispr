@@ -1,5 +1,6 @@
 import {
   chainLabel,
+  ErrorException,
   ErrorNotFound,
   tokenLabel,
   WRAPPED_NATIVE,
@@ -57,6 +58,31 @@ export interface RoutePath {
 /** What a swap runs: one path, or its input split between several. */
 export interface SwapRoute {
   paths: RoutePath[];
+}
+
+/** Quote and execute the same split. The last path takes the remainder.
+ * Zero is a router instruction on some paths, never a valid allocation. */
+export function pathAmounts(route: SwapRoute, amount: bigint): bigint[] {
+  const { paths } = route;
+  if (paths.length === 1) return [amount];
+  const weights = paths.map(({ share }) => {
+    if (!share || share <= 0n)
+      throw new ErrorException(
+        "each path of a split route needs a positive share",
+      );
+    return share;
+  });
+  const total = weights.reduce((sum, weight) => sum + weight, 0n);
+  let left = amount;
+  return weights.map((weight, i) => {
+    const portion = i === paths.length - 1 ? left : (amount * weight) / total;
+    if (portion === 0n)
+      throw new ErrorException(
+        `path ${i + 1} receives zero base units of the split input`,
+      );
+    left -= portion;
+    return portion;
+  });
 }
 
 export interface SearchRequest {

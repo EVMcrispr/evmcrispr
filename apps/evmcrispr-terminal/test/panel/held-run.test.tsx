@@ -1,8 +1,9 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test";
 import path from "node:path";
 import type { Action } from "@evmcrispr/sdk";
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { Glob } from "bun";
+import { setDetails } from "../../src/app/ui-store";
 import { HeldRun } from "../../src/panel/space/HeldRun";
 import { testBrowser } from "../helpers/app";
 import { fakeEvml, type Step } from "../helpers/fake-evml";
@@ -95,4 +96,29 @@ test("a run that holds nothing offers no Resume", async () => {
   const t = await paused([{ chain: 100 }]);
   renderInSpace(<HeldRun run={{ ...t.run(), held: null }} />, t);
   expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
+});
+
+test("says what the held call does only when that is switched on", async () => {
+  const t = await paused([
+    {
+      action: {
+        to,
+        data: "0x69fe0e2d000000000000000000000000000000000000000000000000000000000000012c",
+        written: "setFee(uint256 fee)",
+        chainId: 100,
+      },
+    },
+  ]);
+  renderInSpace(<HeldRun run={t.run()} />, t);
+  const held = screen.getByRole("group", { name: "Held action" });
+  expect(held.textContent).not.toContain("setFee");
+  await act(async () => setDetails(true));
+  // The registry is read first.
+  await waitFor(() => expect(held.textContent).toContain("setFee(uint256) on"));
+  expect(held.textContent).toContain("300");
+  // What is sent is still there, whole.
+  expect(held.textContent).toContain("0x69fe0e2d");
+  expect(held.textContent).toContain(to);
+  await act(async () => setDetails(false));
+  expect(held.textContent).not.toContain("setFee");
 });

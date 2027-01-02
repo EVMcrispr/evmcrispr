@@ -1,15 +1,27 @@
 import {
   type Action,
+  blobFeeFromHistory,
   ErrorException,
+  RevertError,
   type TransactionAction,
 } from "@evmcrispr/sdk";
-import type { Hex, Transport } from "viem";
+import type { Address, Hex, Transport } from "viem";
 import {
   keccak256,
+  numberToHex,
   parseTransaction,
   recoverTransactionAddress,
   toHex,
 } from "viem";
+
+export interface ForkCall {
+  from?: Address;
+  to?: Address;
+  data?: Hex;
+  value?: Hex;
+  gas?: Hex;
+  gasPrice?: Hex;
+}
 
 export interface SimBackendOpts {
   upstreamRpcUrl: string;
@@ -108,6 +120,8 @@ export async function rpcFetch(
     );
   }
   const json = await res.json();
+  if (json?.id !== 1 || "result" in json === "error" in json)
+    throw new ErrorException(`invalid upstream RPC response for ${method}`);
   if (json.error) {
     throw new ErrorException(
       `upstream RPC rejected ${method}: ${json.error.message} (code ${json.error.code})`,
@@ -178,11 +192,17 @@ export function createBatchFetcher(
       size = Math.max(1, Math.floor(calls.length / 2));
       return run(calls);
     }
-    const byId = new Map<number, any>(answers.map((a: any) => [a?.id, a]));
+    const byId = new Map<number, any>();
+    for (const answer of answers) {
+      // Repeated ids are ambiguous. Retry that read alone, even if one
+      // of the conflicting replies looks valid.
+      const id = answer?.id;
+      byId.set(id, byId.has(id) ? undefined : answer);
+    }
     return Promise.all(
       calls.map((c, i) => {
         const a = byId.get(i);
-        return a && !a.error && "result" in a ? a.result : single(c);
+        return a && !("error" in a) && "result" in a ? a.result : single(c);
       }),
     );
   }
@@ -214,14 +234,6 @@ export function padToBytes32(input: Uint8Array): Uint8Array {
   return padded;
 }
 
-export async function resolveLatestBlockNumber(
-  rpcUrl: string,
-  signal?: AbortSignal,
-): Promise<bigint> {
-  const result = await rpcFetch(rpcUrl, "eth_blockNumber", [], signal);
-  return BigInt(result);
-}
-
 /** An upstream that is itself a fork node (anvil mid-reset, a lagging
  *  load-balanced RPC) can report a head it cannot serve yet; give it a
  *  few seconds before treating the block as missing. */
@@ -241,6 +253,8 @@ const PRE_OSAKA_DEFAULT_GAS = 30_000_000n;
 
 /** What a fork's block environment takes from the forked block. */
 export interface ForkBlock {
+  header: Record<string, unknown>;
+  number: bigint;
   timestamp: bigint;
   /** 0 before London: what a transaction that gives fees pays at least. */
   baseFee: bigint;
@@ -262,6 +276,64 @@ export interface ForkBlock {
   defaultGas: bigint;
 }
 
+/** Block reads share the clock the engine uses. Above the pin the node's
+ * blocks belong to a different history, even when their heights match. */
+export function forkBlocks(base: ForkBlock, url: string, signal?: AbortSignal) {
+  const mined = new Map<bigint, bigint>();
+  const upstream = (params: unknown[]) =>
+    rpcFetch(url, "eth_getBlockByNumber", params, signal);
+  return {
+    remember(number: bigint, timestamp: bigint) {
+      mined.set(number, timestamp);
+    },
+    async read(params: unknown[], head: bigint, now: bigint) {
+      const [tag, full] = params;
+      if (tag === "safe" || tag === "finalized") {
+        const block = await upstream(params);
+        return block && BigInt(block.number) <= base.number ? block : null;
+      }
+      const number =
+        tag === "latest" || tag === "pending"
+          ? head
+          : tag === "earliest"
+            ? 0n
+            : BigInt(String(tag));
+      if (number < base.number) return upstream(params);
+      const timestamp = number === head ? now : mined.get(number);
+      if (
+        number === base.number &&
+        (timestamp ?? base.timestamp) === base.timestamp
+      )
+        return full
+          ? upstream([numberToHex(number), true])
+          : structuredClone(base.header);
+      if (timestamp === undefined || number > head) return null;
+      // Only environment fields are known. A simulated block has no
+      // canonical hash, roots or list of mined transaction hashes.
+      const {
+        miner,
+        mixHash,
+        gasLimit,
+        baseFeePerGas,
+        excessBlobGas,
+        slotNumber,
+      } = base.header;
+      return {
+        number: numberToHex(number),
+        timestamp: numberToHex(timestamp),
+        miner,
+        mixHash,
+        gasLimit,
+        baseFeePerGas,
+        excessBlobGas,
+        slotNumber,
+        hash: null,
+        transactions: [],
+      };
+    },
+  };
+}
+
 /** Init code that runs CLZ (EIP-7939, Osaka) on 1 and returns the result,
  *  255; an older chain stops at the unknown opcode. */
 const CLZ_PROBE = "0x60011e60005260206000f3";
@@ -270,23 +342,15 @@ const CLZ_PROBE = "0x60011e60005260206000f3";
  * The rules the chain runs at a block. An Amsterdam header carries the
  * hash of the block's access list and its slot number (EIP-7928, EIP-7843),
  * which no earlier header has. Osaka adds nothing to the header, so a call
- * at the block tells it apart: CLZ is an Osaka opcode. A chain the probe
- * cannot read runs Prague's rules, as every fork did before.
+ * at the block tells it apart: `clz` is what `CLZ_PROBE` answered. A chain
+ * the probe cannot read runs Prague's rules, as every fork did before.
  */
-export async function forkRules(
-  rpcUrl: string,
+function forkRules(
   block: { blockAccessListHash?: unknown; slotNumber?: unknown },
-  tag: string,
-  signal?: AbortSignal,
-): Promise<ForkRules> {
+  clz: unknown,
+): ForkRules {
   if (block.blockAccessListHash != null || block.slotNumber != null)
     return "amsterdam";
-  const clz = await rpcFetch(
-    rpcUrl,
-    "eth_call",
-    [{ data: CLZ_PROBE }, tag],
-    signal,
-  ).catch(() => undefined);
   return typeof clz === "string" && BigInt(clz) === 255n ? "osaka" : "prague";
 }
 
@@ -297,6 +361,30 @@ export function defaultGasFor(rules: ForkRules, blockGasLimit: bigint): bigint {
   if (rules === "amsterdam") return blockGasLimit;
   if (rules === "osaka") return TX_GAS_LIMIT_CAP;
   return PRE_OSAKA_DEFAULT_GAS;
+}
+
+/** Estimate on the same state as eth_call. The charged gas can be too
+ * little to run the call (refunds and gas withheld from subcalls). Try
+ * that amount first, increasing it only on an execution failure.
+ * Every limit returned has actually run the call on this fork. */
+export async function estimateForkGas(
+  limit: bigint,
+  run: (gas: bigint) => Promise<bigint>,
+): Promise<Hex> {
+  const used = await run(limit);
+  if (used <= 0n || used > limit)
+    throw new ErrorException("Invalid gas usage returned by the fork");
+  let gas = used;
+  while (gas < limit) {
+    try {
+      await run(gas);
+      return numberToHex(gas);
+    } catch (error) {
+      if (!(error instanceof RevertError)) throw error;
+      gas = gas === used ? used + used / 63n + 2300n : gas * 2n;
+    }
+  }
+  return numberToHex(limit);
 }
 
 /** Refuses a transaction that asks for more gas than the rules let one have,
@@ -371,38 +459,54 @@ export function rulesOverTime(
 
 const ZERO_WORD = `0x${"00".repeat(32)}` as const;
 
-/** The forked block's environment: its timestamp, base fee, gas limit,
- *  mixHash, blob base fee and slot. */
+/** The forked block's environment: its number, timestamp, base fee, gas limit,
+ *  mixHash, blob base fee and slot. All is asked at once, also for the latest
+ *  block, whose number is not known then. */
 export async function fetchForkBlock(
   rpcUrl: string,
-  blockNumber: bigint,
+  at: bigint | "latest",
   signal?: AbortSignal,
 ): Promise<ForkBlock> {
-  const tag = `0x${blockNumber.toString(16)}`;
+  /** The chain's own price for the block's blobs (a chain's schedule can
+   *  differ from mainnet's), and what tells its rules. */
+  const around = (tag: string) =>
+    Promise.all([
+      rpcFetch(rpcUrl, "eth_feeHistory", ["0x1", tag, []], signal).catch(
+        () => undefined,
+      ),
+      rpcFetch(rpcUrl, "eth_call", [{ data: CLZ_PROBE }, tag], signal).catch(
+        () => undefined,
+      ),
+    ]);
+  const asked = at === "latest" ? at : numberToHex(at);
   for (let attempt = 1; ; attempt++) {
-    const block = await rpcFetch(
-      rpcUrl,
-      "eth_getBlockByNumber",
-      [tag, false],
-      signal,
-    );
+    const [block, first] = await Promise.all([
+      rpcFetch(rpcUrl, "eth_getBlockByNumber", [asked, false], signal),
+      around(asked),
+    ]);
     if (block != null) {
-      // The chain's own price for the block's blobs (a chain's schedule
-      // can differ from mainnet's): the block's own, the first of the two.
-      const [history, rules] = await Promise.all([
-        rpcFetch(rpcUrl, "eth_feeHistory", ["0x1", tag, []], signal).catch(
-          () => undefined,
-        ),
-        forkRules(rpcUrl, block, tag, signal),
-      ]);
-      const blobFee = history?.baseFeePerBlobGas?.[0];
+      const number = BigInt(block.number);
+      if (at !== "latest" && number !== at)
+        throw new ErrorException(
+          `Upstream RPC returned block ${number} instead of ${at}`,
+        );
+      // A block may have been added between the answers: then what goes with
+      // this one is asked by its number.
+      const same =
+        at !== "latest" ||
+        (first[0]?.oldestBlock && BigInt(first[0].oldestBlock) === number);
+      const [history, clz] = same ? first : await around(numberToHex(number));
+      const rules = forkRules(block, clz);
+      const blobFee = blobFeeFromHistory(history, number);
       const gasLimit = BigInt(block.gasLimit ?? 30_000_000);
       return {
+        header: block,
+        number,
         timestamp: BigInt(block.timestamp),
         baseFee: block.baseFeePerGas ? BigInt(block.baseFeePerGas) : 0n,
         gasLimit,
         prevRandao: (block.mixHash as `0x${string}` | undefined) ?? ZERO_WORD,
-        blobBaseFee: blobFee && BigInt(blobFee) > 0n ? BigInt(blobFee) : 1n,
+        blobBaseFee: blobFee ?? 1n,
         excessBlobGas: block.excessBlobGas ? BigInt(block.excessBlobGas) : 0n,
         slotNumber: BigInt(block.slotNumber ?? 0),
         rules,
@@ -411,7 +515,7 @@ export async function fetchForkBlock(
     }
     if (attempt >= BLOCK_FETCH_ATTEMPTS) {
       throw new ErrorException(
-        `Block ${blockNumber} not found on upstream RPC (${rpcUrl}). ` +
+        `Block ${at} not found on upstream RPC (${rpcUrl}). ` +
           `The RPC may not serve this block or may be rate-limiting requests.`,
       );
     }
@@ -422,11 +526,12 @@ export async function fetchForkBlock(
 
 /**
  * Pseudo transaction hash for an in-process execution: keccak of the
- * action fields plus a per-run counter, so repeated identical actions in
+ * chain id, action fields and per-chain counter, so identical actions in
  * one simulation still get distinct hashes.
  */
 export function syntheticTxHash(
   action: Action,
+  chainId: number,
   counter: number,
 ): `0x${string}` {
   const a = action as {
@@ -438,6 +543,7 @@ export function syntheticTxHash(
   return keccak256(
     toHex(
       JSON.stringify({
+        chainId,
         from: a.from,
         to: a.to,
         data: a.data,

@@ -1,9 +1,12 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
-import type { Operand } from "@evmcrispr/sdk/onchain";
+import { bytes, defineHelper, ErrorException } from "@evmcrispr/sdk";
+import type { Scalar } from "@evmcrispr/sdk/onchain";
 import {
   compileExpr,
   constBigInt,
   encodeOperator,
+  isRuntimeValue,
+  kindOf,
+  liveRead,
   materializeWord,
   OP_SELECTORS,
   opReadParam,
@@ -12,7 +15,7 @@ import {
 import type Receipts from "..";
 import { resolveBlock } from "../utils/blockContext";
 
-export default defineHelper<Receipts>({
+export default defineHelper({
   name: "block.hash",
   countsOwnArgs: true,
   batchable: false,
@@ -20,6 +23,8 @@ export default defineHelper<Receipts>({
     "Hash of a sealed block, addressed by number or tag (default: latest).",
   compileDescription:
     "BLOCKHASH semantics: the block number is required, only the previous 256 blocks are reachable, and anything outside them reads 0.",
+  facesDiffer:
+    "off-chain it is the hash of any block, and on-chain 0 for those before the last 256",
   returnType: "bytes32",
   args: [
     {
@@ -35,36 +40,35 @@ export default defineHelper<Receipts>({
       description: "Chain to look on (default: current chain)",
     },
   ],
-  async run(module, { block, chain }) {
+  async run(module: Receipts, { block, chain: chainArg }) {
+    const chain = chainArg?.toString();
+
     const sealed = await resolveBlock(module, block, chain);
     if (sealed.hash === null) {
       throw new ErrorException(
         `block ${block} is still pending and has no hash yet`,
       );
     }
-    return sealed.hash;
+    return bytes(sealed.hash);
   },
-  compile: async (ctx, node): Promise<Operand> => {
+  compile: async (ctx, node): Promise<Scalar> => {
     if (node.args.length === 0) {
       throw new ErrorException("@block.hash! expects a block number");
     }
     const n = await compileExpr(ctx, node.args, "num");
-    if (n.cat === "Int") {
+    if (kindOf(n) === "Int") {
       throw new ErrorException("@block.hash! block number must be unsigned");
     }
-    if (n.kind === "const") {
+    if (!isRuntimeValue(n)) {
       return opsCall(
         ctx,
         encodeOperator("blockHash", [constBigInt(n)]),
-        "Bytes32",
+        "bytes32",
       );
     }
-    return {
-      kind: "call",
-      param: opReadParam(ctx, OP_SELECTORS.blockHash, [
-        materializeWord(ctx, n),
-      ]),
-      cat: "Bytes32",
-    };
+    return liveRead(
+      opReadParam(ctx, OP_SELECTORS.blockHash, [materializeWord(ctx, n)]),
+      "bytes32",
+    );
   },
 });

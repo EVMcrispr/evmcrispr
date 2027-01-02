@@ -1,9 +1,14 @@
-import { defineCommand, encodeAction } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  encodeAction,
+  nativeValue,
+  phrase,
+  unwrap,
+} from "@evmcrispr/sdk";
 import { isRuntimeValue, smartSignatureCall } from "@evmcrispr/sdk/onchain";
 import type AccessControl from "..";
-import { named } from "../named";
 
-export default defineCommand<AccessControl>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "execute-scheduled",
   description:
@@ -42,20 +47,30 @@ export default defineCommand<AccessControl>({
       description: "ETH to send with the call (in wei)",
     },
   ],
-  async run(module, { manager, target, signature, params }, { opts, report }) {
+  async run(
+    module: AccessControl,
+    { manager: managerArg, target: targetArg, signature, params },
+    { opts, report },
+  ) {
+    const manager = unwrap(managerArg);
+    const target = unwrap(targetArg);
+
     const action = encodeAction(
       manager,
       "execute(address,bytes)",
       [target, smartSignatureCall(module, signature, params ?? [])],
       opts.value !== undefined
         ? {
-            value: isRuntimeValue(opts.value) ? opts.value : BigInt(opts.value),
+            value: isRuntimeValue(opts.value)
+              ? opts.value
+              : nativeValue(opts.value),
           }
         : undefined,
     );
-    return named(report, action, "Execute the scheduled call to", target, {
-      does: "execute the call",
-      noun: "execution",
-    });
+    return report
+      .task(
+        phrase("Execute the scheduled call to $contract", { contract: target }),
+      )
+      .send("execute the call", action, { noun: "execution" });
   },
 });

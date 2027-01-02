@@ -2,10 +2,16 @@ import {
   type CallExpressionNode,
   defineHelper,
   ErrorException,
+  isTagged,
   NodeType,
   Num,
+  wholeBytes,
 } from "@evmcrispr/sdk";
-import { isBangHelperNode } from "@evmcrispr/sdk/onchain";
+import {
+  isBangHelperNode,
+  isRuntimeValue,
+  liveRead,
+} from "@evmcrispr/sdk/onchain";
 import {
   arrayLengthParam,
   compileCallValue,
@@ -18,7 +24,7 @@ import {
 } from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "len",
   description:
     "Length of a value: element count for an array, byte length for a string or bytes.",
@@ -26,12 +32,19 @@ export default defineHelper<Lang>({
   args: [
     {
       name: "value",
-      type: "array",
+      type: ["array", "string", "bytes"],
       description: "Source array, string or bytes value",
     },
   ],
-  async run(_, { value }) {
-    return Num(BigInt(value.length));
+  async run(_: Lang, { value }) {
+    if (Array.isArray(value)) return Num(BigInt(value.length));
+    if (isTagged(value)) {
+      if (value.kind === "Text")
+        return Num(BigInt(new TextEncoder().encode(value.value).length));
+      if (value.kind === "Bytes")
+        return Num(BigInt((wholeBytes(value.value).length - 2) / 2));
+    }
+    throw new ErrorException("@len needs an array, string or bytes value");
   },
   compile: async (ctx, node) => {
     if (node.args.length !== 1) {
@@ -40,26 +53,18 @@ export default defineHelper<Lang>({
     const input = node.args[0];
     if (input.type !== NodeType.CallExpression && !isBangHelperNode(input)) {
       const array = await typedArrayArg(ctx, input, "len!");
-      return { kind: "call", cat: "Uint", param: arrayLengthParam(ctx, array) };
+      return liveRead(arrayLengthParam(ctx, array), "uint256");
     }
     if (node.args[0] && isBangHelperNode(node.args[0])) {
       const operand = await compileOnchainHelper(ctx, node.args[0]);
       if (
-        operand.kind === "call" &&
+        isRuntimeValue(operand) &&
         operand.collection?.transport === "words" &&
         !operand.collection.lanes
       )
-        return {
-          kind: "call",
-          cat: "Uint",
-          param: wordCountParam(ctx, operand.param),
-        };
+        return liveRead(wordCountParam(ctx, operand.param), "uint256");
       const array = typedArrayFromOperand(ctx, operand, "len!");
-      return {
-        kind: "call",
-        param: arrayLengthParam(ctx, array),
-        cat: "Uint",
-      };
+      return liveRead(arrayLengthParam(ctx, array), "uint256");
     }
     const { param, terminal } = await compileCallValue(
       ctx,
@@ -67,17 +72,13 @@ export default defineHelper<Lang>({
     );
     if (/\[\d*\]$/.test(terminal.type)) {
       const array = typedArrayFromValue(ctx, param, terminal, "len!");
-      return { kind: "call", cat: "Uint", param: arrayLengthParam(ctx, array) };
+      return liveRead(arrayLengthParam(ctx, array), "uint256");
     }
     if (terminal.type !== "string" && terminal.type !== "bytes") {
       throw new ErrorException(
         `@len! needs an array, string or bytes value, got ${terminal.type}`,
       );
     }
-    return {
-      kind: "call",
-      param: lenParam(ctx, param, [terminal], [0]),
-      cat: "Uint",
-    };
+    return liveRead(lenParam(ctx, param, [terminal], [0]), "uint256");
   },
 });

@@ -36,10 +36,10 @@ const PREAMBLE = [
   'def @zero "$x: number -> bool" @bool($x == 0)',
   'def @addTo "$acc: number $x: number -> number" @num($acc + $x)',
   // On-chain lambdas, written independently of the ones above.
-  'def @dbl! "$x: number -> number" @calc!($x * 2)',
-  'def @big! "$x: number -> bool" @bool!($x > 3)',
-  'def @zero! "$x: number -> bool" @bool!($x == 0)',
-  'def @addTo! "$acc: number $x: number -> number" @calc!($acc + $x)',
+  'def @dbl! "$x!: number -> number" @calc!($x! * 2)',
+  'def @big! "$x!: number -> bool" @bool!($x! > 3)',
+  'def @zero! "$x!: number -> bool" @bool!($x! == 0)',
+  'def @addTo! "$acc!: number $x!: number -> number" @calc!($acc! + $x!)',
 ].join("\n");
 
 describeParity("@lang lambdas", {
@@ -59,13 +59,11 @@ describeParity("@lang lambdas", {
       name: "map doubles every element",
       run: `@map(${ARR} @dbl)`,
       compile: `@map!(${ARR} @dbl!)`,
-      decodeAs: "uint256[]",
     },
     {
       name: "filter keeps the elements above a bound",
       run: `@filter(${ARR} @big)`,
       compile: `@filter!(${ARR} @big!)`,
-      decodeAs: "uint256[]",
     },
     {
       // The bare-name reducer: no accumulator body, the fold does it.

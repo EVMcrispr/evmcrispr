@@ -121,7 +121,7 @@ describeCommand("assert (governor on-chain faces)", {
         const { param } = d.decodeAssert(actions);
         const { a, b } = d.expectOpJudge(param, "ne(uint256,uint256)");
         d.expectRawWord(b, 0n);
-        const orElse = d.core(a);
+        const orElse = d.core(d.cutReadOf(a));
         expect(orElse.functionName).to.equal("orElse");
         const primary = d.staticCallOf(
           orElse.args[0] as unknown as DecodedParam,

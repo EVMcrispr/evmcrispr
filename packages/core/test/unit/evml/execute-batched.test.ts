@@ -1,5 +1,5 @@
 import { describe, it } from "bun:test";
-import type { BatchedAction } from "@evmcrispr/sdk";
+import type { BatchedAction, TransactionAction } from "@evmcrispr/sdk";
 import { encodeBatchExecute, RevertError } from "@evmcrispr/sdk";
 import { silentReport } from "@evmcrispr/sdk/host";
 import { expect } from "@evmcrispr/test-utils";
@@ -10,6 +10,7 @@ import {
   UnknownRpcError,
   UserRejectedRequestError,
 } from "viem";
+import { sentCalls, withSignatures } from "../../../src/clear-signing/details";
 import type { ActionHandlerCtx } from "../../../src/evml/execute";
 import { makeDefaultHandlers } from "../../../src/evml/execute";
 
@@ -46,6 +47,116 @@ describe("evml > execute > batched handler", () => {
     }
   }
 
+  it("rejects invalid wait durations before scheduling a timer", async () => {
+    for (const seconds of [-1, NaN]) {
+      await expectRejects(
+        handlers.terminal(
+          { type: "terminal", command: "wait", args: { seconds } },
+          makeCtx(),
+        ),
+        "Invalid wait duration",
+      );
+    }
+  });
+
+  it("never submits when the run stops while the wallet switches chain", async () => {
+    const controller = new AbortController();
+    const ctx = makeCtx({ signal: controller.signal });
+    ctx.walletClient.switchChain = async () => controller.abort();
+    let sent = false;
+    ctx.walletClient.sendCalls = (async () => {
+      sent = true;
+      return { id: "0x1" };
+    }) as typeof ctx.walletClient.sendCalls;
+    await expectRejects(
+      handlers.batched(
+        {
+          type: "batched",
+          chainId: 1,
+          from: FROM,
+          actions: [{ to: TO }],
+        },
+        ctx,
+      ),
+      "cancelled",
+    );
+    expect(sent).to.equal(false);
+  });
+
+  it("reviews exactly the wallet calls, including a check that would be read-only alone", async () => {
+    const check = { to: TO, data: "0x1234", readOnly: true } as const;
+    expect(sentCalls(check)).to.deep.equal([]);
+    const action: BatchedAction = {
+      type: "batched",
+      chainId: 1,
+      from: FROM,
+      actions: [
+        { to: FROM, value: 2n },
+        check,
+        { to: TO, data: "0x5678", value: 0n },
+      ],
+    };
+    const reviewed = sentCalls(structuredClone(withSignatures(action)));
+    const ctx = makeCtx();
+    let sent: unknown;
+    ctx.walletClient.sendCalls = (async ({ calls }: { calls: unknown }) => {
+      sent = calls;
+      return { id: "0x1" };
+    }) as typeof ctx.walletClient.sendCalls;
+    ctx.walletClient.waitForCallsStatus = (async () => ({
+      status: "success",
+      receipts: [
+        {
+          status: "success",
+          logs: [],
+          transactionHash: `0x${"01".repeat(32)}`,
+          blockNumber: 1n,
+        },
+      ],
+    })) as typeof ctx.walletClient.waitForCallsStatus;
+    await handlers.batched(action, ctx);
+    expect(
+      reviewed.map(({ to, data, value }) => ({
+        to,
+        data: data === "0x" ? undefined : data,
+        value,
+      })),
+    ).to.deep.equal(sent);
+  });
+
+  for (const [inner, reason] of [
+    [{ from: TO }, "sender"],
+    [{ operation: 1 }, "delegatecall"],
+    [{ operation: 2 as never }, "operation"],
+    [{ to: "0x1234" }, "target"],
+    [{ nonce: 0 }, "nonce"],
+    [{ value: -1n }, "uint256"],
+    [{ data: "0x123" }, "whole bytes"],
+    [{ maxFeePerGas: 2n }, "maxFeePerGas"],
+  ] as const) {
+    it(`refuses an unsupported ${reason} before opening the wallet`, async () => {
+      const tx: TransactionAction = { to: TO, ...inner };
+      const ctx = makeCtx();
+      let asked = false;
+      ctx.walletClient.switchChain = async () => {
+        asked = true;
+      };
+      await expectRejects(
+        handlers.batched(
+          {
+            type: "batched",
+            chainId: 1,
+            from: FROM,
+            actions: [tx],
+          },
+          ctx,
+        ),
+        reason,
+      );
+      expect(asked).to.equal(false);
+    });
+  }
+
   it("throws when the batch contains a contract deployment (no target address)", async () => {
     const action: BatchedAction = {
       type: "batched",
@@ -77,6 +188,235 @@ describe("evml > execute > batched handler", () => {
     );
   });
 
+  describe("checking the receipts behind the wallet's batch status", () => {
+    const batch: BatchedAction = {
+      type: "batched",
+      chainId: 1,
+      from: FROM,
+      actions: [{ to: TO }, { to: TO }],
+    };
+    const hash = `0x${"cd".repeat(32)}`;
+    const mined = {
+      status: "success",
+      transactionHash: hash,
+      blockNumber: 4n,
+      logs: [],
+    };
+    function run(response: object, sent: string[] = []) {
+      const ctx = makeCtx({ onSent: (h) => sent.push(h) });
+      ctx.walletClient.waitForCallsStatus = (async () => ({
+        status: "success",
+        receipts: [mined],
+        ...response,
+      })) as typeof ctx.walletClient.waitForCallsStatus;
+      return handlers.batched(batch, ctx);
+    }
+
+    it("rejects a receipt for the wrong chain", async () => {
+      await expectRejects(run({ chainId: 10 }), "chain 10");
+    });
+
+    it("never switches a wallet to a malformed batch chain ID", async () => {
+      const ctx = makeCtx();
+      const switched: number[] = [];
+      ctx.walletClient.switchChain = async ({ id }) => {
+        switched.push(id);
+      };
+      for (const chainId of [0, -1, 1.5, 2 ** 53])
+        await expectRejects(
+          handlers.batched({ ...batch, chainId }, ctx),
+          "chain ID",
+        );
+      expect(switched).to.deep.equal([]);
+    });
+
+    it("carries an unregistered chain ID through switching and the batch request", async () => {
+      const requested = 900000000000001;
+      const chains: unknown[] = [];
+      const ctx = makeCtx();
+      ctx.walletClient.switchChain = async ({ id }) => {
+        chains.push(id);
+      };
+      ctx.walletClient.sendCalls = (async ({
+        chain,
+      }: {
+        chain?: { id: number };
+      }) => {
+        chains.push(chain?.id);
+        return { id: "0x1" };
+      }) as typeof ctx.walletClient.sendCalls;
+      ctx.walletClient.waitForCallsStatus = (async () => ({
+        status: "success",
+        receipts: [mined],
+      })) as typeof ctx.walletClient.waitForCallsStatus;
+      await handlers.batched({ ...batch, chainId: requested }, ctx);
+      expect(chains).to.deep.equal([requested, requested]);
+    });
+
+    it("reports the hash but never confirms a reverted receipt", async () => {
+      const sent: string[] = [];
+      await expectRejects(
+        run({ receipts: [{ ...mined, status: "reverted" }] }, sent),
+        "reverted",
+      );
+      expect(sent).to.eql([hash]);
+    });
+
+    it("recognizes raw RPC reverts even when the wallet reports overall success", async () => {
+      await expectRejects(
+        run({ receipts: [{ ...mined, status: "0x0" }] }),
+        "reverted",
+      );
+    });
+
+    it("stops if the wallet split an atomic batch into non-atomic transactions", async () => {
+      await expectRejects(
+        run({
+          atomic: false,
+          receipts: [
+            mined,
+            { ...mined, transactionHash: `0x${"ab".repeat(32)}` },
+          ],
+        }),
+        "non-atomic",
+      );
+    });
+
+    it("does not associate a different wallet request with the batch", async () => {
+      const sent: string[] = [];
+      await expectRejects(run({ id: "0x2" }, sent), "different batch");
+      expect(sent).to.eql([]);
+    });
+
+    it("never polls for an unidentified submission", async () => {
+      const ctx = makeCtx();
+      let polled = false;
+      ctx.walletClient.sendCalls = async () => ({ id: "" });
+      ctx.walletClient.waitForCallsStatus = async () => {
+        polled = true;
+        throw new Error("unexpected status request");
+      };
+      await expectRejects(handlers.batched(batch, ctx), "batch ID");
+      expect(polled).to.equal(false);
+    });
+
+    it("requires evidence of atomicity for multiple transactions", async () => {
+      await expectRejects(
+        run({
+          receipts: [
+            mined,
+            { ...mined, transactionHash: `0x${"ef".repeat(32)}` },
+          ],
+        }),
+        "atomic",
+      );
+    });
+
+    for (const [description, response] of [
+      [
+        "mixed outcomes",
+        {
+          atomic: true,
+          receipts: [
+            mined,
+            {
+              ...mined,
+              status: "reverted",
+              transactionHash: `0x${"ef".repeat(32)}`,
+            },
+          ],
+        },
+      ],
+      [
+        "partial failure",
+        {
+          status: "failure",
+          statusCode: 600,
+          receipts: [{ ...mined, status: "reverted" }],
+        },
+      ],
+      [
+        "a reverted transaction without a mined block",
+        {
+          receipts: [{ ...mined, status: "reverted", blockNumber: undefined }],
+        },
+      ],
+      [
+        "an unidentified transaction",
+        {
+          receipts: [
+            { ...mined, status: "reverted", transactionHash: undefined },
+          ],
+        },
+      ],
+    ] as const) {
+      it(`does not treat ${description} as a catchable batch revert`, async () => {
+        const error = await run(response).then(
+          () => null,
+          (err) => err,
+        );
+        expect(error).to.be.instanceOf(Error);
+        expect(error).not.to.be.instanceOf(RevertError);
+      });
+    }
+
+    for (const [reason, change] of [
+      ["missing status", { status: undefined }],
+      ["pending status", { status: "pending" }],
+      ["missing block", { blockNumber: undefined }],
+      ["invalid block", { blockNumber: -1n }],
+      ["invalid hash", { transactionHash: "0x01" }],
+      ["missing logs", { logs: undefined }],
+      ["a log from another block", { logs: [{ blockNumber: "0x5" }] }],
+      [
+        "a log at another transaction index",
+        { transactionIndex: 0, logs: [{ transactionIndex: "0x1" }] },
+      ],
+      ["removed log", { logs: [{ removed: true }] }],
+      [
+        "unrelated log",
+        { logs: [{ transactionHash: `0x${"ef".repeat(32)}` }] },
+      ],
+    ] as const) {
+      it(`does not confirm a batch receipt with ${reason}`, async () => {
+        await expectRejects(
+          run({ receipts: [{ ...mined, ...change }] }),
+          "receipt",
+        );
+      });
+    }
+
+    it("accepts matching RPC quantities and formatted event positions", async () => {
+      const logs = [{ blockNumber: "0x4", transactionIndex: "0x0" }];
+      const result = await run({
+        receipts: [{ ...mined, transactionIndex: 0, logs }],
+      });
+      expect(result).to.have.property("logs").eql(logs);
+    });
+
+    it("does not attach the same receipt twice", async () => {
+      await expectRejects(
+        run({ atomic: true, receipts: [mined, mined] }),
+        "duplicate",
+      );
+    });
+
+    it("keeps every transaction hash in the wallet's order", async () => {
+      const second = `0x${"ee".repeat(32)}`;
+      const result = await run({
+        atomic: true,
+        receipts: [mined, { ...mined, transactionHash: second }],
+      });
+      expect(result).to.have.property("transactionHashes").eql([hash, second]);
+    });
+
+    it("keeps a mined hash on a failed wallet status", async () => {
+      const sent: string[] = [];
+      await expectRejects(run({ status: "failure" }, sent), "batch failed");
+      expect(sent).to.eql([hash]);
+    });
+  });
+
   it("reports the batch's transaction hash once the wallet returns receipts", async () => {
     const hash = `0x${"cd".repeat(32)}` as const;
     const sent: string[] = [];
@@ -94,7 +434,14 @@ describe("evml > execute > batched handler", () => {
           sendCalls: async () => ({ id: "0x1" }),
           waitForCallsStatus: async () => ({
             status: "success",
-            receipts: [{ logs: [], transactionHash: hash, blockNumber: 4n }],
+            receipts: [
+              {
+                status: "success",
+                logs: [],
+                transactionHash: hash,
+                blockNumber: 4n,
+              },
+            ],
           }),
         } as any,
         onSent: (h) => sent.push(h),
@@ -247,6 +594,14 @@ describe("evml > execute > batched handler", () => {
       expect(receipt.blockNumber).to.equal(7n);
     });
 
+    it("uses the run's account for delegation when the wallet has no selected account", async () => {
+      const { ctx, sent } = setup();
+      ctx.walletClient = { ...ctx.walletClient, account: undefined };
+      await handlers.batched(action, ctx);
+      expect(sent).to.have.length(1);
+      expect(sent[0].account).to.equal(FROM);
+    });
+
     it("does the same for a wallet that cannot make a batch atomic", async () => {
       const { ctx, sent } = setup({
         refusal: new AtomicityNotSupportedError(new Error("no atomic batch")),
@@ -379,8 +734,13 @@ describe("evml > execute > batched handler", () => {
     });
 
     it("never calls an account other than the wallet's own", async () => {
-      const { ctx, sent, refusal } = setup({ account: TO });
-      expect(await rejection(handlers.batched(action, ctx))).to.equal(refusal);
+      const { ctx, sent } = setup({ account: TO });
+      let asked = false;
+      ctx.walletClient.switchChain = async () => {
+        asked = true;
+      };
+      await expectRejects(handlers.batched(action, ctx), "wallet account");
+      expect(asked).to.equal(false);
       expect(sent).to.have.length(0);
     });
 

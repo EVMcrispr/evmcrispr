@@ -70,8 +70,8 @@ the chain is searched.
 `--via` swaps through the pools it names instead of searching:
 
 ```evml
-# Buy through a V3 pool, then a V4 pool
-swaps:swap-to 1e6 @token(WBTC) from @token(WETH) --via [[pool:0x88e6A0c2dDD26FEEb64F039a2c41296FcB3f5640] [out:@token(WBTC) fee:500 tickSpacing:10 hooks:0x0000000000000000000000000000000000000000]]
+# Buy WETH through a V4 pool that pays ETH
+swaps:swap-to 1e15 @token(WETH) from @token(USDC) --via [[out:@token(ETH) fee:500 tickSpacing:10]] --max 100e6
 ```
 
 A V2 pair or a V3 pool is given by its address (`[pool:<address>]`, or the
@@ -80,6 +80,11 @@ of the chain's sources. A V4 pool is given by its key: the token it pays
 out, its fee, its tick spacing and its hooks (`in:` too, when it takes the
 other form of the native currency than the one the path holds); it must
 be initialised. A split route sells an exact input only: `swap-to` takes one path.
+
+If a V4 pool takes the other form of the native currency, the router
+converts the maximum input and refunds the unspent amount in the original
+currency. When the pool pays the other form, the router converts the output
+before paying the recipient.
 
 A pool with hooks runs the hooks contract during the swap: name only
 hooks you trust.
@@ -90,6 +95,11 @@ Inside a smart batch, the amount, the bound, the recipient and the
 deadline may come from earlier calls (`@balance!(...)`, captured
 outputs). The route cannot be searched then: give it with `--via`, and
 the bound with `--max`.
+
+The maximum input must be at least one base unit, including after applying
+slippage. A fixed deadline that has already passed on the chain stops the
+command before approval. In a smart batch, live options are read before
+approval and the router enforces the deadline when the swap runs.
 
 ## See Also
 

@@ -1,24 +1,25 @@
-import type { Address } from "@evmcrispr/sdk";
-import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, phrase } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { safeDeployment } from "../addresses";
 import { toBigInt } from "../utils";
 import {
+  checkInitialOwners,
   encodeSafeDeployment,
   multichainSafe,
   predictSafeAddress,
+  requireSafeCode,
   SAFE_PROXY_CREATION_CODE,
 } from "../utils/deployment";
 import { safeUint } from "../utils/offline";
 
-export default defineCommand<Safe>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason: "Owners, threshold and salt determine the predicted Safe address.",
   },
   name: "new",
   description:
-    "Deploy a new Safe v1.5.0 with the given owners, at a deterministic address that is the same on every chain for the same owners, threshold and salt (created like Safe{Wallet} creates Safes: switched to the L2 singleton on every chain but Ethereum mainnet).",
+    "Deploy a Safe v1.5.0 at an address determined by the deployment contracts, owners, threshold and salt.",
   args: [
     {
       name: "owners",
@@ -30,20 +31,24 @@ export default defineCommand<Safe>({
   opts: [
     {
       name: "threshold",
+      exactInteger: true,
       type: "number",
       description: "Signature threshold (defaults to 1)",
     },
     {
       name: "salt",
+      exactInteger: true,
       type: "number",
       description: "Deployment salt nonce (defaults to 0)",
     },
   ],
-  async run(module, { owners }, { opts, report }) {
+  async run(module: Safe, { owners }, { opts, report }) {
     if (!owners?.length) {
       throw new ErrorException("at least one owner is required");
     }
 
+    const addresses = owners.map((owner) => owner.value);
+    checkInitialOwners(addresses);
     const threshold =
       opts.threshold !== undefined ? toBigInt(opts.threshold) : 1n;
     if (threshold < 1n || threshold > BigInt(owners.length)) {
@@ -52,10 +57,19 @@ export default defineCommand<Safe>({
       );
     }
     const saltNonce = safeUint(opts.salt ?? 0n, "salt nonce");
-    const deployment = await safeDeployment(await module.getClient());
+    const client = await module.getClient();
+    const deployment = await safeDeployment(client);
+    if (!module.context.dryRun || report.simulation)
+      await requireSafeCode(client, {
+        factory: deployment.proxyFactory,
+        singleton: deployment.singleton,
+        SafeToL2Setup: deployment.toL2Setup,
+        // SafeToL2Setup checks this even on mainnet.
+        "L2 singleton": deployment.l2Singleton,
+      });
     const { singleton, initializer } = multichainSafe(
       deployment,
-      owners as Address[],
+      addresses,
       threshold,
     );
     const predicted = predictSafeAddress(
@@ -66,10 +80,12 @@ export default defineCommand<Safe>({
       singleton,
     );
 
-    report.note(words`Deploying new Safe at ${predicted}`);
+    report.note(
+      phrase("Deploying new Safe at $address", { address: predicted }),
+    );
 
     return report
-      .task(words`Deploy Safe ${predicted}`)
+      .task(phrase("Deploy Safe $address", { address: predicted }))
       .send(
         "deploy",
         encodeSafeDeployment(deployment, initializer, saltNonce, singleton),

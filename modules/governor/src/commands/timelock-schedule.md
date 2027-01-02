@@ -32,6 +32,8 @@ governor:timelock-schedule [variable] <timelock> <delay> <actions>
 
 <!-- HAND-WRITTEN -->
 
+A nonzero delay that would round to zero seconds is rejected. An explicit `0` still requires a timelock that permits immediate execution.
+
 ## Examples
 
 ```evml

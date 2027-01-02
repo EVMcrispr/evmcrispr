@@ -72,6 +72,30 @@ afterEach(() => {
 });
 
 describe("verified contracts without a key or a proxy", () => {
+  for (const mismatched of [
+    { address: ROUTER },
+    { chainId: "100" },
+    { match: "unknown" },
+  ]) {
+    it(`ignores a mismatched Sourcify record (${JSON.stringify(mismatched)})`, async () => {
+      server.use(
+        http.get(
+          "https://sourcify.dev/server/v2/contract/:chainId/:address",
+          () =>
+            HttpResponse.json({
+              address: VERIFIED,
+              chainId: "1",
+              match: "match",
+              compilation: { name: "Other" },
+              ...mismatched,
+            }),
+        ),
+      );
+      expect((await fetchVerifiedContract(1, VERIFIED))?.name).to.equal(
+        "Verified",
+      );
+    });
+  }
   it("come from Sourcify first, without asking the API", async () => {
     const info = await fetchVerifiedContract(1, ROUTER);
     expect(info).to.deep.equal({
@@ -226,11 +250,17 @@ describe("verified contracts without a key or a proxy", () => {
   });
 
   it("go to another API base when one is set", async () => {
+    expect((await fetchVerifiedContract(1, VERIFIED))?.name).to.equal(
+      "Verified",
+    );
+    expect((await fetchContractSource(1, VERIFIED))?.name).to.equal("Verified");
+    paths = [];
     setContractApi("https://api.example/");
     server.use(
       http.get("https://api.example/contract/:chainId/:address", () =>
         HttpResponse.json({
           name: "Elsewhere",
+          matchType: "partial",
           abi: [],
           compilerVersion: "0.8.24+commit.e11b9ed9",
           optimizationUsed: false,
@@ -239,14 +269,29 @@ describe("verified contracts without a key or a proxy", () => {
           files: ["Elsewhere.sol"],
         }),
       ),
+      http.get("https://api.example/source/:chainId/:address", () =>
+        HttpResponse.json({
+          name: "Elsewhere",
+          abi: [],
+          compilerVersion: "0.8.24+commit.e11b9ed9",
+          optimizationUsed: false,
+          runs: 0,
+          isProxy: false,
+          files: { "Elsewhere.sol": "contract Elsewhere {}" },
+        }),
+      ),
     );
     const info = await fetchVerifiedContract(1, VERIFIED);
     expect(info?.name).to.equal("Elsewhere");
+    expect(info?.matchType).to.equal("partial");
     expect(info?.runs).to.equal(0);
     expect(paths).to.deep.equal([
       `sourcify.dev/server/v2/contract/1/${VERIFIED}`,
       `api.example/contract/1/${VERIFIED}`,
     ]);
+    expect((await fetchContractSource(1, VERIFIED))?.name).to.equal(
+      "Elsewhere",
+    );
   });
 });
 

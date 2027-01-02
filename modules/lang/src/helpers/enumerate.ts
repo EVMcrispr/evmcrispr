@@ -1,4 +1,5 @@
 import { defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
+import { liveArray } from "@evmcrispr/sdk/onchain";
 import {
   enumerateParam,
   wordCountParam,
@@ -6,7 +7,7 @@ import {
 } from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "enumerate",
   description: "Pair every element of an array with its index.",
   compileDescription:
@@ -19,8 +20,8 @@ export default defineHelper<Lang>({
       description: "Source array",
     },
   ],
-  async run(_, { arr }) {
-    return arr.map((el: unknown, i: number) => [Num(BigInt(i)), el]);
+  async run(_: Lang, { arr }) {
+    return arr.map((el, i: number) => [Num(BigInt(i)), el]);
   },
   compile: async (ctx, node) => {
     if (node.args.length !== 1) {
@@ -34,15 +35,10 @@ export default defineHelper<Lang>({
       "enumerate!",
     );
     const n = wordCountParam(ctx, payload);
-    return {
-      kind: "call",
-      param: enumerateParam(ctx, payload, n),
-      cat: "Bytes",
-      collection: {
-        element: { type: "uint256" },
-        transport: "words",
-        lanes: [{ type: "uint256" }, { type: elemType }],
-      },
-    };
+    return liveArray(enumerateParam(ctx, payload, n), {
+      element: { type: "uint256" },
+      transport: "words",
+      lanes: [{ type: "uint256" }, { type: elemType }],
+    });
   },
 });

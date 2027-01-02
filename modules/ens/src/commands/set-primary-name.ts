@@ -3,7 +3,8 @@ import {
   defineCommand,
   encodeAction,
   normalizeEnsName,
-  words,
+  phrase,
+  unwrap,
 } from "@evmcrispr/sdk";
 
 import { parseAbi } from "viem";
@@ -11,7 +12,7 @@ import type Ens from "..";
 import { requireAddress, reverseRegistrarMap } from "../addresses";
 import { assertSupportedChain } from "../utils";
 
-export default defineCommand<Ens>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "set-primary-name",
   description:
@@ -28,7 +29,8 @@ export default defineCommand<Ens>({
         "Set the primary name of this contract instead (the caller must be the contract, its Ownable owner, or an approved operator)",
     },
   ],
-  async run(module, { name }, { opts, report }) {
+  async run(module: Ens, { name: { value: name } }, { opts, report }) {
+    const forValue = unwrap(opts.for);
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     const reverseRegistrar = requireAddress(
@@ -40,11 +42,16 @@ export default defineCommand<Ens>({
     const send = (actions: Action | Action[]) =>
       report
         .task(
-          words`Set "${words.or(normalized, "the name")}" as the primary name${opts.for ? words` of ${words.or(opts.for, "an account")}` : ""}`,
+          phrase('Set "$name" as the primary name$owner', {
+            name: normalized,
+            owner: forValue
+              ? phrase(" of $account", { account: forValue })
+              : "",
+          }),
         )
         .send("set the primary name", actions, { noun: "change" });
 
-    if (opts.for) {
+    if (forValue) {
       const client = await module.getClient();
       const defaultResolver = await client.readContract({
         address: reverseRegistrar,
@@ -55,7 +62,7 @@ export default defineCommand<Ens>({
         encodeAction(
           reverseRegistrar,
           "setNameForAddr(address,address,address,string)",
-          [opts.for, await module.getSender(), defaultResolver, normalized],
+          [forValue, await module.getSender(), defaultResolver, normalized],
         ),
       );
     }

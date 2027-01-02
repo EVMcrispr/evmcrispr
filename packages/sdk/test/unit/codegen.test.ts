@@ -66,7 +66,7 @@ describe("codegen two-key helper emission", () => {
   async run() {
     return "1";
   },
-  compile: async () => ({ kind: "const", cat: "Uint", value: "1" }),`),
+  compile: async () => Num(1),`),
     });
     expect(exitCode).toBe(0);
     const runKey = generated.match(/"both": \{ (.*) \},/);
@@ -106,7 +106,7 @@ describe("codegen two-key helper emission", () => {
   description: "On-chain only.",
   returnType: "bool",
   args: [],
-  compile: async () => ({ kind: "const", cat: "Bool", value: true }),`),
+  compile: async () => true,`),
     });
     expect(exitCode).toBe(0);
     expect(generated).toContain('"onchainonly!": {');
@@ -125,7 +125,7 @@ describe("codegen two-key helper emission", () => {
   async run() {
     return "1";
   },
-  compile: async () => ({ kind: "const", cat: "Uint", value: "1" }),`),
+  compile: async () => Num(1),`),
     });
     expect(exitCode).toBe(0);
     const runKey = generated.match(/"reader": \{ (.*) \},/);
@@ -141,7 +141,7 @@ describe("codegen two-key helper emission", () => {
   description: "A legacy bang declaration.",
   returnType: "number",
   args: [],
-  compile: async () => ({ kind: "const", cat: "Uint", value: "1" }),`),
+  compile: async () => Num(1),`),
     });
     expect(exitCode).not.toBe(0);
     expect(stderr).toContain("never include the trailing `!`");
@@ -156,7 +156,7 @@ describe("codegen two-key helper emission", () => {
   args: [],
   compile: async (ctx) => {
     const out = await ctx.module.run("something");
-    return { kind: "const", cat: "Uint", value: out };
+    return Num(out);
   },`),
     });
     expect(exitCode).toBe(0);

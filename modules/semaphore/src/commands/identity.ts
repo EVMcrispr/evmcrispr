@@ -1,8 +1,9 @@
-import { defineCommand, ErrorException, Num, words } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, Num, phrase } from "@evmcrispr/sdk";
+import { stringToHex } from "viem";
 import type Semaphore from "..";
 import { deriveIdentity, IDENTITY_MESSAGE } from "../utils/identity";
 
-export default defineCommand<Semaphore>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -19,7 +20,7 @@ export default defineCommand<Semaphore>({
       description: "Variable to bind the identity commitment to",
     },
   ],
-  async run(module, { variable }, { interpreters, report }) {
+  async run(module: Semaphore, { variable }, { interpreters, report }) {
     const { actionCallback, dispatch } = interpreters;
     if (!actionCallback || !dispatch) {
       throw new ErrorException(
@@ -31,7 +32,7 @@ export default defineCommand<Semaphore>({
     const seed = await task.ask("sign for it", {
       type: "wallet",
       method: "personal_sign",
-      params: [IDENTITY_MESSAGE, account],
+      params: [stringToHex(IDENTITY_MESSAGE), account],
     });
     if (typeof seed !== "string" || !seed.startsWith("0x")) {
       throw new ErrorException(
@@ -41,6 +42,10 @@ export default defineCommand<Semaphore>({
     const identity = await deriveIdentity(seed);
     module.storeIdentity(identity);
     module.setVariable(variable, Num.fromBigInt(identity.commitment));
-    task.done(words`Ready, commitment \`${identity.commitment}\``);
+    task.done(
+      phrase("Ready, commitment `$commitment`", {
+        commitment: identity.commitment,
+      }),
+    );
   },
 });

@@ -100,6 +100,13 @@ describeHelper(
   {
     module: "contracts",
     describeName: "Contracts > helpers > @contracts:next(creator, offset?)",
+    errorCases: [
+      {
+        name: "does not round a fractional nonce offset into an address",
+        input: `@contracts:next(${TEST_ACCOUNT_ADDRESS} @num(1 + 1 / 1000000000000000000))`,
+        error: "offset must be",
+      },
+    ],
     cases: [
       {
         name: "should return a valid address for the next contract",

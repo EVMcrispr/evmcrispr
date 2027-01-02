@@ -1,5 +1,6 @@
-import { ErrorException, Num } from "@evmcrispr/sdk";
-import { isRuntimeValue, type RuntimeValue } from "@evmcrispr/sdk/onchain";
+import { ErrorException, Num, pctToBps } from "@evmcrispr/sdk";
+import { isRuntimeValue, type Live } from "@evmcrispr/sdk/onchain";
+import { maxUint256 } from "viem";
 
 /**
  * Parse an amount arg declared as ["command", "number"]: the bareword `max`
@@ -7,9 +8,7 @@ import { isRuntimeValue, type RuntimeValue } from "@evmcrispr/sdk/onchain";
  * number. Zero is allowed so commands can no-op on it — scripts like
  * `stake @giveth:claimable()` shouldn't need an `if` guard around them.
  */
-export function parseAmountOrMax(
-  value: unknown,
-): bigint | "max" | RuntimeValue {
+export function parseAmountOrMax(value: unknown): bigint | "max" | Live {
   if (isRuntimeValue(value)) return value;
   if (value === "max") return "max";
   let number: Num;
@@ -20,18 +19,16 @@ export function parseAmountOrMax(
       `<amount> must be a number or the keyword \`max\`, got ${value}`,
     );
   }
-  const amount = number.toBigInt();
-  if (amount < 0n) {
+  if (number.num < 0n) {
     throw new ErrorException("<amount> must not be negative");
   }
+  const amount = number.toBigInt();
+  if (amount > maxUint256)
+    throw new ErrorException("<amount> must fit in a uint256");
   return amount;
 }
 
 /** Parse `--tip` (a percentage, 0-100) into the tip amount for `amount`. */
-export function tipAmount(amount: bigint, tip: unknown): bigint {
-  const percent = Number(tip);
-  if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
-    throw new ErrorException("--tip must be a percentage between 0 and 100");
-  }
-  return (amount * BigInt(Math.round(percent * 100))) / 10000n;
+export function tipAmount(amount: bigint, tip: Num): bigint {
+  return (amount * BigInt(pctToBps(tip, "--tip"))) / 10000n;
 }

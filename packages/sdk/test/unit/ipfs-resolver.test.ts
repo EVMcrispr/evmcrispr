@@ -436,6 +436,15 @@ describe("IPFSResolver (trusted gateway mode)", () => {
     IPFSResolver.trustGateway = realTrust;
   });
 
+  it("preserves a leading BOM in text, including after an EVML read", async () => {
+    globalThis.fetch = (async () =>
+      new Response('\uFEFF{"a":1}')) as unknown as typeof fetch;
+    const resolver = new IPFSResolver();
+    expect(await resolver.evml("QmTest")).toBe('{"a":1}');
+    expect(await resolver.text("QmTest")).toBe('\uFEFF{"a":1}');
+    expect(await resolver.json("QmTest")).toEqual({ a: 1 });
+  });
+
   it("fetches text and caches successful results by cid", async () => {
     let calls = 0;
     globalThis.fetch = (async () => {

@@ -1,5 +1,5 @@
 import "../../setup";
-import { beforeAll, beforeEach, describe, it } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, it } from "bun:test";
 import { type Action, BindingsSpace, isWalletAction } from "@evmcrispr/sdk";
 import type { Entry } from "@evmcrispr/sdk/host";
 import { expect, getTransports, getWalletClients } from "@evmcrispr/test-utils";
@@ -13,6 +13,7 @@ import type { WalletClient } from "viem";
 import { recoverMessageAddress } from "viem";
 import { gnosis } from "viem/chains";
 import {
+  givethResponses,
   recordedBoosts,
   recordedLogins,
   TEST_NONCE,
@@ -85,6 +86,8 @@ describe("Giveth > commands > boost > with wallet", () => {
     walletClient = getWalletClients()[0];
   });
 
+  afterEach(() => givethResponses.clear());
+
   beforeEach(() => {
     recordedBoosts.length = 0;
     recordedLogins.length = 0;
@@ -94,6 +97,7 @@ describe("Giveth > commands > boost > with wallet", () => {
     script: string,
     client?: WalletClient,
     onBox?: (snapshot: Entry) => void,
+    signal?: AbortSignal,
   ) => {
     const wallet = client ?? walletClient;
     const account = wallet.account!;
@@ -108,14 +112,30 @@ describe("Giveth > commands > boost > with wallet", () => {
       if (isWalletAction(action) && action.method === "personal_sign") {
         return wallet.signMessage({
           account,
-          message: action.params[0],
+          message: { raw: action.params[0] },
         });
       }
       throw new Error("Unexpected action type");
     };
 
-    return evm.interpret(`load giveth\n${script}`, actionCallback);
+    return evm.interpret(`load giveth\n${script}`, actionCallback, { signal });
   };
+
+  it("does not submit an allocation after cancellation at the save step", async () => {
+    const stop = new AbortController();
+    await runBoost(
+      "giveth:boost [evmcrispr wayback-machine] --with [70 30]",
+      undefined,
+      (entry) => {
+        if (entry.detail === "Saving") stop.abort();
+      },
+      stop.signal,
+    ).catch(() => {});
+    expect(stop.signal.aborted).to.equal(true);
+    expect(recordedLogins).to.have.length(1);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(recordedBoosts).to.have.length(0);
+  });
 
   it("shows the allocation it saved", async () => {
     const boxes: Entry[] = [];
@@ -159,6 +179,32 @@ describe("Giveth > commands > boost > with wallet", () => {
     ]);
   });
 
+  it("rounds exact percentages and signed changes at half a basis point", async () => {
+    await runBoost(
+      "giveth:boost [evmcrispr wayback-machine] --with [1.005 98.99]",
+    );
+    expect(recordedBoosts[0].percentages).to.eql([1.01, 98.99]);
+    await runBoost("giveth:boost [evmcrispr] --by [-1.005]");
+    expect(recordedBoosts[1].percentages).to.eql([31.01, 68.99]);
+  });
+
+  for (const option of [
+    "--with [0.004 100]",
+    "--by [0.004 -0.004]",
+    "--by [true -1]",
+  ]) {
+    it(`refuses ineffective or non-numeric boost percentages before signing ${option}`, async () => {
+      const error = await runBoost(
+        `giveth:boost [evmcrispr wayback-machine] ${option}`,
+      ).then(
+        () => "",
+        (e) => e.message,
+      );
+      expect(error).to.include(option.split(" ")[0]);
+      expect(recordedLogins).to.have.length(0);
+    });
+  }
+
   it("splits the allocation evenly when --with is omitted", async () => {
     await runBoost("giveth:boost [evmcrispr wayback-machine]");
     expect(recordedBoosts).to.have.length(1);
@@ -199,6 +245,30 @@ sim:fork --using anvil (
     ];
     return [slugs, percentages.map((p) => p.toNumber())];
   };
+
+  it("keeps the first simulated allocation of each new wallet separate", async () => {
+    const [first, second] = getWalletClients()
+      .slice(2, 4)
+      .map((w) => w.account!.address);
+    const evm = new Interpreter(evml.registry, {
+      account: first,
+      transports: getTransports(),
+    });
+    evm.switchChainId(gnosis.id);
+    await evm.interpret(`load giveth
+load sim
+sim:fork --using revm (
+  giveth:boost [evmcrispr]
+  switch --as ${second} (
+    giveth:boost [wayback-machine]
+  )
+  set $first @giveth:boostedBy(${first})
+  set $second @giveth:boostedBy(${second})
+)`);
+    expect(boostsOf(evm, "$first")).to.eql([["evmcrispr"], [100]]);
+    expect(boostsOf(evm, "$second")).to.eql([["wayback-machine"], [100]]);
+    expect(recordedLogins).to.have.length(0);
+  });
 
   it("applies simulated boosts to later reads inside the same sim:fork only", async () => {
     const evm = new Interpreter(evml.registry, {
@@ -255,6 +325,55 @@ set $after @giveth:boostedBy()`);
   }, 30000);
 
   // Existing allocation fixture (user 25): wayback-machine 30, evmcrispr 70.
+  it("splits two remaining basis points across four equal allocations", async () => {
+    givethResponses.set("getPowerBoosting", {
+      powerBoostings: [5, 6, 7, 8].map((id) => ({
+        percentage: 25,
+        project: { id, slug: `project-${id}` },
+      })),
+    });
+    await runBoost("giveth:boost [evmcrispr] --by [99.98]");
+    expect(recordedBoosts).to.eql([
+      {
+        projectIds: [5, 6, 1350],
+        percentages: [0.01, 0.01, 99.98],
+        authVersion: "2",
+      },
+    ]);
+  });
+
+  it("does not overwrite a malformed existing allocation", async () => {
+    givethResponses.set("getPowerBoosting", {
+      powerBoostings: [
+        { percentage: "unknown", project: { id: 5, slug: "project-5" } },
+      ],
+    });
+    const error = await runBoost("giveth:boost [evmcrispr] --by [100]").then(
+      () => "",
+      (e) => e.message,
+    );
+    expect(error).to.include("allocation");
+    expect(recordedLogins).to.have.length(0);
+  });
+
+  it("rejects a malformed login nonce before asking for a signature", async () => {
+    givethResponses.set("nonce", `${TEST_NONCE}\nMore text`);
+    const error = await runBoost("giveth:boost [evmcrispr]").then(
+      () => "",
+      (e) => e.message,
+    );
+    expect(error).to.include("Giveth login nonce");
+  });
+
+  it("requires confirmation of saved boosts", async () => {
+    givethResponses.set("setMultiplePowerBoosting", []);
+    const error = await runBoost("giveth:boost [evmcrispr]").then(
+      () => "",
+      (e) => e.message,
+    );
+    expect(error).to.include("confirm the boost update");
+  });
+
   it("shifts GIVpower between projects with --by", async () => {
     await runBoost("giveth:boost [evmcrispr wayback-machine] --by [20 -20]");
     expect(recordedBoosts).to.eql([

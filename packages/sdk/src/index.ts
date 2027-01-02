@@ -5,7 +5,7 @@
  * that run scripts use is in `@evmcrispr/sdk/host`, and what only the SDK's
  * own code uses is not exported.
  */
-export type { Abi, Address, Chain } from "viem";
+export type { Abi, Chain } from "viem";
 export { BindingsManager } from "./BindingsManager";
 export { EvmlModule } from "./EvmlModule";
 export {
@@ -19,6 +19,7 @@ export {
   ExperimentalDisabledError,
   HelperFunctionError,
   isChainFailure,
+  ProjectionError,
   ReturnSignal,
   RevertError,
   rethrowUnanswered,
@@ -50,10 +51,12 @@ export {
   type HelperFunctionNode,
   type Node,
   NodeType,
+  type SignatureNode,
 } from "./types/ast";
 export {
   type Binding,
   BindingsSpace,
+  type DefHelperValue,
   type DefValue,
   type ImportValue,
   type Nullable,
@@ -84,9 +87,12 @@ export type {
   NodesInterpreters,
 } from "./types/modules";
 export type { ActionOutcome, WatchContext } from "./types/outcomes";
-export type { CommandReport, Report, Said } from "./types/report";
+export type { CommandReport, Report } from "./types/report";
 export type { Reading, Stage, Task } from "./types/task";
-export { preserveAbiReturnNumbers } from "./utils/abiNumbers";
+export {
+  abiResult,
+  abiValues,
+} from "./utils/abiNumbers";
 export { abiBindingKey, fetchAbi } from "./utils/abis";
 export {
   type AddressInfo,
@@ -97,6 +103,7 @@ export {
 export { fetchAddressTransactions } from "./utils/address-transactions";
 export { AddressMap, AddressSet, sameAddress } from "./utils/addresses";
 export {
+  checkOpts,
   getOptValue,
   isBoolean,
   isHexString,
@@ -122,6 +129,8 @@ export {
   chainNameForId,
   chainNames,
   resolveChainId,
+  resolveChainNode,
+  trackChainAssignment,
 } from "./utils/chainArgType";
 export {
   explorerLink,
@@ -138,6 +147,7 @@ export {
   INT256_MAX,
   isSignedInteger,
   markSignedInteger,
+  mayBeOperator,
   parseCheckedExpression,
   roundExactInteger,
 } from "./utils/checkedArithmetic";
@@ -179,23 +189,28 @@ export { defineModule, type ModuleDefinition } from "./utils/defineModule";
 export { encodeBatchExecute } from "./utils/delegated-batch";
 export { described, descriptionOf } from "./utils/described";
 export {
+  actionFunction,
+  coerceAbiArgs,
   coerceAbiValue,
+  constructorInputs,
   encodeAction,
   encodeCalldata,
   encodeConstructorParams,
   encodeParams,
   encodeSignatureCall,
   getEncodedCall,
+  nativeValue,
   normalizeSignature,
-  type Param,
+  wholeBytes,
 } from "./utils/encoders";
 export { normalizeEnsName, resolveName } from "./utils/ens";
 export { describeRevertData, extractRevertData } from "./utils/error-capture";
 export { errorAbiFromSignature, errorSelector } from "./utils/error-signatures";
 export { type EventLog, fetchEventLogs } from "./utils/eventLogs";
 export { decodeNativeLog, NATIVE_LOG_ADDRESS } from "./utils/events";
+export { evmlCommand, evmlHelper } from "./utils/evmlDefinition";
 export { failureText } from "./utils/failure";
-export { chargedFees, unpaidFeeError } from "./utils/fees";
+export { blobFeeFromHistory, chargedFees, unpaidFeeError } from "./utils/fees";
 export { expWad, lnWad, log2, rpow } from "./utils/fixed";
 export {
   chainLabel,
@@ -210,20 +225,52 @@ export {
 export { commaListItems, listItems, lowerFirst } from "./utils/formatters";
 export { isCrossChainProxy } from "./utils/gateway";
 export { parseImportList } from "./utils/imports";
+export { assertTypedDataIntegers, mapJsonNumbers } from "./utils/json";
+export { requireLive } from "./utils/live";
 export { decodeLocalCall } from "./utils/localAbi";
-export { matchingLogs, receiptLogs } from "./utils/logs";
+export {
+  checkLogOrigin,
+  checkReceiptEvents,
+  matchingLogs,
+  receiptLogs,
+  withReceiptChecks,
+} from "./utils/logs";
 export { modularPower } from "./utils/modular";
 export { resolveModuleSource } from "./utils/moduleSource";
 export { Num } from "./utils/Num";
 export { isNamedArgNode, partitionHelperArgs } from "./utils/namedArgs";
 export { fetchVerifiedNpmFile } from "./utils/npmRegistry";
 export { overlaid } from "./utils/offchain";
-export { type ParsedSignature, parseSignature } from "./utils/parseSignature";
+export { conformToAbi } from "./utils/paramTypes";
+export {
+  isSignature,
+  type ParsedSignature,
+  parseSignature,
+  signatureIssues,
+  signatureItems,
+  signatureNodes,
+  signatureOf,
+  unknownType,
+} from "./utils/parseSignature";
 export { type PassedOn, passOn } from "./utils/passOn";
-export { fetchImplementationAddress } from "./utils/proxies";
+export {
+  asWritten,
+  chainName,
+  functionName,
+  type Given,
+  isUnlimited,
+  Phrase,
+  phrase,
+  type Said,
+  tokenAmount,
+  tokenSymbol,
+  webLink,
+} from "./utils/phrase";
+export { addressFromSlot, fetchImplementationAddress } from "./utils/proxies";
 export {
   type EnsResolver,
   makeEnsResolver,
+  renderAbiData,
   renderAbiValue,
 } from "./utils/renderEvmlValue";
 export {
@@ -329,6 +376,26 @@ export {
   pctToBps,
   WRAPPED_NATIVE,
 } from "./utils/trade";
+export {
+  applyTransactionOptions,
+  transactionFeeOpts,
+  transactionValue,
+} from "./utils/transaction-options";
+export {
+  type Address,
+  address,
+  type Bool,
+  type Bytes,
+  bytes,
+  type Data,
+  dataOf,
+  isTagged,
+  type Text,
+  text,
+  tupleNames,
+  unwrap,
+  type Value,
+} from "./utils/value";
 export { splitReadAbiSignature } from "./utils/web3";
 export {
   fetchGraphql,
@@ -336,4 +403,3 @@ export {
   type WebRequest,
   WebRequestError,
 } from "./utils/webRequest";
-export { functionName, Words, words } from "./utils/words";

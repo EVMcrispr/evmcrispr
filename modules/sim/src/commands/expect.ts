@@ -1,7 +1,7 @@
 import { defineCommand, ErrorException } from "@evmcrispr/sdk";
 import type Sim from "..";
 
-export default defineCommand<Sim>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason: "Simulation expectations inspect executed receipts at build time.",
@@ -15,7 +15,7 @@ export default defineCommand<Sim>({
       description: "Boolean condition to assert",
     },
   ],
-  async run(_module, { condition }, { report }) {
+  async run(_module: Sim, { condition }, { report }) {
     if (condition) report.note("Assertion passed");
     else throw new ErrorException("An assertion failed.");
   },

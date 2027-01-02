@@ -5,9 +5,10 @@
  * with `Prover.toml`-shaped JSON (pasted or fetched) — and it is the only
  * way to express struct inputs.
  */
-import { ErrorException, Num } from "@evmcrispr/sdk";
+import { ErrorException, isHexString, Num, unwrap } from "@evmcrispr/sdk";
 
 export function parseNoirInputs(value: unknown): Record<string, unknown> {
+  value = unwrap(value);
   if (typeof value === "string") {
     let parsed: unknown;
     try {
@@ -40,7 +41,8 @@ export function parseNoirInputs(value: unknown): Record<string, unknown> {
         `noir:prove: --inputs entries must be [name value] pairs, got ${JSON.stringify(entry)}`,
       );
     }
-    const [name, input] = entry;
+    const [key, input] = entry;
+    const name = unwrap(key);
     if (typeof name !== "string" || name === "") {
       throw new ErrorException(
         `noir:prove: --inputs input names must be strings, got ${name}`,
@@ -62,10 +64,12 @@ export function parseNoirInputs(value: unknown): Record<string, unknown> {
  * are normalized to decimal strings.
  */
 function toInputValue(value: unknown, name: string): unknown {
+  value = unwrap(value);
   if (Array.isArray(value)) {
     return value.map((v) => toInputValue(v, name));
   }
   if (typeof value === "boolean" || typeof value === "string") return value;
+  if (isHexString(value)) return String(value);
   if (typeof value === "number") {
     if (!Number.isSafeInteger(value)) {
       throw new ErrorException(

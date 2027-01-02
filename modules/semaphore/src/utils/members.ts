@@ -19,8 +19,8 @@ import {
   type EventLog,
   fetchEventLogs,
   type Module,
+  phrase,
   type Report,
-  words,
 } from "@evmcrispr/sdk";
 import type { AbiEvent } from "viem";
 import type Semaphore from "..";
@@ -56,10 +56,15 @@ async function getMemberLogs(
     fromBlock,
     toBlock,
     onProgress: (done, total) =>
-      report?.busy(words`Scanning blocks for the members of group ${groupId}`, {
-        done,
-        total,
-      }),
+      report?.busy(
+        phrase("Scanning blocks for the members of group $group", {
+          group: groupId,
+        }),
+        {
+          done,
+          total,
+        },
+      ),
   });
 }
 

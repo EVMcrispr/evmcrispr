@@ -18,12 +18,12 @@ set $oldVault 0x2222222222222222222222222222222222222222
 set $newVault 0x3333333333333333333333333333333333333333
 
 safe:execute $safe !(
-  vault:redeem max of $oldVault -> [$assets]
-  vault:deposit $assets into $newVault
+  vault:redeem max of $oldVault -> [$assets!]
+  vault:deposit $assets! into $newVault
 )
 ```
 
-`-> [$assets]` captures the amount actually returned by the redemption. The next command approves and deposits exactly that amount into the new vault. Any underlying tokens the Safe already held remain untouched, and the new vault shares belong to the Safe.
+`-> [$assets!]` captures the amount actually returned by the redemption. The `!` marks a **live** variable: its value exists only while the transaction runs. Write it everywhere the variable appears. The next command approves and deposits exactly that amount into the new vault. Any underlying tokens the Safe already held remain untouched, and the new vault shares belong to the Safe.
 
 The amount is determined when the transaction executes, so the script still uses the redemption's actual result if the vault's share price changes after the proposal is signed.
 
@@ -49,14 +49,16 @@ Write `-> [...]` after a command to name its return values:
 
 | Capture | Meaning |
 | --- | --- |
-| `-> [$result]` | Save the first returned value |
-| `-> [$first $second]` | Save the first two values |
-| `-> [_ $second]` | Skip the first value and save the second |
-| `-> [[$amount $recipient] _]` | Unpack the first returned tuple and ignore the second result |
+| `-> [$result!]` | Save the first returned value |
+| `-> [$first! $second!]` | Save the first two values |
+| `-> [_ $second!]` | Skip the first value and save the second |
+| `-> [[$amount! $recipient!] _]` | Unpack the first returned tuple and ignore the second result |
 
-Captured variables are available only to later commands in the same smart block. `set $copy $result` can copy a captured value within that block; runtime bindings do not escape the block.
+Captured variables are available to later commands of the same smart block, also when they were captured inside an `if` or a `loop` of it, and end with the block. `set $copy! $result!` copies one. `$result` and `$result!` are one name, so a script uses one of the two.
 
-Use return capture when a state-changing command produces a value you need later. For a direct `exec` call, include the output types in the function signature: for example, `"deposit(uint256,address) returns (uint256)"` declares a returned share amount, which you can capture with `-> [$shares]`. For read-only values, use an on-chain helper such as `@balance!(...)` or a `::!` call expression instead of `exec`.
+Older scripts write live variables without the `!`. They still work, with a warning that shows the new form.
+
+Use return capture when a state-changing command produces a value you need later. For a direct `exec` call, include the output types in the function signature: for example, `"deposit(uint256,address) returns (uint256)"` declares a returned share amount, which you can capture with `-> [$shares!]`. For read-only values, use an on-chain helper such as `@balance!(...)` or a `::!` call expression instead of `exec`.
 
 You can capture integers, addresses, booleans, fixed-size bytes, and tuples or fixed-size arrays made from these types. Dynamic strings, bytes and arrays are not supported as captured results. Captures must match the declared output types. If a call returns too little data, the batch fails.
 
@@ -74,21 +76,21 @@ Values read during execution can feed calls, assignments, conditions, loops and 
 
 ## Assign values and choose a branch
 
-`set` snapshots a runtime value at that point in the transaction. Later writes do not change the saved value. It supports static ABI values, including tuples and fixed-size arrays, and literal collections of those values. Dynamic strings, bytes and whole dynamic arrays cannot be snapshotted by the current executor.
+`set $x!` snapshots a runtime value at that point in the transaction. Later writes do not change the saved value. It supports static ABI values, including tuples and fixed-size arrays, and literal collections of those values. Dynamic strings, bytes and whole dynamic arrays cannot be snapshotted by the current executor.
 
 ```evml
 load token
 set $asset 0x1111111111111111111111111111111111111111
 set $recipient 0x2222222222222222222222222222222222222222
 batch !(
-  set $balance @balance!($asset @sender)
-  if @bool!($balance > 0) (
-    token:transfer $balance $asset to $recipient
+  set $balance! @balance!($asset @sender)
+  if @bool!($balance! > 0) (
+    token:transfer $balance! $asset to $recipient
   )
 )
 ```
 
-The condition is evaluated once before either branch. Only the selected branch makes calls or resolves its runtime arguments. Both branches must compile. Bindings made inside a runtime branch are local to that branch, including assignments to names defined outside it. Build-time operations such as `print`, configuration changes and deployment-address bindings are unavailable inside a runtime branch.
+The condition is evaluated once before either branch. Only the selected branch makes calls or resolves its runtime arguments. Both branches must compile. Variables set inside a runtime branch end with that branch. It cannot set a variable that exists outside it, since the branch may not run: choose the value with `@ifElse!` instead. Build-time operations such as `print`, configuration changes and deployment-address bindings are unavailable inside a runtime branch.
 
 The current executor cannot conditionally store call return data, so `-> [...]` captures inside runtime branches are rejected. Use a runtime read or branch-local `set` when a read-only result is sufficient.
 
@@ -102,14 +104,14 @@ set $source 0x1111111111111111111111111111111111111111
 set $asset 0x2222222222222222222222222222222222222222
 set $recipient 0x3333333333333333333333333333333333333333
 batch !(
-  loop $amount of $source::!{amounts()(uint256[])} --max-iterations 8 (
-    if @bool!($amount == 0) (
+  loop $amount! of $source::!{amounts()(uint256[])} --max-iterations 8 (
+    if @bool!($amount! == 0) (
       loop continue
     )
-    if @bool!($amount > 100e18) (
+    if @bool!($amount! > 100e18) (
       loop break
     )
-    token:transfer $amount $asset to $recipient
+    token:transfer $amount! $asset to $recipient
   )
 )
 ```
@@ -122,7 +124,7 @@ The array length and selected elements are snapshotted before the first iteratio
 
 ## Other runtime inputs
 
-- `send --data @abi.encodeCall!("transfer(address,uint256)" $recipient $amount)` supports runtime arguments with a fixed selector. Arbitrary runtime calldata and native transfers with a runtime recipient or value remain unsupported by the executor; ordinary native transfers still work.
+- `send --data @abi.encodeCall!("transfer(address,uint256)" $recipient $amount!)` supports runtime arguments with a fixed selector. Arbitrary runtime calldata and native transfers with a runtime recipient or value remain unsupported by the executor; ordinary native transfers still work.
 - Approximate assertions accept two live sides and a runtime nonnegative `--delta`: `assert @balance!($asset @sender) ~= $expected --delta $tolerance`.
 - `contracts:deploy --create3` accepts runtime bytecode, constructor arguments and value. CREATE2 initialization inputs remain static because they determine the predicted address.
 - Runtime Governor vote support must be a numeric value from 0 to 2. Runtime ACL roles must be integer AccessManager IDs or bytes32 AccessControl roles; aliases and role names are resolved at build time.
@@ -145,8 +147,8 @@ set $asset @superfluid:underlying($superToken)
 
 safe:execute $safe !(
   superfluid:stop-stream $superToken to $streamReceiver
-  superfluid:unwrap @balance!($superToken @sender) of $superToken
-  token:transfer @balance!($asset @sender) $asset to $recipient
+  superfluid:unwrap @superfluid:balance!($superToken @sender) of $superToken
+  token:transfer @superfluid:balance!($asset @sender) $asset to $recipient
 )
 ```
 

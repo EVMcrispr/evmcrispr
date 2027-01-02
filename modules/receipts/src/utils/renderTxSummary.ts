@@ -1,6 +1,7 @@
-import type { Address, EnsResolver, Module } from "@evmcrispr/sdk";
+import type { EnsResolver, Module } from "@evmcrispr/sdk";
 import {
   chainLabel,
+  decodeLocalCall,
   decodeNativeLog,
   fetchAbi,
   fetchVerifiedContract,
@@ -10,13 +11,13 @@ import {
   renderAbiValue,
   viemChainById,
 } from "@evmcrispr/sdk";
-import type { Abi, AbiEvent, AbiFunction, Log } from "viem";
+import type { Abi, AbiEvent, AbiFunction, Address, Log } from "viem";
 import {
   decodeEventLog,
-  decodeFunctionData,
   formatEther,
   getAddress,
   parseAbiItem,
+  toEventSelector,
   toFunctionSignature,
 } from "viem";
 import { computeFee, type TxContext } from "./txContext";
@@ -28,13 +29,7 @@ function formatNumber(n: number | bigint): string {
 }
 
 function formatNative(wei: bigint, symbol: string): string {
-  const ether = formatEther(wei);
-  // Trim float noise but keep small fees meaningful.
-  const [whole, frac = ""] = ether.split(".");
-  const fracTrimmed = frac.replace(/0+$/, "").slice(0, 8);
-  return fracTrimmed
-    ? `${whole}.${fracTrimmed} ${symbol}`
-    : `${whole} ${symbol}`;
+  return `${formatEther(wei)} ${symbol}`;
 }
 
 function formatTimestamp(unixSeconds: bigint): string {
@@ -89,7 +84,7 @@ async function describeCall(
     return ["Call: (plain value transfer, no calldata)"];
   }
 
-  const selector = tx.input.slice(0, 10);
+  const selector = tx.input.slice(0, 10).toLowerCase();
 
   let fnAbi: AbiFunction | undefined;
   const abi = await getCachedAbi(tx.to as Address);
@@ -112,7 +107,7 @@ async function describeCall(
   }
 
   try {
-    const { args = [] } = decodeFunctionData({ abi: [fnAbi], data: tx.input });
+    const { args } = decodeLocalCall([fnAbi], tx.input, { exact: true });
     const rendered = await Promise.all(
       fnAbi.inputs.map(async (param, i) => {
         const value = await renderAbiValue(param, args[i], resolveEns);
@@ -137,8 +132,7 @@ async function describeLog(
   if (native) {
     const who = (address: Address) =>
       renderAbiValue({ type: "address" }, address, resolveEns);
-    // Whole, unlike a fee: a transfer of 1 wei is not one of 0.
-    const amount = `${formatEther(native.value)} ${symbol}`;
+    const amount = formatNative(native.value, symbol);
     return native.event === "Transfer"
       ? `  ${symbol} transfer: ${amount} from ${await who(native.from)} to ${await who(native.to)}`
       : `  ${symbol} burned: ${amount} from ${await who(native.account)}`;
@@ -147,29 +141,34 @@ async function describeLog(
   const abi = await getCachedAbi(emitter);
   if (abi) {
     try {
-      const decoded = decodeEventLog({
-        abi,
-        topics: log.topics,
-        data: log.data,
-        strict: false,
-      });
+      const [signature, ...indexed] = log.topics;
+      const topic = signature?.toLowerCase() as `0x${string}` | undefined;
       const eventAbi = abi.find(
         (e): e is AbiEvent =>
-          e.type === "event" && e.name === decoded.eventName,
+          e.type === "event" && !e.anonymous && toEventSelector(e) === topic,
       );
-      const namedArgs = decoded.args as Record<string, unknown> | undefined;
-      const rendered = eventAbi
-        ? await Promise.all(
-            eventAbi.inputs.map(async (param, i) => {
-              const raw = Array.isArray(namedArgs)
-                ? namedArgs[i]
-                : namedArgs?.[param.name ?? `${i}`];
-              const value = await renderAbiValue(param, raw, resolveEns);
-              const flat = JSON.stringify(value).replace(/^"|"$/g, "");
-              return `${param.name ?? i}: ${flat}`;
-            }),
-          )
-        : [];
+      if (!topic || !eventAbi) throw new Error("unknown event");
+      const decoded = decodeEventLog({
+        abi: [
+          {
+            ...eventAbi,
+            inputs: eventAbi.inputs.map(({ name: _, ...field }) => field),
+          },
+        ],
+        topics: [topic, ...indexed],
+        data: log.data,
+      });
+      const args = decoded.args ?? [];
+      if (!Array.isArray(args))
+        throw new Error("expected positional event arguments");
+      const rendered = await Promise.all(
+        eventAbi.inputs.map(async (param, i) => {
+          const raw = args[i];
+          const value = await renderAbiValue(param, raw, resolveEns);
+          const flat = JSON.stringify(value).replace(/^"|"$/g, "");
+          return `${param.name ?? i}: ${flat}`;
+        }),
+      );
       return `  ${decoded.eventName}(${rendered.join(", ")})`;
     } catch {
       /* fall through to the undecoded line */
@@ -189,7 +188,7 @@ export async function renderTxSummary(
   ctx: TxContext,
 ): Promise<string> {
   const chain = viemChainById(ctx.chainId);
-  const symbol = chain?.nativeCurrency.symbol ?? "ETH";
+  const symbol = chain?.nativeCurrency.symbol ?? "native token";
   const chainName = chainLabel(ctx.chainId);
   const resolveEns = makeEnsResolver(module);
   const getCachedAbi = makeAbiCache(ctx);
@@ -200,7 +199,12 @@ export async function renderTxSummary(
   if (!receipt) {
     lines.push(`Pending — ${chainName} (${ctx.chainId})`);
   } else {
-    const status = receipt.status === "success" ? "Success" : "Reverted";
+    const status =
+      receipt.status === "success"
+        ? "Success"
+        : receipt.status === "reverted"
+          ? "Reverted"
+          : "Status unknown";
     const timestamp = await ctx
       .getBlock()
       .then((b) => ` (${formatTimestamp(b.timestamp)})`)

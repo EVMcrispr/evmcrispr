@@ -1,4 +1,4 @@
-import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
+import { address, defineCommand, ErrorException, phrase } from "@evmcrispr/sdk";
 import { getAddress, isAddress } from "viem";
 import type AragonOSx from "..";
 import { getDeployment, type KnownRepo } from "../addresses";
@@ -12,7 +12,7 @@ import {
 } from "../utils/psp";
 import { resolveRepoAddress } from "../utils/repos";
 
-export default defineCommand<AragonOSx>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -43,10 +43,12 @@ export default defineCommand<AragonOSx>({
     },
   ],
   async run(
-    module,
-    { variable, repo, params = [] },
+    module: AragonOSx,
+    { variable, repo: repoArg, params = [] },
     { opts, interpreters, report },
   ) {
+    const repo = String(repoArg);
+
     const batchName = interpreters.batchContext?.name;
     if (batchName !== "propose" && batchName !== "act") {
       throw new ErrorException(
@@ -60,7 +62,11 @@ export default defineCommand<AragonOSx>({
     const client = await module.getClient();
 
     const repoAddress = await resolveRepoAddress(module, repo);
-    const version = await resolveVersion(module, repoAddress, opts.version);
+    const version = await resolveVersion(
+      module,
+      repoAddress,
+      opts.version?.value,
+    );
 
     const data = await setupData(
       module,
@@ -84,7 +90,7 @@ export default defineCommand<AragonOSx>({
       account: dao.address,
     });
 
-    module.setVariable(variable, pluginAddress);
+    module.setVariable(variable, address(pluginAddress));
 
     // Register the predicted plugin so later commands in the same script can
     // reference it by subdomain (and instance index).
@@ -102,7 +108,12 @@ export default defineCommand<AragonOSx>({
     });
 
     return report
-      .task(words`Install the plugin ${repo} at ${pluginAddress}`)
+      .task(
+        phrase("Install the plugin $plugin at $address", {
+          plugin: repo,
+          address: pluginAddress,
+        }),
+      )
       .send(
         "install the plugin",
         [

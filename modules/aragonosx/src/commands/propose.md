@@ -46,4 +46,10 @@ aragonosx:connect 0x2222222222222222222222222222222222222222 (
 
 <!-- HAND-WRITTEN -->
 
+The admin plugin **executes immediately**. It rejects `--try-execution false`. Use a voting or multisig plugin for a proposal that waits for approval.
+
+Omit `--start` or `--end` to use the plugin default. Use whole seconds for timestamps. A calculation drops fractional seconds, but a nonzero result that would become zero is rejected. A nonzero end must be later than the start.
+
+The lowest bit of `--allow-failure-map` selects the first encoded call, the next bit the second, and so on. Count any approvals or other calls a command adds. Bits beyond the last call are rejected. A successful DAO execution can include failures in the selected calls.
+
 ## See Also

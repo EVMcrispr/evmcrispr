@@ -1,11 +1,16 @@
-import { defineCommand, encodeAction, Num } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  encodeAction,
+  Num,
+  phrase,
+  unwrap,
+} from "@evmcrispr/sdk";
 import { getSmartCompileContext, isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import { isAddress } from "viem";
 import type AccessControl from "..";
 import { delayChangeReader } from "../follow";
-import { named } from "../named";
 
-export default defineCommand<AccessControl>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "change-default-admin-delay",
   description:
@@ -20,25 +25,36 @@ export default defineCommand<AccessControl>({
     {
       name: "delay",
       type: "number",
+      explicitZero: true,
       runtime: true,
       description: "New delay, in time units (e.g. 5d)",
     },
   ],
-  async run(module, { contract, delay }, { report }) {
+  async run(
+    module: AccessControl,
+    { contract: contractArg, delay },
+    { report },
+  ) {
+    const contract = unwrap(contractArg);
+
     const action = encodeAction(contract, "changeDefaultAdminDelay(uint48)", [
       delay,
     ]);
-    const title = "Change the admin transfer delay of";
-    const step = { does: "change the delay", noun: "change" } as const;
+    const task = report
+      .task(
+        phrase("Change the admin transfer delay of $contract", { contract }),
+      )
+      .send("change the delay", action, { noun: "change" });
     // A smart batch may take them from the chain.
     if (
       getSmartCompileContext(module) ||
+      typeof contract !== "string" ||
       !isAddress(contract) ||
       isRuntimeValue(delay)
     )
-      return named(report, action, title, contract, step);
+      return task;
     const wanted = Num(delay).toBigInt();
-    return named(report, action, title, contract, step).wait(1, {
+    return task.wait(1, {
       read: (_receipt, client) => delayChangeReader(client, contract, wanted),
       unread: "Scheduled. The contract does not say from when it applies",
     });

@@ -1,7 +1,8 @@
 import type { Reading, Stage } from "@evmcrispr/sdk";
-import { compactAmount, words } from "@evmcrispr/sdk";
+import { compactAmount, phrase } from "@evmcrispr/sdk";
 import { formatUnits } from "viem";
 import { averagePrice } from "../twap/watch";
+import type { CowOrder } from "./api";
 
 /** Mutable so tests can shorten the interval. */
 export const cowOrderWatchTiming = { every: 15_000 };
@@ -58,7 +59,7 @@ export function orderReading({
   failure: string;
   validTo: number;
   /** The order's own amounts: what a simulated fill trades. */
-  order: { sellAmount: bigint; buyAmount: bigint };
+  order: Pick<CowOrder, "kind" | "sellAmount" | "buyAmount">;
   tokens?: { sell: TokenMeta; buy: TokenMeta };
 }): Reading {
   const eta = { label: "Expires in", due: "Expiring now", until: validTo };
@@ -68,38 +69,62 @@ export function orderReading({
       if (outcome.kind === "unknown") return "follow";
       if (outcome.kind === "confirmed") return undefined;
       return outcome.kind === "not-sent"
-        ? words`Prepared, not sent`
-        : words`${failure}: ${outcome.reason}`;
+        ? phrase("Prepared, not sent")
+        : phrase("$failure: $reason", { failure, reason: outcome.reason });
     },
     simulated: () => {
       const trade = traded(order.sellAmount, order.buyAmount, tokens);
       // A fill at the limit trades the limit price: no average to show.
-      return words`Filled at its limit (simulated)${trade ? `: ${trade.replace(/ \(.*\)$/, "")}` : ""}`;
+      return phrase("Filled at its limit (simulated)$swapped", {
+        swapped: trade ? `: ${trade.replace(/ \(.*\)$/, "")}` : "",
+      });
     },
     read: () => async (): Promise<Stage> => {
       const { status, executedSellAmount, executedBuyAmount } = await read();
+      // These orders cannot partially fill. A sell spends its exact input,
+      // while a buy can spend less than its cap.
+      const inconsistent =
+        status === "fulfilled"
+          ? executedBuyAmount < order.buyAmount ||
+            executedSellAmount > order.sellAmount ||
+            (order.kind === "sell" && executedSellAmount !== order.sellAmount)
+          : executedBuyAmount !== 0n || executedSellAmount !== 0n;
+      if (inconsistent)
+        return {
+          detail: phrase(
+            "The orderbook reported inconsistent fill amounts. Check the order on CoW Explorer.",
+          ),
+          end: "failed",
+          sure: true,
+        };
       switch (status) {
         case "fulfilled": {
           const trade = traded(executedSellAmount, executedBuyAmount, tokens);
           return {
             over: 1,
-            detail: trade ? words`Filled: ${trade}` : words`Filled`,
+            detail: trade
+              ? phrase("Filled: $trade", { trade })
+              : phrase("Filled"),
             end: "done",
           };
         }
         case "cancelled":
-          return { detail: words`Cancelled`, end: "stopped" };
+          return { detail: phrase("Cancelled"), end: "stopped" };
         case "expired":
           return {
-            detail: words`Expired without a fill`,
+            detail: phrase("Expired without a fill"),
             end: "failed",
             sure: true,
             skipped: true,
           };
         case "presignaturePending":
-          return { over: 0, detail: words`${PRESIGNING}`, eta };
+          return {
+            over: 0,
+            detail: phrase("$status", { status: PRESIGNING }),
+            eta,
+          };
         default:
-          return { over: 0, detail: words`${OPEN}`, eta };
+          return { over: 0, detail: phrase("$status", { status: OPEN }), eta };
       }
     },
   };

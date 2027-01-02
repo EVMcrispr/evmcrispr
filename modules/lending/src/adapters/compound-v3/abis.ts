@@ -14,5 +14,6 @@ export const cometAbi = parseAbi([
   "function getSupplyRate(uint256 utilization) view returns (uint64)",
   "function getBorrowRate(uint256 utilization) view returns (uint64)",
   "function borrowBalanceOf(address account) view returns (uint256)",
+  "function balanceOf(address account) view returns (uint256)",
   "function collateralBalanceOf(address account, address asset) view returns (uint128)",
 ]);

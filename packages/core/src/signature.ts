@@ -1,12 +1,13 @@
-import type { HelperArgDefEntry, ICommand } from "@evmcrispr/sdk";
-import { type BindingsManager, BindingsSpace } from "@evmcrispr/sdk";
+import type {
+  BindingsManager,
+  HelperArgDefEntry,
+  ICommand,
+} from "@evmcrispr/sdk";
 import type { Position } from "@evmcrispr/sdk/host";
-import { resolveArgDefIndex, resolveCommand } from "@evmcrispr/sdk/host";
+import { resolveArgDefIndex } from "@evmcrispr/sdk/host";
 
+import { lookupAt } from "./definitions";
 import { parseScript } from "./parsers/script";
-import { collectScriptImports } from "./scriptWalk";
-
-const { MODULE } = BindingsSpace;
 
 // ---------------------------------------------------------------------------
 // Types
@@ -33,53 +34,46 @@ export type SignatureHelp = {
 // Text-based helper detection
 // ---------------------------------------------------------------------------
 
-/**
- * Scan backwards from `offset` through `text` to find the innermost
- * unclosed `@helperName(` and count the commas at that nesting level
- * to determine the active parameter index.
- */
-function findEnclosingHelper(
-  text: string,
-  offset: number,
-): {
-  module?: string;
-  name: string;
-  activeParam: number;
-  /** Set when the cursor sits in a `name:value` named arg — the active
-   *  parameter resolves by this name instead of by position. */
-  activeParamName?: string;
-} | null {
-  let depth = 0;
-  let commas = 0;
-
-  for (let i = offset - 1; i >= 0; i--) {
-    const ch = text[i];
-    if (ch === ")") {
-      depth++;
-    } else if (ch === "(") {
-      if (depth === 0) {
-        // Found our opening paren — check if preceded by @[module:]helperName
-        const before = text.slice(0, i);
-        const match = before.match(/@(?:([\w-]+):)?([\w.]+)$/);
-        if (match) {
-          // Named arg under the cursor: `… name:partial|`
-          const inParens = text.slice(i + 1, offset);
-          const named = inParens.match(/(?:^|[\s(])([a-zA-Z][\w-]*):[^\s)]*$/);
-          return {
-            module: match[1],
-            name: match[2],
-            activeParam: commas,
-            activeParamName: named?.[1],
-          };
-        }
-        return null;
-      }
-      depth--;
-    } else if (ch === "," && depth === 0) {
-      commas++;
-    }
+/** The closing parenthesis is often still missing while typing. Track
+ * arguments at each nesting level, skipping quoted text and comments.
+ * A space after a complete argument moves to the next parameter. */
+function findEnclosingHelper(text: string, offset: number) {
+  interface Frame {
+    module?: string;
+    name?: string;
+    activeParam: number;
+    start?: number;
   }
-  return null;
+  const stack: Frame[] = [];
+  const before = text.slice(0, offset);
+  const tokens =
+    /"(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?|#[^\n]*|@(?:([\w-]+):)?([\w.-]+!?)\(|[()[\]{}]|[\s,]+|[^"'#@()[\]{},\s]+|@/g;
+  for (const match of before.matchAll(tokens)) {
+    const [token, module, name] = match;
+    const frame = stack.at(-1);
+    if (token.startsWith("#")) continue;
+    if (/^[\s,]/.test(token)) {
+      if (frame?.start !== undefined) {
+        const arg = before.slice(frame.start, match.index);
+        if (!/^[a-zA-Z][\w-]*:\s*$/.test(arg)) {
+          if (!/^[a-zA-Z][\w-]*:/.test(arg)) frame.activeParam++;
+          frame.start = undefined;
+        }
+      }
+      continue;
+    }
+    if (frame) frame.start ??= match.index;
+    if (name || token === "(" || token === "[" || token === "{")
+      stack.push({ module, name, activeParam: 0 });
+    else if (token === ")" || token === "]" || token === "}") stack.pop();
+  }
+  const frame = stack.findLast((entry) => entry.name);
+  if (!frame?.name) return null;
+  const activeParamName =
+    frame.start === undefined
+      ? undefined
+      : /^([a-zA-Z][\w-]*):/.exec(before.slice(frame.start))?.[1];
+  return { ...frame, name: frame.name, activeParamName };
 }
 
 /**
@@ -96,68 +90,6 @@ function positionToOffset(text: string, pos: Position): number {
 }
 
 // ---------------------------------------------------------------------------
-// Module cache lookups  (shared pattern with hover.ts)
-// ---------------------------------------------------------------------------
-
-async function resolveCommandFromCache(
-  commandName: string,
-  moduleName: string | undefined,
-  moduleCache: BindingsManager,
-  imports: Map<string, { module: string; name: string }>,
-): Promise<{ command: ICommand; resolvedModule: string } | null> {
-  // Same resolution order as the runtime: qualified module → the script's
-  // import list → std prelude. No cross-module search.
-  let owner = moduleName;
-  let localName = commandName;
-  if (!owner) {
-    const imported = imports.get(commandName);
-    if (imported) {
-      owner = imported.module;
-      localName = imported.name;
-    } else {
-      owner = "std";
-    }
-  }
-
-  const moduleData = moduleCache.getBindingValue(owner, MODULE);
-  const entry = moduleData?.commands[localName];
-  if (!entry) return null;
-  return {
-    command: await resolveCommand(entry),
-    resolvedModule: owner,
-  };
-}
-
-/** Resolve a helper the way the runtime does: qualified module → the
- *  script's import list → std prelude. */
-function findHelperInCache(
-  helper: { module?: string; name: string },
-  moduleCache: BindingsManager,
-  imports: Map<string, { module: string; name: string }>,
-): {
-  argDefs?: HelperArgDefEntry[];
-  returnType?: string | string[];
-  description?: string;
-} | null {
-  let owner = helper.module ?? "std";
-  let localName = helper.name;
-  if (!helper.module) {
-    const imported = imports.get(`@${helper.name}`);
-    if (imported) {
-      owner = imported.module;
-      localName = imported.name;
-    }
-  }
-  const mod = moduleCache.getBindingValue(owner, BindingsSpace.MODULE);
-  if (!mod?.helpers[localName]) return null;
-  return {
-    argDefs: mod.helperArgDefs?.[localName],
-    returnType: mod.helperReturnTypes?.[localName],
-    description: mod.helperDescriptions?.[localName],
-  };
-}
-
-// ---------------------------------------------------------------------------
 // Signature builders
 // ---------------------------------------------------------------------------
 
@@ -168,6 +100,7 @@ function buildHelperSignature(
   description: string | undefined,
 ): SignatureInfo {
   const params: ParameterInfo[] = argDefs.map((a) => {
+    if (a.written) return { label: a.written, documentation: a.description };
     const typeLabel = Array.isArray(a.type) ? a.type.join(" | ") : a.type;
     // namedOnly defs render in call syntax: they can only be spelled
     // `name:value`.
@@ -197,6 +130,11 @@ function buildCommandSignature(
   const prefix = moduleName && moduleName !== "std" ? `${moduleName}:` : "";
 
   const params: ParameterInfo[] = command.argDefs.map((a) => {
+    if (a.written)
+      return {
+        label: a.optional ? `[${a.written}]` : a.written,
+        documentation: a.description,
+      };
     const suffix = a.rest ? "..." : "";
     const typeLabel = Array.isArray(a.type) ? a.type.join(" | ") : a.type;
     const label = `${a.name}: ${typeLabel}${suffix}`;
@@ -206,7 +144,10 @@ function buildCommandSignature(
   });
 
   for (const o of command.optDefs) {
-    params.push({ label: `[--${o.name} ${o.type}]` });
+    params.push({
+      label: `[${o.written ?? `--${o.name} ${o.type}`}]`,
+      ...(o.written ? { documentation: o.description } : {}),
+    });
   }
 
   const label = `${prefix}${commandName} ${params
@@ -235,16 +176,15 @@ export async function getSignatureHelp(
   //    incomplete input where the parser may not produce a node)
   const helper = findEnclosingHelper(script, offset);
   if (helper) {
-    const info = findHelperInCache(
-      helper,
-      moduleCache,
-      collectScriptImports(script),
+    const info = lookupAt(script, position.line, moduleCache).helper(
+      helper.name,
+      helper.module,
     );
     if (info?.argDefs && info.argDefs.length > 0) {
       const sig = buildHelperSignature(
         helper.module ? `${helper.module}:${helper.name}` : helper.name,
         info.argDefs,
-        info.returnType,
+        info.result ?? info.returnType,
         info.description,
       );
       // A `name:` under the cursor targets its def directly.
@@ -273,11 +213,9 @@ export async function getSignatureHelp(
   const commandNode = ast.getCommandAtLine(position.line);
   if (!commandNode) return null;
 
-  const resolved = await resolveCommandFromCache(
+  const resolved = await lookupAt(script, position.line, moduleCache).command(
     commandNode.name,
     commandNode.module,
-    moduleCache,
-    collectScriptImports(script),
   );
   if (!resolved) return null;
 
@@ -294,15 +232,13 @@ export async function getSignatureHelp(
 
   if (position.col <= nameEnd) return null;
 
-  // Count which argument the cursor is on.
-  // For commands, arguments are space-separated.  We count the number of
-  // arg nodes whose start col is before the cursor.
-  let activeParam = 0;
-  for (const arg of commandNode.args) {
-    if (arg.loc && arg.loc.start.col < position.col) {
-      activeParam++;
-    }
-  }
+  // A parameter stays active until the cursor moves past its value.
+  const ended = (pos: Position) =>
+    pos.line < position.line ||
+    (pos.line === position.line && pos.col < position.col);
+  let activeParam = commandNode.args.filter(
+    (arg) => arg.loc && ended(arg.loc.end),
+  ).length;
   // Map the positional index to its arg definition (optional special-typed
   // defs may have been skipped), then clamp to valid range
   const defIdx = resolveArgDefIndex(
@@ -313,6 +249,14 @@ export async function getSignatureHelp(
   activeParam = defIdx >= 0 ? defIdx : activeParam;
   activeParam = Math.min(activeParam, command.argDefs.length - 1);
   if (activeParam < 0) activeParam = 0;
+
+  const option = commandNode.opts.find(
+    ({ loc }) => loc && ended(loc.start) && !ended(loc.end),
+  );
+  if (option) {
+    const index = command.optDefs.findIndex((def) => def.name === option.name);
+    if (index >= 0) activeParam = command.argDefs.length + index;
+  }
 
   const sig = buildCommandSignature(
     commandNode.name,

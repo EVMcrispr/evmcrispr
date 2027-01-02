@@ -1,10 +1,10 @@
-import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
-import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
+import { defineCommand, ErrorException, phrase } from "@evmcrispr/sdk";
 import type AragonOSx from "..";
 import { resolveAdapter } from "../plugins/registry";
 import { VOTE_OPTIONS } from "../plugins/types";
+import { proposalNumber } from "../utils/encode";
 
-export default defineCommand<AragonOSx>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "vote",
   description: "Vote on a token-voting proposal.",
@@ -16,6 +16,7 @@ export default defineCommand<AragonOSx>({
     },
     {
       name: "proposalId",
+      exactInteger: true,
       type: "number",
       runtime: true,
       description: "Proposal id",
@@ -35,10 +36,12 @@ export default defineCommand<AragonOSx>({
     },
   ],
   async run(
-    module,
-    { plugin: pluginIdentifier, proposalId, option },
+    module: AragonOSx,
+    { plugin: pluginIdentifierArg, proposalId, option: { value: option } },
     { opts, report },
   ) {
+    const pluginIdentifier = String(pluginIdentifierArg);
+
     const { plugin } = module.resolvePlugin(pluginIdentifier, "vote");
     const adapter = resolveAdapter(plugin);
 
@@ -57,13 +60,16 @@ export default defineCommand<AragonOSx>({
 
     return report
       .task(
-        words`Vote ${String(option).toLowerCase()} on ${isRuntimeValue(proposalId) ? "a proposal" : `proposal ${proposalId}`}`,
+        phrase("Vote $option on proposal $proposal", {
+          option: String(option).toLowerCase(),
+          proposal: proposalId,
+        }),
       )
       .send(
         "vote",
         adapter.buildVote(
           plugin.address,
-          isRuntimeValue(proposalId) ? proposalId : BigInt(proposalId),
+          proposalNumber(proposalId),
           voteOption,
           opts["try-early-execution"] ?? false,
         ),

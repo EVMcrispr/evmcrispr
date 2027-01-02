@@ -1,4 +1,4 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { address, defineHelper, ErrorException } from "@evmcrispr/sdk";
 import { callReadOperand } from "@evmcrispr/sdk/onchain";
 import type { AbiFunction } from "viem";
 import type Eez from "..";
@@ -14,7 +14,7 @@ const computeProxyFn = eezBaseAbi.find(
   (f) => f.type === "function" && f.name === "computeCrossChainProxyAddress",
 ) as AbiFunction;
 
-export default defineHelper<Eez>({
+export default defineHelper({
   name: "proxy",
   description:
     "Address on the current chain of the cross-chain proxy standing in for a contract on another EEZ chain. Deterministic, so it resolves whether or not the proxy has been created yet.",
@@ -31,11 +31,13 @@ export default defineHelper<Eez>({
       description: "Contract address on that chain",
     },
   ],
-  async run(module, { chain, target }) {
+  async run(module: Eez, { chain: chainArg, target: { value: target } }) {
+    const chain = String(chainArg);
+
     refuseBareOne(chain);
     const config = await eezConfig(module);
     const rollupId = resolveRollup(config, chain);
-    return computeProxy(module, config, target, rollupId);
+    return address(await computeProxy(module, config, target, rollupId));
   },
   // The registry's own `computeCrossChainProxyAddress`, read on-chain: the
   // chain resolves to a rollup id at build time, the target may be live.
@@ -51,12 +53,9 @@ export default defineHelper<Eez>({
     const chain = await ctx.interpreters.interpretNode(chainNode);
     refuseBareOne(chain);
     const rollupId = resolveRollup(config, chain);
-    return callReadOperand(
-      ctx,
-      config.registry,
-      computeProxyFn,
-      [targetNode, { value: rollupId }],
-      "Address",
-    );
+    return callReadOperand(ctx, config.registry, computeProxyFn, [
+      targetNode,
+      { value: rollupId },
+    ]);
   },
 });

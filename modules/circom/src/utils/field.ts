@@ -8,7 +8,7 @@
  * negative values map to `p - |x|`. `@circom:field` exposes the reduction
  * explicitly; every other helper applies the same leniency to its inputs.
  */
-import { ErrorException, Num } from "@evmcrispr/sdk";
+import { ErrorException, isHexString, Num } from "@evmcrispr/sdk";
 import { type Hex, keccak256 } from "viem";
 
 /** Order of the BN254 scalar field (circom's default prime). */
@@ -26,8 +26,8 @@ export function parseFieldInput(value: unknown, argName: string): bigint {
     return value ? 1n : 0n;
   }
   try {
-    if (typeof value === "string") {
-      const trimmed = value.trim();
+    if (typeof value === "string" || isHexString(value)) {
+      const trimmed = String(value).trim();
       // BigInt("") is 0n — reject blanks explicitly.
       if (trimmed === "") throw new Error("empty string");
       return toField(BigInt(trimmed));

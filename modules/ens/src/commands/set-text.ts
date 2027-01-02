@@ -1,11 +1,11 @@
 import type { Action } from "@evmcrispr/sdk";
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase, unwrap } from "@evmcrispr/sdk";
 import type Ens from "..";
 import { v2Name, v2Resolver } from "../ethRegistry";
 import { dnsName, SET_TEXT } from "../permissionedResolver";
 import { assertSupportedChain, getNode, getRegistryResolver } from "../utils";
 
-export default defineCommand<Ens>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "set-text",
   description: "Set a text record on an ENS name.",
@@ -24,7 +24,14 @@ export default defineCommand<Ens>({
       description: "Text record value",
     },
   ],
-  async run(module, { name, key, value }, { report }) {
+  async run(
+    module: Ens,
+    { name: { value: name }, key: keyArg, value: valueArg },
+    { report },
+  ) {
+    const key = unwrap(keyArg);
+    const value = unwrap(valueArg);
+
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     const client = await module.getClient();
@@ -32,7 +39,7 @@ export default defineCommand<Ens>({
     const send = (actions: Action | Action[]) =>
       report
         .task(
-          words`Set the text record ${key} of ${words.or(name, "the name")}`,
+          phrase("Set the text record $record of $name", { record: key, name }),
         )
         .send("set the record", actions, { noun: "change" });
 

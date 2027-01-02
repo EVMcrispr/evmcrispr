@@ -11,7 +11,7 @@ import {
   safeInitializer,
 } from "@evmcrispr/module-safe/transactions";
 import type { Action, TransactionAction } from "@evmcrispr/sdk";
-import { BindingsSpace, isTransactionAction } from "@evmcrispr/sdk";
+import { BindingsSpace, isTransactionAction, Num } from "@evmcrispr/sdk";
 import type { Entry } from "@evmcrispr/sdk/host";
 import {
   getPublicClient,
@@ -159,7 +159,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
     findReference(
       client,
       100,
-      interpreter.bindingsManager.getBindingValue(name, BindingsSpace.USER),
+      interpreter.getBinding(name, BindingsSpace.USER),
     );
   const balance = (account: Address) =>
     client.readContract({
@@ -317,10 +317,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
       false,
     );
     const state = JSON.parse(
-      statusInterpreter.bindingsManager.getBindingValue(
-        "$status",
-        BindingsSpace.USER,
-      ) as string,
+      statusInterpreter.getBinding("$status", BindingsSpace.USER) as string,
     );
     expect(state.schedule).toBe("expired");
     expect(state.filled).toBe("none");
@@ -511,7 +508,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
     // Each clause carries its own flag, left by the last iteration: sDAI
     // sold for itself. The two tokens it could sell left no refusal at all.
     const flag = (name: string) =>
-      dry.interpreter.bindingsManager.getBindingValue(name, BindingsSpace.USER);
+      dry.interpreter.getBinding(name, BindingsSpace.USER);
     expect([flag("$same"), flag("$small"), flag("$empty")]).toEqual([
       true,
       false,
@@ -751,22 +748,16 @@ describe("Cow > TWAP on a Gnosis fork", () => {
     );
     expect(refused.actions).toEqual([]);
     expect(
-      refused.interpreter.bindingsManager.getBindingValue(
-        "$parts",
-        BindingsSpace.USER,
-      ),
-    ).toBe("3");
+      refused.interpreter.getBinding("$parts", BindingsSpace.USER),
+    ).toEqual(Num.fromBigInt(3n));
     const flagged = await run(
       inSafe(`${tooSmall} -?/> Unfunded $skipped`),
       false,
     );
     expect(flagged.actions).toEqual([]);
-    expect(
-      flagged.interpreter.bindingsManager.getBindingValue(
-        "$skipped",
-        BindingsSpace.USER,
-      ),
-    ).toBe(true);
+    expect(flagged.interpreter.getBinding("$skipped", BindingsSpace.USER)).toBe(
+      true,
+    );
     // A valid order inside a collecting block (no send context) is handed
     // through untouched and the flag reads false.
     const prepared = await run(
@@ -775,25 +766,23 @@ describe("Cow > TWAP on a Gnosis fork", () => {
     );
     expect(prepared.actions.length).toBeGreaterThan(0);
     expect(
-      prepared.interpreter.bindingsManager.getBindingValue(
-        "$skipped",
-        BindingsSpace.USER,
-      ),
+      prepared.interpreter.getBinding("$skipped", BindingsSpace.USER),
     ).toBe(false);
     expect(plannedTwap(prepared.actions).params).toBeDefined();
   });
 
   it("rejects missing bounds, fractions and indivisible input in the DSL", async () => {
     for (const [source, message] of [
+      [`cow:twap $order 12 ${ZERO_ADDRESS} to ${WXDAI}`, "use swaps:wrap"],
       [`cow:twap $order 12 ${WXDAI} to ${GNO}`, "--parts is required"],
       [
         `cow:twap $order 12 ${WXDAI} to ${GNO} --parts 3 --every 60`,
         "Exactly one of --min or --price-protection",
       ],
       [script().replace(total.toString(), "2"), "at least --parts"],
-      [script().replace("--parts 3", "--parts 2.5"), "integer"],
-      [script().replace("--every 3600", "--every 0.5"), "integer"],
-      [script().replace(total.toString(), "12.5"), "integer"],
+      [script().replace("--parts 3", "--parts 2.5"), "whole number"],
+      [script().replace("--every 3600", "--every 0.5"), "whole number"],
+      [script().replace(total.toString(), "12.5"), "whole number"],
     ])
       await expect(run(inSafe(source), false)).rejects.toThrow(message);
   });
@@ -817,10 +806,7 @@ describe("Cow > TWAP on a Gnosis fork", () => {
     ].join("\n");
   const simStatus = (interpreter: Interpreter) =>
     JSON.parse(
-      interpreter.bindingsManager.getBindingValue(
-        "$simStatus",
-        BindingsSpace.USER,
-      ) as string,
+      interpreter.getBinding("$simStatus", BindingsSpace.USER) as string,
     );
 
   it("creates a TWAP inside sim:fork without wallet signing or live API submission", async () => {

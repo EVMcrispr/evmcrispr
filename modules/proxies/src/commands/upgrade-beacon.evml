@@ -1,0 +1,10 @@
+def module proxies (
+  # Upgrade the beacon $beacon to $implementation.
+  # Upgrades every beacon proxy that points to the UpgradeableBeacon at once.
+  def upgrade-beacon [
+    beacon!: address               # UpgradeableBeacon address
+    to implementation!: address    # New implementation address
+  ] (
+    exec $beacon! "upgradeTo(address)" $implementation!
+  )
+)

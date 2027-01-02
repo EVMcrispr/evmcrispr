@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Execution boundaries
+
+- An ordinary `batch` takes a plain helper that reads the chain (`@balance`) only in the `set` commands it opens with. A read after another command, or inside an opening `if`, is refused by the editor and by every kind of run, where it used to give the value from before the batch. Use `@helper!` for a value during the batch.
+- Preparing a script, simulating it or cancelling it no longer lets a command write to a service or send with a key of its own. `eez:faucet` used to send while a script was only being prepared.
+- `@evmcrispr/sdk`: `requireLive`, `ProjectionError`. `SimulationResult.diagnostic`: the lines of the action and of the read when the state after an action could not be had.
+
+### What each transaction does (experimental)
+
+- A run can say what each transaction does, in a box of its own below the command's: by the clear signing registry (ERC-7730) when that describes the call, with who describes it, and by its ABI when not. It is off until switched on: **Transaction details** in the menu of a script, or `evmcrispr run --details`. The review and a paused run show the same.
+- A copy of the registry ships with EVMcrispr and is read only when this is on. The names and decimals of tokens are all that is asked of the chain.
+- `@evmcrispr/core`: `EvmlConfig.details`, `actionDetails`, `clearSigningCopy`, `namesFrom`, `withSignatures`. `Entry.describes`: an entry that only says what something does. `TransactionAction.written`: for review only.
+- `@repo/ui`: `Menu.CheckItem`.
+
 ### Terminal: scripts become spaces
 
 - A script is now a **space**, stored in IndexedDB instead of localStorage. Existing scripts are migrated on first load; the old storage is left in place. The same space open in two tabs stays in sync. Nothing needs saving any more.
@@ -17,6 +30,7 @@
 - A revision row offers View (without loading it), Load in editor, Open in new space and, for a change the assistant made, Restore to before. Loading or restoring a text that was not approved before leaves the script unreviewed.
 - A run is a card in its space's timeline, with its console, and survives a reload. A run left unfinished by a tab that was closed shows as interrupted.
 - A run no longer ends when you open another space or decline in your wallet: it **pauses**, holding its next wallet request, until you press Resume or Cancel. Resume is offered next to the held action: what it will send, to whom, and since when. A run that only follows status boxes, and simulations, keep going. Cancel always ends the run.
+- A run says it is over once its end is stored. Reloading or closing the page the moment it said Done could lose its output, and showed it as interrupted.
 - A space runs in one tab at a time; another tab shows the run and cannot start one. Each run has its own worker.
 - The mobile review's simulation is recorded as a simulated run.
 - `@evmcrispr/sdk`: `ActionReport.status?(state)` and `ActionHoldState`, for a host that holds an action. `@evmcrispr/core`: `ActionHandlerCtx.onStatus?`, the worker protocol's `action-status` message, and `ExecuteOptions.prepareChain` to hold the change of chain asked before a script starts. Errors thrown when the wallet cannot be aligned keep their message and gain a `cause`. Hosts that hold nothing see no change.
@@ -179,6 +193,62 @@ Exported JSON is now called a Safe transaction or Safe message (formerly "packag
 - The on-chain (`!`) face of a helper takes its arguments by name, in any order, and refuses the ones it does not have. It took them by position and ignored the names.
 - `@evmcrispr/sdk/onchain`: `defineReadHelper`, for a helper that returns what one function of a contract answers.
 
+### One block for what a transaction is made of, and live names
+
+EVML has a specification (`docs/superpowers/specs/2026-12-30-evml-spec-design.md`), and this is its version 1.
+
+- Everything a script reads from a chain for one transaction comes from one block, asked for by its hash: calls, helpers and commands alike. The next block is taken after a transaction is sent, or when the script waits. A value may be a few seconds older than before; two values never come from two different states. If the node loses the block, the read fails instead of answering from another one. A test node must answer `eth_getBlockByNumber`.
+- While a transaction waits for the wallet, its box says which block its values come from, and its time. When some are older, such as a balance read before an earlier transaction, it says so and from which block. (W4, W5)
+- The editor suggests live variables (`$x!`) and on-chain helpers (`@calc!`) only where they can be used: in a smart batch, in a definition with live parameters, and for helpers also in an assertion. It offers to add a missing `!`, in every place the variable is written.
+- What is known only while the transaction runs is written with a `!`: `-> [$shares!]`, `set $half! @calc!($shares! // 2)`, `loop $x! of ...`. It can be read until its `!( )` ends, not only in the block that set it. The form without the `!` still works, with a warning.
+- Inside an `if` decided on-chain, a variable from outside cannot be assigned: the new value was lost.
+- `set` cannot assign a loop variable or a parameter: the value was hidden.
+- The options of your own commands can be read, `--fee` as `$fee`.
+- Warnings, which become errors or change meaning in a later release: a definition that reads the parameters or loop variables of its caller, a type or text in a definition's signature that means nothing, and a parameter named like a variable given after it.
+- **Breaking:** what a capture takes from an event, an error or a receipt keeps its kind: a number is a number, where it was its text, so `$amount == "42"` is written `$amount == 42`.
+- `x::name(...)` picks an overloaded function by the number of arguments, and asks for the full signature when that does not decide.
+- `loop $x of` takes at most 10,000 items.
+- A wrong number of arguments is refused before the first line runs, also for the commands of a `def`; it stopped the script where that line was, after sending the ones before.
+- Two definitions of the same name in one block are refused before the first line runs, also in a definition that is never called.
+- **A live argument of a command defined with `def` is read once, where the command is called.** It was read again at each use, so a call in the body could change it, and an assertion on it could hold when it should not. A live list, text or bytes can no longer be such an argument.
+- **Breaking:** the parameters of `def @name!` are marked like any others: `$x!` accepts a live value and `$x` only a known one. Write `def @double! "$x!: number -> number" @calc!($x! * 2)`. A live value given to `$x`, or a definition with one used in `@map!`, `@filter!` and the like, is refused before the first line runs.
+- A definition's EVM types are checked. `$x: uint256` refuses `-1`, and `2.5` before the script starts; `$x: uint8` refuses `300`; the decimals a calculation leaves are cut. A live value that may not fit is checked when the transaction runs. The result of a helper is checked in the same way. `number` stays exact, with decimals and sign.
+- A call to a live variable is written `$x!::{owner()(address)}`: the `!` of the variable is enough, and `$x!::!{...}` is an error. **Breaking:** the same for an on-chain helper without parentheses, `@name!::{...}` instead of `@name!::!{...}`.
+- The signature of a definition can be written as a list, with a default for what may be left out: `def @share! [amount!: number  percent: number = 10] number @calc!($amount! * $percent // 100)`, and `--receiver: address = @me` for an option. Every type in it is checked. The form between quotes still works, and the editor offers to convert it.
+- `def @x!` gives `@x` too: the same definition without its `!`. A `def @x` still comes first, and so do an import and a helper of `std` called `@x`. A helper whose two forms mean different things (`@governor:proposalState`) says so with `facesDiffer`, and a definition that uses it gives no `@x`. So do `@proxies:admin`, `@proxies:beacon`, `@proxies:implementation`, `@safe:modules`, `@receipts:block.hash`, `@lang:lookup`, `@sigValid`, `@bytes` and `@abi.decodeCall`.
+- `@contracts:slot.mapping.string` gives the slot of a string key, also of one that reads as hex. **Breaking:** `@contracts:slot.mapping` refuses a string key, with an error that names the new helper; write `@contracts:slot.mapping.string(1 "hello")` for `@contracts:slot.mapping(1 "hello")`. `@contracts:slot.mapping!` also refuses a live key of type `bytes`, for which the form without `!` could give another slot. The page of the helper says what to write for `bytes`.
+- A command written with `def` shows one box while it runs. Its title is the first line of the comment above the `def`, with the values of the parameters it names (`# Transfer the ownership of $contract to $newOwner.`), and below it are the other values and each `exec` and `send` of the body. Before, each call had a box of its own, and the comment was not shown.
+- A helper in the title of a definition is replaced by its result: `# Delegate the votes of @token:symbol($token) to $delegatee.`, `# @ifElse($approved ? Approve : Revoke) ...`. It is given the parameters only, and may calculate or read the chain, but not use the wallet or a web service. A helper says that it may with `inTitles: true` (`defineHelper`); every `defineReadHelper` may.
+- What boxes say is written in one way, in EVML and in TypeScript: a whole text with `$names`, `phrase("Send $amount to $account", { amount: tokenAmount(token, value), account: to })`. It replaces `words`, which was never released. A missing value, one the text does not name and a text put together by hand do not compile.
+- The box of a smart batch says the commands in it, as that of a plain batch did, and apart those that depend on a condition decided on chain. A command in it that works before it sends no longer ends as "Not sent", and one that waits for something is followed.
+- In a smart batch, a value that only the chain knows is said by its name in a box: "Grant a role to a new owner". In a title in EVML, `@orElse($who "an account")` says it in other words. A parameter of type `chain` is said by the name of the chain.
+- In a signature, `amount: uint256 of $token` says which token a number is an amount of, so the box shows "100 USDC". It changes nothing that is sent. `to recipient: address` makes `to` a word of the call.
+- **Breaking:** in a signature written as a list, a type that does not exist is an error, and `to: keyword` accepts only the word `to`.
+- A module can have commands and helpers written in EVML, one `.evml` file each beside its `.md`. Thirteen of `acl` are (`owner`, `transfer-ownership` and others), and ten commands more: `approve`, `burn`, `burn-from`, `mint`, `transfer`, `transfer-from` and `set-approval-for-all` of `token`, `delegate` and `timelock-cancel` of `governor`, and `proxies:upgrade-beacon`. They send the same calls; the boxes of `acl` name the contract, an approval without a limit says so, and an argument of the wrong type is refused with the words of a definition. `@evmcrispr/sdk`: `evmlCommand`, `evmlHelper`.
+- A live value declared as a narrow integer in a definition (`uint48`) is checked to be in its range. The check was lost when the result went on into `@calc!` or a comparison.
+- A live argument that a command reads once, in its first line, takes no step of its own in a smart batch.
+- `Entry` has `fields`, values with their names, and `Step` has `code` for a title that is code of the script.
+- The comment lines above a `def`, and those beside its parameters, are its description: the editor shows them when you hover over its name, and beside its suggestion. What a script defines is suggested too. Publishing a module warns of each definition without one.
+- **Breaking:** a space may follow the colon of a name, in a list and in a helper: `[a: 1]` is `[a:1]`, and `@f(a: 1)` is `@f(a:1)`. The first was a list of two values, `a:` and `1`.
+- **Breaking:** `@abi.decode` refuses data that is not of the types you ask for, and `@abi.decodeCall` calldata that is not of its function's. They used to ignore what did not fit, such as other bytes before an address, and give a value that was not in the data. `@abi.decode!` and `@abi.decodeCall!` already refused it for the value they select.
+- Two calls of your own helpers on one line could read each other's parameters and give a wrong value: `print @f(1 10) @f(1 2)`. The same happened to `@sort` with a function.
+- `def @name!` works inside a module, inline or loaded with `--from`: call it as `@access:owner!(...)`, import it, or give it to `@map!`, `@all!` and the like. Before, it always failed with "does not support on-chain evaluation".
+- **Breaking:** the address of `load --from` is written in the script. One computed with a variable or a helper is refused.
+- `$x!` works inside every on-chain helper and call, such as `@abi.encodeCall!("f(uint256)" $x!)` or `$c::!{add(uint256)(uint256) $x!}`. It was refused in many of them.
+- A whole number is accepted as a `bytes32` inside lists and tuples too.
+- An `intN` read on-chain can be given where a nested call takes a `uintN`, and the reverse. Its value is checked when it runs.
+- An on-chain helper of a module is written with its module, as any other: `@lang:len!(...)`, not `@len!(...)`. The short form works for now, with a warning; a name imported by `load lang [@len]` stays as it is.
+- **Breaking:** a lens marks one value: `[$ $]` and two `...` in one list are errors, and so is an error arrow with nothing after it (`send $c -!>`).
+- `@ifElse!` and `@orElse!` take a known number beside a signed live one: `@ifElse!($ok! ? $vault::!{pnl()(int256)} : 0)`.
+- `def return` works in a definition called inside a live `if`, and says what to write when it depends on a live condition itself.
+- `--value` follows the rule of the other amounts: the decimals of a calculation are cut, and a negative value is refused (`exec`, `send`, `contracts:deploy`, `acl:execute-scheduled`).
+- A simulation in the browser waits less for the network: the forked block and what goes with it are asked for at once, and what a read needs is asked for ahead, as for a transaction. Supplying to Aave takes about 14 waits where it took 19.
+- A run starts sooner: the WebAssembly file of the parser is decoded in 2 ms where it took 20 (Node 26), and viem's chains are no longer listed in each run.
+- Scripts are read 20 to 100 times faster, by the parser of the EVML reference implementation, written in Rust and compiled to WebAssembly (`packages/core/src/parsers/reference`). A script of 600 lines is read, checked and run in 23 ms, where it took 300. What it does not accept goes to the TypeScript parser, whose messages are the same as before; so does every script where WebAssembly may not be compiled.
+- The columns after a string of several lines are right when its last line has characters other than ASCII.
+- `1e99999999` is refused at once: it froze the page.
+- A share link says the language version of its script. One made with a newer version is not opened: "This script needs a newer EVMcrispr".
+
 ### Expressions are typed like Solidity
 
 `@bool`, `@ifElse` and conditions follow the rules their on-chain (`!`) faces already had, so an expression means the same with and without `!`.
@@ -188,9 +258,15 @@ Exported JSON is now called a Safe transaction or Safe message (formerly "packag
 - The two sides of a comparison are of one kind. Text beside a number, a boolean beside a number or its text, and an address beside a number are errors; they were silently `false`, or converted.
 - A condition is a boolean: write `$x > 0`, not `$x`. It holds for `and`, `or`, `not`, `@bool`, `@ifElse` (also `@ifElse!`), `if`, `loop until` and what the function given to `@all`, `@any`, `@filter`, `@find`, `@count` and `@unique` returns.
 - Text becomes a number or a boolean only when asked, with `@num("2")` and `@bool("true")`. Options and arguments that take a boolean refuse `"true"`, and `@sort` orders numbers written as text as text.
+- Fixed: two calls of your own helpers on one line could read each other's parameters and give a wrong value: `print @f(1 10) @f(1 2)`. The same happened to `@sort` with a function.
 - The editor marks an expression that fails whatever its values are, before the script runs: `"2" == 2`, a number used as a condition, a boolean in `@num`. It follows literals, variables, the types written in a call and the return types of helpers, and stays quiet about a value it does not know.
-- `@num` is exact: `@num(5 / 2)` is 2.5, where it was 2, and it no longer has a 256-bit limit. `@calc` is the arithmetic of Solidity. Decimals that hardly count are dropped when a number goes into a contract call, so `token:transfer @num($balance * 2 / 3) $usdc to $recipient` needs no rounding. A script that counted on `@num` dropping the decimals between two calculations writes `@floor`.
-- A number whose decimals do count (one part in 100,000 or more) is refused where a contract takes a whole number: `token:transfer 2.5 $usdc` sent 2 base units, and now says to write `@token:amount($usdc 2.5)`. It is the same for `@num(5 / 2)` or a variable: only the value matters.
+- `@num` is exact: `@num(5 / 2)` is 2.5, where it was 2, and it no longer has a 256-bit limit. `@calc` is the arithmetic of Solidity. Its decimals are cut when it goes into a contract call, so `token:transfer @num($balance * 2 / 3) $usdc to $recipient` needs no rounding. A script that counted on `@num` dropping the decimals between two calculations writes `@floor`.
+- A number written with decimals is refused where a whole number is needed, before the script runs: `token:transfer 2.5 $usdc` sent 2 base units, and now says to write `@token:amount($usdc 2.5)`. It is the same for `@num(2.5)` and for a variable set to `2.5`, while the result of a calculation is cut.
+- A call takes as many arguments as its signature, and a tuple as many values as it has: what was left over was dropped. Numbers, bytes and text are checked inside lists and tuples as they are outside.
+- An option is written once, and one the command does not have is refused by `set` and by your own commands too.
+- `0x123` is refused: it has half a byte. So is `_` in a list that is a value (`set $x [1 _]`).
+- Characters that cannot be seen, or that change how the text around them is shown, are refused anywhere in a script: two variables could look the same and be different.
+- An event capture does not go together with a required failure (`-!>`, `-/>`), which was then never checked.
 - On-chain, a signed value is no longer compared with an unsigned one that does not fit `int256`: an `int256` of -1 was equal to a `uint256` of 2^256 - 1, so an assertion could pass when it should fail. A fixed number is refused when the script is built, and a live one fails the assertion, as `@calc!` already did. `@max!`, `@min!` and `@absDiff!` follow the same rule. So does the initial value of `@reduce!` with `add`, `mul`, `min` or `max`.
 - `@token:amount` drops what is smaller than a base unit, on both faces. It rounded to the nearest one, which could be more than the amount given, and `@token:amount!` reverted.
 - `@bytes32` refuses a number of more than 256 bits, which it cut.
@@ -321,6 +397,14 @@ A patch release: fixes for problems found right after 0.11.0 shipped, plus a few
 
 ### Fixed
 
+- On-chain expressions: a contract that answers with more words than it declares no longer changes the arguments that follow it. `@calc!($c::!{n()(uint256)} + 10)` of a contract that answers `(6, 1, 2)` was 7, and is 16. The same for a value passed to a call, a list or tuple of a fixed size included, and through `@ifElse!`, `@orElse!` and the helpers that read by themselves. A value that is only compared was right, and compiles as before; elsewhere each such read is about 400 bytes longer.
+- `@evmcrispr/sdk/onchain`: `firstWordParam(ctx, read)`, the one word of a read a helper builds by hand.
+- `@evmcrispr/sdk/onchain`: `defineValueHelper`, for a helper whose value is made of a few reads (`read`, `add`, `sub`, `div`, `pow`, `mulDiv`, `gt`, `eq`, `ne`, `when`, `orElse`, `orStop`, `plainOnly`), written once for `@x` and `@x!`. Twenty helpers of `acl`, `ens`, `governor`, `lending`, `semaphore`, `superfluid`, `token` and `vault` are, and compile to the same calls as before or shorter ones, but `@semaphore:verify!`, which now checks that the answer is one boolean, and those of `ens` (below).
+- `@ens:addr!`, `@ens:text!` and `@ens:contenthash.of!` refuse a name that keeps the record on a server (CCIP-read, as `*.cb.id` names do). An assertion cannot ask a server, and read it as if nothing were set.
+- `@ens:owner!`, `@ens:expiry!` and `@ens:resolver!` of a name that is not a .eth one read ENS v1. They answered for the .eth name of the same label: `@ens:owner!(name.com)` gave the owner of `name.eth`. They, and `@ens:available!`, are written once with their plain forms.
+- `@ens:fuses.of!` reads 0 for a name that has left the NameWrapper, which keeps its fuses. It gave the old ones. An ENSv2 name is refused, as `@ens:fuses.of` does.
+- `@evmcrispr/sdk/onchain`: `compileValue(ctx, value)`, such a value in an expression that a command writes by hand, and `targetValue(target)`, a contract that `readTarget` gave as a value to read from.
+- `@vault:share!` and `@proxies:implementation!` fail when the contract answers with something that is not an address. An assertion with `!=` passed.
 - WalletConnect sessions are broken in production builds: `cross-fetch` is no longer externalized.
 - Plain-CREATE address prediction (`reserveNextAddress`/`predictNextAddress`), and `--nonce` is honored in the sim backends.
 - `simulate` now reports `sim:fork` executions: the interpreter observes dispatched actions.

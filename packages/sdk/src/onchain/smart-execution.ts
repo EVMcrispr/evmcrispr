@@ -7,6 +7,7 @@ import {
   isAddressEqual,
   keccak256,
   parseAbi,
+  toEventSelector,
 } from "viem";
 import { ErrorException, rethrowUnanswered } from "../errors";
 import type { BatchedAction, TransactionAction } from "../types";
@@ -221,11 +222,17 @@ export async function prepareSmartAccountSimulation(
   };
 }
 
+const USER_OPERATION = parseAbi([
+  "event UserOperationEvent(bytes32 indexed userOpHash,address indexed sender,address indexed paymaster,uint256 nonce,bool success,uint256 actualGasCost,uint256 actualGasUsed)",
+]);
+const USER_OPERATION_TOPIC = toEventSelector(USER_OPERATION[0]);
+
 /** ERC-4337 bundles may succeed on-chain while the account's operation reverts. */
 export function checkSmartAccountReceipt(
   plan: SmartBatchPlan,
   entryPoint: Address,
   receipt: {
+    to?: string | null;
     logs?: readonly {
       address: string;
       topics: readonly string[];
@@ -233,26 +240,40 @@ export function checkSmartAccountReceipt(
     }[];
   },
 ): void {
+  // A direct account execution may have no EntryPoint events. Once the
+  // receipt identifies a bundle, require evidence for this sender.
+  const emitter = entryPoint.toLowerCase();
+  let bundle = receipt.to?.toLowerCase() === emitter;
+  let confirmed = false;
   for (const log of receipt.logs ?? []) {
-    if (log.address.toLowerCase() !== entryPoint.toLowerCase()) continue;
+    if (
+      log.address.toLowerCase() !== emitter ||
+      log.topics[0]?.toLowerCase() !== USER_OPERATION_TOPIC
+    )
+      continue;
+    bundle = true;
+    let event;
     try {
-      const event = decodeEventLog({
-        abi: parseAbi([
-          "event UserOperationEvent(bytes32 indexed userOpHash,address indexed sender,address indexed paymaster,uint256 nonce,bool success,uint256 actualGasCost,uint256 actualGasUsed)",
-        ]),
+      event = decodeEventLog({
+        abi: USER_OPERATION,
         data: log.data as Hex,
         topics: log.topics as [Hex, ...Hex[]],
       });
-      if (
-        event.args.sender.toLowerCase() === plan.account.toLowerCase() &&
-        !event.args.success
-      )
-        throw new ErrorException(
-          "the smart account's UserOperation reverted (the outer bundler transaction succeeded)",
-        );
-    } catch (error) {
-      if (error instanceof ErrorException) throw error;
-      // Other EntryPoint events have a different ABI.
+    } catch {
+      throw new ErrorException(
+        "malformed UserOperation event in the EntryPoint receipt",
+      );
     }
+    if (event.args.sender.toLowerCase() !== plan.account.toLowerCase())
+      continue;
+    if (!event.args.success)
+      throw new ErrorException(
+        "the smart account's UserOperation reverted (the outer bundler transaction succeeded)",
+      );
+    confirmed = true;
   }
+  if (bundle && !confirmed)
+    throw new ErrorException(
+      "the EntryPoint receipt contains no UserOperation for this smart account. Check the wallet before retrying.",
+    );
 }

@@ -1,4 +1,5 @@
-import type { Address } from "@evmcrispr/sdk";
+import type { Address } from "viem";
+
 import { getAddress, isAddress } from "viem";
 import type AragonOSx from "..";
 

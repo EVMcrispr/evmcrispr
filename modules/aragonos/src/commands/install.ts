@@ -1,17 +1,18 @@
-import type { Abi, Address, BindingsManager } from "@evmcrispr/sdk";
+import type { Abi, BindingsManager } from "@evmcrispr/sdk";
 import {
   abiBindingKey,
+  actionFunction,
+  address,
   BindingsSpace,
   defineCommand,
   ErrorException,
   encodeAction,
   encodeCalldata,
   fetchAbi,
-  getOptValue,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
-import type { PublicClient } from "viem";
-import { getAbiItem, hexToString, namehash } from "viem";
+import type { Address, PublicClient } from "viem";
+import { hexToString, namehash } from "viem";
 import type AragonOS from "..";
 import { type DaoContext, getKernel } from "../dao";
 import { _aragonEns } from "../helpers/aragonEns";
@@ -96,7 +97,7 @@ const setApp = (
   );
 };
 
-export default defineCommand<AragonOS>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -126,22 +127,21 @@ export default defineCommand<AragonOS>({
     },
   ],
   async run(
-    module,
-    { variable, identifier, params = [] },
-    { node, interpreters, report },
+    module: AragonOS,
+    { variable, identifier: identifierArg, params = [] },
+    { opts, report },
   ) {
-    const { interpretNode } = interpreters;
+    const identifier = String(identifierArg);
 
     const dao = getModuleDAO(module);
 
-    const version = await getOptValue(node, "version", interpretNode);
     const [appName, registry] = parseRepoIdentifier(identifier);
 
     const client = await module.getClient();
     const { codeAddress, contentUri } = await fetchRepoData(
       appName,
       registry,
-      version ?? "latest",
+      opts.version?.value ?? "latest",
       client,
       module.getConfigBinding("ensResolver"),
     );
@@ -162,27 +162,15 @@ export default defineCommand<AragonOS>({
 
     const { roles } = buildAppResource(appName, registry, abi);
     const kernel = getKernel(dao);
-    const initParams = params as any[];
-
-    const fnFragment = getAbiItem({
-      name: "initialize",
-      abi,
-    });
-
-    if (fnFragment?.type !== "function") {
-      throw new ErrorException(
-        `initialize function not found in ${identifier}`,
-      );
-    }
-
-    const encodedInitializeFunction = encodeCalldata(fnFragment, initParams);
+    const initializer = actionFunction(abi, "initialize", params.length);
+    const encodedInitializeFunction = encodeCalldata(initializer, params);
 
     const appId = namehash(`${appName}.${registry}`);
     const proxyContractAddress = await module.registerNextProxyAddress(
       kernel.address,
     );
 
-    module.setVariable(variable, proxyContractAddress);
+    module.setVariable(variable, address(proxyContractAddress));
 
     setApp(
       dao,
@@ -201,7 +189,10 @@ export default defineCommand<AragonOS>({
 
     return report
       .task(
-        words`Install ${words.or(appName, "an app")} at ${proxyContractAddress}`,
+        phrase("Install $app at $address", {
+          app: appName,
+          address: proxyContractAddress,
+        }),
       )
       .send(
         "install the app",

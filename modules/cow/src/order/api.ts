@@ -1,6 +1,6 @@
-import { chainLabel, ErrorException } from "@evmcrispr/sdk";
+import { chainLabel, ErrorException, mapJsonNumbers } from "@evmcrispr/sdk";
 import type { Address, Hex } from "viem";
-import { concat, encodePacked, hashTypedData } from "viem";
+import { concat, encodePacked, hashTypedData, maxUint256 } from "viem";
 import type { CowOrderReading } from "./watch";
 
 export const COW_SETTLEMENT: Address =
@@ -34,7 +34,7 @@ const ZERO_APP_DATA =
 
 export interface CowQuote {
   /** The orderbook's id for the quote, which an EthFlow order cites. */
-  id?: number;
+  id?: bigint;
   sellToken: Address;
   buyToken: Address;
   receiver: Address;
@@ -76,9 +76,20 @@ function baseUrl(chainId: number): string {
   return `https://api.cow.fi/${network}/api/v1`;
 }
 
-async function post(url: string, body: unknown): Promise<Response> {
+function requestSignal(signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  const timeout = AbortSignal.timeout(30_000);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
+async function post(
+  url: string,
+  body: unknown,
+  signal?: AbortSignal,
+): Promise<Response> {
   try {
     return await fetch(url, {
+      signal: requestSignal(signal),
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -87,6 +98,7 @@ async function post(url: string, body: unknown): Promise<Response> {
       body: JSON.stringify(body),
     });
   } catch (err) {
+    signal?.throwIfAborted();
     throw new ErrorException(
       `CoWSwap request failed: ${err instanceof Error ? err.message : err}`,
     );
@@ -107,30 +119,46 @@ export async function fetchCowQuote(
     signingScheme: CowSigningScheme | "eip1271";
     onchainOrder?: boolean;
   },
+  signal?: AbortSignal,
 ): Promise<CowQuote> {
-  const res = await post(`${baseUrl(chainId)}/quote`, {
-    sellToken: params.sellToken,
-    buyToken: params.buyToken,
-    from: params.from,
-    receiver: params.receiver,
-    kind: params.kind,
-    ...(params.kind === "sell"
-      ? { sellAmountBeforeFee: params.amount.toString() }
-      : { buyAmountAfterFee: params.amount.toString() }),
-    validTo: params.validTo,
-    signingScheme: params.signingScheme,
-    ...(params.onchainOrder
-      ? { onchainOrder: true, verificationGasLimit: 0 }
-      : {}),
-  });
+  const res = await post(
+    `${baseUrl(chainId)}/quote`,
+    {
+      sellToken: params.sellToken,
+      buyToken: params.buyToken,
+      from: params.from,
+      receiver: params.receiver,
+      kind: params.kind,
+      ...(params.kind === "sell"
+        ? { sellAmountBeforeFee: params.amount.toString() }
+        : { buyAmountAfterFee: params.amount.toString() }),
+      validTo: params.validTo,
+      signingScheme: params.signingScheme,
+      ...(params.onchainOrder
+        ? { onchainOrder: true, verificationGasLimit: 0 }
+        : {}),
+    },
+    signal,
+  );
   if (!res.ok) {
     const body = (await res.text()).slice(0, 200);
     throw new ErrorException(
       `CoWSwap quote failed (HTTP ${res.status}): ${body}`,
     );
   }
-  const { quote, id } = (await res.json()) as { quote: CowQuote; id?: number };
-  return { ...quote, id };
+  const raw = await res.text();
+  const { quote, id } = JSON.parse(raw) as { quote: CowQuote; id?: unknown };
+  if (id == null) return { ...quote, id: undefined };
+  // EthFlow takes an int64. Read the original decimal token, before
+  // JSON.parse rounds anything wider than a JS safe integer.
+  const exact = JSON.parse(mapJsonNumbers(raw, (n) => JSON.stringify(n))).id;
+  if (
+    typeof exact !== "string" ||
+    !/^-?\d{1,19}$/.test(exact) ||
+    BigInt.asIntN(64, BigInt(exact)) !== BigInt(exact)
+  )
+    throw new ErrorException("CoWSwap returned an invalid quote id");
+  return { ...quote, id: BigInt(exact) };
 }
 
 const ORDER_TYPES = {
@@ -221,31 +249,57 @@ export async function postOrder(
   signingScheme: CowSigningScheme,
   /** The EIP-712 signature; a pre-signed order carries its owner's address. */
   signature: Hex,
-): Promise<string> {
-  const res = await post(`${baseUrl(chainId)}/orders`, {
-    sellToken: order.sellToken,
-    buyToken: order.buyToken,
-    receiver: order.receiver,
-    sellAmount: order.sellAmount.toString(),
-    buyAmount: order.buyAmount.toString(),
-    validTo: order.validTo,
-    appData: order.appData || ZERO_APP_DATA,
-    feeAmount: order.feeAmount.toString(),
-    kind: order.kind,
-    partiallyFillable: order.partiallyFillable,
-    sellTokenBalance: order.sellTokenBalance,
-    buyTokenBalance: order.buyTokenBalance,
-    signingScheme,
-    signature,
-    from,
-  });
+  signal?: AbortSignal,
+): Promise<Hex> {
+  const uid = cowOrderUid(chainId, order, from);
+  const res = await post(
+    `${baseUrl(chainId)}/orders`,
+    {
+      sellToken: order.sellToken,
+      buyToken: order.buyToken,
+      receiver: order.receiver,
+      sellAmount: order.sellAmount.toString(),
+      buyAmount: order.buyAmount.toString(),
+      validTo: order.validTo,
+      appData: order.appData || ZERO_APP_DATA,
+      feeAmount: order.feeAmount.toString(),
+      kind: order.kind,
+      partiallyFillable: order.partiallyFillable,
+      sellTokenBalance: order.sellTokenBalance,
+      buyTokenBalance: order.buyTokenBalance,
+      signingScheme,
+      signature,
+      from,
+    },
+    signal,
+  );
   if (!res.ok) {
     const body = (await res.text()).slice(0, 200);
     throw new ErrorException(
       `CoWSwap order rejected (HTTP ${res.status}): ${body}`,
     );
   }
-  return (await res.json()) as string;
+  const posted: unknown = await res.json();
+  if (typeof posted !== "string" || posted.toLowerCase() !== uid.toLowerCase())
+    throw new ErrorException(
+      signingScheme === "presign"
+        ? `The CoWSwap orderbook response is not the uid of the order to pre-sign (${uid})`
+        : `The CoWSwap orderbook response is not the uid of the order signed. Check ${uid} before retrying, as it may already be active.`,
+    );
+  return uid;
+}
+
+/** Amounts on the wire are decimal strings, including for very small fills. */
+export function orderbookAmount(
+  raw: unknown,
+  field: string,
+  allowZero = false,
+): bigint {
+  if (typeof raw === "string" && /^\d{1,78}$/.test(raw)) {
+    const n = BigInt(raw);
+    if (n <= maxUint256 && (allowZero || n > 0n)) return n;
+  }
+  throw new ErrorException(`CoWSwap returned an invalid ${field}`);
 }
 
 /** An order's status and what it executed, as the orderbook reports it. */
@@ -254,14 +308,16 @@ export async function fetchCowOrder(
   uid: string,
   /** An order placed on-chain: the orderbook lists it once it has indexed
    *  the transaction, and until then it is open. */
-  { onchain = false }: { onchain?: boolean } = {},
+  { onchain = false, signal }: { onchain?: boolean; signal?: AbortSignal } = {},
 ): Promise<CowOrderReading> {
   let res: Response;
   try {
     res = await fetch(`${baseUrl(chainId)}/orders/${uid}`, {
       headers: { Accept: "application/json" },
+      signal: requestSignal(signal),
     });
   } catch (err) {
+    signal?.throwIfAborted();
     throw new ErrorException(
       `CoWSwap request failed: ${err instanceof Error ? err.message : err}`,
     );
@@ -273,14 +329,40 @@ export async function fetchCowOrder(
       `CoWSwap order lookup failed (HTTP ${res.status}): ${(await res.text()).slice(0, 200)}`,
     );
   const body = (await res.json()) as {
+    uid?: unknown;
     status: CowOrderReading["status"];
-    executedSellAmount: string;
-    executedBuyAmount: string;
+    executedSellAmount: unknown;
+    executedBuyAmount: unknown;
   };
+  if (
+    body?.uid !== undefined &&
+    (typeof body.uid !== "string" ||
+      body.uid.toLowerCase() !== uid.toLowerCase())
+  )
+    throw new ErrorException("CoWSwap returned a different order uid");
+  if (
+    ![
+      "presignaturePending",
+      "open",
+      "fulfilled",
+      "cancelled",
+      "expired",
+    ].includes(body?.status)
+  )
+    throw new ErrorException("CoWSwap returned an invalid order status");
+  const allowZero = body.status !== "fulfilled";
   return {
     status: body.status,
-    executedSellAmount: BigInt(body.executedSellAmount),
-    executedBuyAmount: BigInt(body.executedBuyAmount),
+    executedSellAmount: orderbookAmount(
+      body.executedSellAmount,
+      "executedSellAmount",
+      allowZero,
+    ),
+    executedBuyAmount: orderbookAmount(
+      body.executedBuyAmount,
+      "executedBuyAmount",
+      allowZero,
+    ),
   };
 }
 

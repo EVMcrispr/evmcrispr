@@ -7,7 +7,7 @@ import { getOwners, safeAbi } from "../utils";
 import { safeTarget } from "../utils/onchain";
 import { pendingForRead } from "../utils/pending";
 
-export default defineHelper<Safe>({
+export default defineHelper({
   name: "isOwner",
   description: "Whether an address is an owner of a Safe.",
   returnType: "bool",
@@ -21,7 +21,13 @@ export default defineHelper<Safe>({
         "Safe address (defaults to the context Safe or connected account)",
     },
   ],
-  async run(module, { owner, safe }, { interpreters }) {
+  async run(
+    module: Safe,
+    { owner: { value: owner }, safe: safeArg },
+    { interpreters },
+  ) {
+    const safe = safeArg?.value;
+
     const target = await module.resolveSafe(safe);
     // What the Safe commands already collected is not on the chain yet.
     const pending = await pendingForRead(
@@ -47,7 +53,6 @@ export default defineHelper<Safe>({
       await safeTarget(ctx, "isOwner!", node.args[1]),
       getAbiItem({ abi: safeAbi, name: "isOwner" }) as AbiFunction,
       [node.args[0]],
-      "Bool",
     );
   },
 });

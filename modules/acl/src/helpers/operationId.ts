@@ -1,11 +1,8 @@
-import { defineHelper, encodeSignatureCall } from "@evmcrispr/sdk";
-import { callReadOperand, readTarget } from "@evmcrispr/sdk/onchain";
-import type { AbiFunction } from "viem";
-import { getAbiItem } from "viem";
-import type AccessControl from "..";
+import { encodeSignatureCall } from "@evmcrispr/sdk";
+import { defineValueHelper, read } from "@evmcrispr/sdk/onchain";
 import { accessManagerAbi } from "../utils";
 
-export default defineHelper<AccessControl>({
+export default defineValueHelper({
   name: "operationId",
   batchable: false,
   description:
@@ -35,40 +32,11 @@ export default defineHelper<AccessControl>({
       optional: true,
     },
   ],
-  async run(module, { manager, caller, target, signature, params }) {
-    const client = await module.getClient();
-    return client.readContract({
-      address: manager,
-      abi: accessManagerAbi,
-      functionName: "hashOperation",
-      args: [caller, target, encodeSignatureCall(signature, params ?? [])],
-    });
-  },
-  compile: async (ctx, node) => {
-    // The call being hashed is encoded when the script is built; the
-    // manager, the caller and the target may be live.
-    const signature = await ctx.interpreters.interpretNode(node.args[3]);
-    const params = node.args[4]
-      ? await ctx.interpreters.interpretNode(node.args[4])
-      : undefined;
-    return callReadOperand(
-      ctx,
-      await readTarget(ctx, "operationId!", node.args[0]),
-      getAbiItem({
-        abi: accessManagerAbi,
-        name: "hashOperation",
-      }) as AbiFunction,
-      [
-        node.args[1],
-        node.args[2],
-        {
-          value: encodeSignatureCall(
-            String(signature),
-            (params as never[]) ?? [],
-          ),
-        },
-      ],
-      "Bytes32",
-    );
-  },
+  fixed: ["signature", "params"],
+  value: ({ manager, caller, target, signature, params = [] }) =>
+    read(manager, accessManagerAbi, "hashOperation", [
+      caller,
+      target,
+      encodeSignatureCall(signature.value, params),
+    ]),
 });

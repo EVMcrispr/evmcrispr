@@ -10,6 +10,7 @@ import type {
 } from "@evmcrispr/sdk/host";
 import { buildParserError, everyCharUntil, regex } from "@evmcrispr/sdk/host";
 import {
+  char,
   choice,
   coroutine,
   either,
@@ -135,7 +136,78 @@ const commandArgsParser = coroutine((run) => {
   return commandArgOrOpt;
 });
 
+import { signatureParser } from "./signature";
+
+/** After `def name` comes its signature, when it is a list. */
+const takesSignature = (
+  { module, name }: CommandName,
+  before: readonly Node[],
+): boolean =>
+  name === "def" && (module ?? "std") === "std" && before.length === 1;
+
+const lookedAtList = recursiveParser(() =>
+  sequenceOf([lookAhead(char("[")), signatureParser]).map(([, node]) => node),
+);
+
+import { withoutMarks } from "./destructure";
 export const COMMAND_PARSER_ERROR = "CommandParserError";
+
+/**
+ * `if c (A) else (B)` is `if c (A) (B)`, and `else if d (B) ...` is an `else`
+ * whose block holds only that `if`: the tree has no word for either. An `else`
+ * is looked for after a block, so it stays a word anywhere else.
+ */
+function withElse(
+  { module, name }: CommandName,
+  args: Node[],
+): { args: Node[]; error?: { node: Node; message: string } } {
+  const isBlock = (node?: Node) => node?.type === NodeType.BlockExpression;
+  const isWord = (node: Node | undefined, word: string) =>
+    node?.type === NodeType.Bareword && node.value === word;
+
+  const at = args.findIndex(
+    (a, i) => isWord(a, "else") && isBlock(args[i - 1]),
+  );
+  if (at < 0) return { args };
+  const node = args[at];
+  if (name !== "if" || (module ?? "std") !== "std")
+    return { args, error: { node, message: "`else` belongs to an `if`" } };
+  if (args.slice(0, at).filter(isBlock).length > 1)
+    return {
+      args,
+      error: { node, message: "this `if` has its second block already" },
+    };
+
+  const before = args.slice(0, at);
+  const rest = args.slice(at + 1);
+  if (isWord(rest[0], "if")) {
+    const inner = withElse({ module, name }, rest.slice(1));
+    const loc = rest[0].loc && {
+      start: rest[0].loc.start,
+      end: rest.at(-1)!.loc!.end,
+    };
+    const nested: CommandExpressionNode = {
+      type: NodeType.CommandExpression,
+      ...(module ? { module } : {}),
+      name,
+      args: inner.args,
+      opts: [],
+      loc,
+    } as CommandExpressionNode;
+    const block = { type: NodeType.BlockExpression, body: [nested], loc };
+    return { args: [...before, block as Node], error: inner.error };
+  }
+  if (rest.length !== 1 || !isBlock(rest[0]))
+    return {
+      args,
+      error: {
+        node,
+        message:
+          "after `else` comes a block `( ... )`, or `if` and its condition",
+      },
+    };
+  return { args: [...before, rest[0]] };
+}
 
 export const endOfCommandParser = choice([endLine, lookAhead(endOfInput)]);
 
@@ -148,6 +220,12 @@ export const commandExpressionParser: NodeParser<CommandExpressionNode> =
           const commandName: CommandName = run(commandNameParser);
 
           const { name, module } = commandName;
+          if (name === "else" && !module)
+            return run(
+              fail(
+                "`else` goes on the line that closes the block before it: `) else (`",
+              ),
+            );
 
           const commandArgsAndOpts: (
             | CommandArgExpressionNode
@@ -198,7 +276,13 @@ export const commandExpressionParser: NodeParser<CommandExpressionNode> =
             const res: {
               isError: boolean;
               value: any;
-            } = run(either(commandArgsParser));
+            } = run(
+              either(
+                takesSignature(commandName, commandArgsAndOpts)
+                  ? choice([lookedAtList, commandArgsParser])
+                  : commandArgsParser,
+              ),
+            );
 
             if (res.isError) {
               run(addNewError(res.value));
@@ -272,9 +356,18 @@ export const commandExpressionParser: NodeParser<CommandExpressionNode> =
             break;
           }
 
-          const args = commandArgsAndOpts.filter(
+          const written = commandArgsAndOpts.filter(
             (cArg) => cArg.type !== NodeType.CommandOpt,
           );
+          const { args, error } = withElse(commandName, written as Node[]);
+          if (error) {
+            const { line, col } = error.node.loc!.start;
+            run(
+              addNewError(
+                `${COMMAND_PARSER_ERROR}(${line}:${col}): ${error.message}`,
+              ),
+            );
+          }
 
           const opts = commandArgsAndOpts.filter(
             (cArg) => cArg.type === NodeType.CommandOpt,
@@ -320,9 +413,13 @@ export const commandExpressionParser: NodeParser<CommandExpressionNode> =
               offset: data.offset,
             }),
           };
-          if (returnCapture)
-            node.returnCapture =
-              returnCapture as import("@evmcrispr/sdk").DestructureSlot[];
+          if (returnCapture) {
+            const { slots, live } = withoutMarks(
+              returnCapture as import("@evmcrispr/sdk").DestructureSlot[],
+            );
+            node.returnCapture = slots;
+            if (live.length) node.returnLive = live;
+          }
           const evtCaptures = eventCaptures as EventCaptureNode[];
           if (evtCaptures && evtCaptures.length > 0) {
             node.eventCaptures = evtCaptures;

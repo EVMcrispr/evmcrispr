@@ -5,10 +5,10 @@ import {
   type Action,
   type ActionOutcome,
   type CommandReport,
+  phrase,
   type Reading,
   type Stage,
   stageTiming,
-  words,
 } from "@evmcrispr/sdk";
 import { progressOf } from "@evmcrispr/test-utils/evml";
 import { MINED, runTasks, tx } from "./tasks";
@@ -47,6 +47,26 @@ const bridge = (
     .wait(steps, reading);
 
 describe("A task that waits", () => {
+  it("rejects a second wait before submitting the transfer", async () => {
+    const { reading, reads } = stages({ over: 1, end: "done" });
+    const sent: Action[] = [];
+    const { done } = runTasks(
+      {
+        go: async ({ report }) => bridge(report, reading).wait(1, reading),
+      },
+      "stub:go",
+      {
+        send: async (action) => {
+          sent.push(action);
+          throw new Error("unexpected wallet request");
+        },
+      },
+    );
+    await expect(done).rejects.toThrow("a task waits once");
+    expect(sent).toEqual([]);
+    expect(reads()).toBe(0);
+  });
+
   it("goes on after its transactions, and holds the run but not the script", async () => {
     const { reading } = stages(
       { over: 0, detail: "On its way" },
@@ -241,7 +261,7 @@ describe("A task that waits", () => {
           report
             .task("Order", { showWhenConfirmed: false })
             .send("sign", tx())
-            .wait(1, { ...reading, unconfirmed: () => words`Prepared` }),
+            .wait(1, { ...reading, unconfirmed: () => phrase("Prepared") }),
       },
       "stub:go",
       { send: null },
@@ -267,7 +287,7 @@ describe("A task that waits", () => {
         go: async ({ report }) =>
           bridge(report, {
             ...reading,
-            simulated: () => words`Filled at its limit (simulated)`,
+            simulated: () => phrase("Filled at its limit (simulated)"),
           }),
       },
       "stub:fork (\n  stub:go\n)",
@@ -374,7 +394,7 @@ describe("What a reading says", () => {
           bridge(report, {
             read: () => async () => ({
               over: 2,
-              detail: words`Received 5 ${symbol}`,
+              detail: phrase("Received 5 $symbol", { symbol }),
               end: "done",
             }),
           }),

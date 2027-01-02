@@ -123,6 +123,8 @@ export {
   isChainGatewayDef,
   isCid,
   isEncryptedEnvelope,
+  LANGUAGE_VERSION,
+  NewerLanguageError,
   NodeError,
   pinToIpfs,
   primeIpfsContent,
@@ -153,7 +155,19 @@ export {
 export { getSemanticDiagnostics } from "./analysis";
 export type { NormalizationRegion } from "./autoImport";
 export { collectQualifiedModules, getAutoImportEdits } from "./autoImport";
-export type { ParseDiagnostic } from "./diagnostics";
+export {
+  actionDetails,
+  type CallDetails,
+  withSignatures,
+} from "./clear-signing/details";
+export { namesFrom } from "./clear-signing/names";
+export { clearSigningCopy } from "./clear-signing/registry";
+export {
+  type SignatureRewrite,
+  signatureRewrites,
+  undescribedDefinitions,
+} from "./definitions";
+export type { DiagnosticFix, ParseDiagnostic } from "./diagnostics";
 export { getDiagnostics, parseDiagnosticString } from "./diagnostics";
 export type { DocumentSymbol, DocumentSymbolKind } from "./documentSymbols";
 export { EvmlAST } from "./EvmlAST";

@@ -1,5 +1,6 @@
 import "../setup";
 import { expect, it } from "bun:test";
+import { createPublicClient } from "viem";
 import { anvilUrl } from "../../../../scripts/anvil-config";
 import { createRpcBackend } from "../../src/lib/rpc-backend";
 import { describeBackendSuite } from "./backend-suite";
@@ -8,6 +9,23 @@ import { describeBackendSuite } from "./backend-suite";
 // It simulates the blocks after the forked one.
 describeBackendSuite("Rpc Backend (unit)", "rpc", createRpcBackend, {
   laterBlocks: true,
+});
+
+it("keeps consecutive one-second waits contiguous in a replay", async () => {
+  const backend = await createRpcBackend({
+    upstreamRpcUrl: anvilUrl(),
+    chainId: 100,
+  });
+  const rpc = (method: string, ...params: unknown[]) =>
+    backend.handleAction({ type: "rpc", method, params });
+  const address = "0x00000000000000000000000000000000000e1119";
+  await rpc("rpc_setBalance", address, "0x42");
+  for (let i = 0; i < 2; i++) {
+    await rpc("evm_increaseTime", "0x1");
+    await rpc("rpc_mine", "0x1");
+  }
+  const client = createPublicClient({ transport: backend.transport });
+  expect(await client.getBalance({ address })).toBe(0x42n);
 });
 
 it("says the reason of a revert the node gives as text only", async () => {

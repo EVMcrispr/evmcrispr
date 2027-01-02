@@ -1,15 +1,17 @@
 import {
+  address,
   chainLabel,
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
+  unwrap,
 } from "@evmcrispr/sdk";
 import { zeroAddress } from "viem";
 import type AragonOS from "..";
 import { MINIME_TOKEN_FACTORIES } from "../utils";
 
-export default defineCommand<AragonOS>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "new-token",
   primaryCall: 0,
@@ -46,10 +48,21 @@ export default defineCommand<AragonOS>({
     },
   ],
   async run(
-    module,
-    { variable, name, symbol, controller, decimals = 18, transferable = true },
+    module: AragonOS,
+    {
+      variable,
+      name: nameArg,
+      symbol: symbolArg,
+      controller: controllerArg,
+      decimals = 18,
+      transferable = true,
+    },
     { report },
   ) {
+    const name = unwrap(nameArg);
+    const symbol = unwrap(symbolArg);
+    const controller = unwrap(controllerArg);
+
     const chainId = await module.getChainId();
 
     if (!MINIME_TOKEN_FACTORIES.has(chainId)) {
@@ -59,21 +72,25 @@ export default defineCommand<AragonOS>({
     }
 
     const factoryAddr = MINIME_TOKEN_FACTORIES.get(chainId)!;
+    // Validate the creation arguments before publishing an address or
+    // consuming a nonce. A refusal capture can continue with another token.
+    const create = encodeAction(
+      factoryAddr,
+      "createCloneToken(address,uint,string,uint8,string,bool) returns (address)",
+      [zeroAddress, 0, name, decimals, symbol, transferable],
+    );
     const newTokenAddress = await module.reserveNextAddress(factoryAddr);
 
-    module.setVariable(variable, newTokenAddress);
+    module.setVariable(variable, address(newTokenAddress));
 
     return report
-      .task(words`Create the token ${symbol} at ${newTokenAddress}`)
-      .send(
-        "create the token",
-        encodeAction(
-          factoryAddr,
-          "createCloneToken(address,uint,string,uint8,string,bool) returns (address)",
-          [zeroAddress, 0, name, decimals, symbol, transferable],
-        ),
-        { noun: "creation" },
+      .task(
+        phrase("Create the token $token at $address", {
+          token: symbol,
+          address: newTokenAddress,
+        }),
       )
+      .send("create the token", create, { noun: "creation" })
       .send(
         "set its controller",
         encodeAction(newTokenAddress, "changeController(address)", [

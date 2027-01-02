@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type Governor from "..";
 import { proposalName, proposalReader } from "../follow";
 import {
@@ -8,7 +8,7 @@ import {
   resolveProposalId,
 } from "../utils";
 
-export default defineCommand<Governor>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -32,8 +32,12 @@ export default defineCommand<Governor>({
     },
   ],
   async run(
-    module,
-    { governor, description, actions },
+    module: Governor,
+    {
+      governor: { value: governor },
+      description: { value: description },
+      actions,
+    },
     { interpreters, report },
   ) {
     const { inner, targets, values, calldatas } = await collectBlockActions(
@@ -47,7 +51,9 @@ export default defineCommand<Governor>({
     );
 
     return report
-      .task(words`Proposal: ${proposalName(description)}`)
+      .task(
+        phrase("Proposal: $proposal", { proposal: proposalName(description) }),
+      )
       .send(
         "queue",
         encodeAction(governor, "queue(address[],uint256[],bytes[],bytes32)", [

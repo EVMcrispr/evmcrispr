@@ -1,0 +1,7 @@
+def module lang (
+  # Entry values of a record (`[a:1 b:2]` or `[name value]` pairs), as an array.
+  # On-chain, the values keep their type from `@zip!` or `@enumerate!`.
+  def @values! [
+    record!: record    # Record (entries array) to read the values from
+  ] array @unzip!($record! 1)
+)

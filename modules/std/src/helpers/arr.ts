@@ -1,7 +1,7 @@
 import { defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
 import type Std from "..";
 
-export default defineHelper<Std>({
+export default defineHelper({
   name: "arr",
   description:
     "Generate an array of sequential integers from start (inclusive) to end (exclusive).",
@@ -10,7 +10,7 @@ export default defineHelper<Std>({
     { name: "start", type: "number", description: "Start value (inclusive)" },
     { name: "end", type: "number", description: "End value (exclusive)" },
   ],
-  async run(_, { start, end }) {
+  async run(_: Std, { start, end }) {
     const s = Num(start).toBigInt();
     const e = Num(end).toBigInt();
 

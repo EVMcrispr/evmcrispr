@@ -121,6 +121,65 @@ describe("fetchTokenHoldings", () => {
     expect(await fetchTokenHoldings(GNOSIS, HOLDER)).toEqual([]);
   });
 
+  it("returns a token once and never treats the native currency as an ERC-20", async () => {
+    serve(() =>
+      json([
+        holding(`0x${"00".repeat(20)}`, "100"),
+        holding(WXDAI, "7"),
+        holding(WXDAI.toLowerCase(), "7"),
+        holding(GNO, "1", { address: WXDAI }),
+      ]),
+    );
+    expect(await fetchTokenHoldings(GNOSIS, HOLDER)).toEqual([
+      { token: WXDAI, symbol: "TKN", decimals: 18, balance: 7n },
+    ]);
+  });
+
+  it("drops malformed balances and metadata without losing valid entries", async () => {
+    serve(() =>
+      json([
+        null,
+        { ...holding(GNO, "1"), value: true },
+        { ...holding(GNO, "1"), value: Number.MAX_SAFE_INTEGER + 1 },
+        holding(GNO, String(1n << 256n)),
+        holding(WXDAI, "17", { decimals: "-1", symbol: { name: "TKN" } }),
+      ]),
+    );
+    expect(await fetchTokenHoldings(GNOSIS, HOLDER)).toEqual([
+      { token: WXDAI, symbol: undefined, decimals: undefined, balance: 17n },
+    ]);
+  });
+
+  it("does not cache a list of errors as an account with no holdings", async () => {
+    serve(() => json([{ error: "unavailable" }]));
+    await expect(fetchTokenHoldings(GNOSIS, HOLDER)).rejects.toThrow(
+      /gnosisscan/,
+    );
+    serve(() =>
+      json([holding(GNO, "0"), holding(WXDAI, "1", { type: "ERC-721" })]),
+    );
+    expect(await fetchTokenHoldings(GNOSIS, HOLDER)).toEqual([]);
+    expect(requests.length).toBe(2);
+  });
+
+  it("keeps the cached records independent of the arrays returned to callers", async () => {
+    serve(() => json([holding(WXDAI, "7")]));
+    const first = (await fetchTokenHoldings(GNOSIS, HOLDER))!;
+    first[0].balance = 0n;
+    first.length = 0;
+    expect((await fetchTokenHoldings(GNOSIS, HOLDER))?.[0]?.balance).toBe(7n);
+    expect(requests.length).toBe(1);
+  });
+
+  it("does not start an explorer request after cancellation", async () => {
+    serve(() => json([]));
+    const signal = AbortSignal.abort(new Error("cancelled"));
+    await expect(fetchTokenHoldings(GNOSIS, HOLDER, signal)).rejects.toThrow(
+      "cancelled",
+    );
+    expect(requests).toEqual([]);
+  });
+
   it("throws on a non-OK response instead of reporting no explorer", async () => {
     serve(() => json({ message: "Not found" }, { status: 404 }));
     await expect(fetchTokenHoldings(GNOSIS, HOLDER)).rejects.toThrow(

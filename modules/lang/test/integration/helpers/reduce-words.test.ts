@@ -1,3 +1,4 @@
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import "../../setup";
 import { beforeAll, describe, expect, test } from "bun:test";
 import {
@@ -82,17 +83,17 @@ const PREAMBLE = [
   'def @big "$x: number -> bool" @bool($x > 3)',
   'def @nonZero "$x: number -> bool" @bool(@num($x * 2) > 0)',
   // On-chain predicates, written independently of the ones above.
-  `def @rich! "$x: address -> bool" @bool!(${TOKEN}::!{balanceOf(address)(uint256) $x} >= 1000)`,
-  `def @richMirrored! "$x: address -> bool" @bool!(1000 <= ${TOKEN}::!{balanceOf(address)(uint256) $x})`,
-  `def @funded! "$x: address -> bool" @bool!(${TOKEN}::!{balanceOf(address)(uint256) $x} != 0)`,
-  `def @aboveStored! "$x: address -> bool" @bool!(${TOKEN}::!{balanceOf(address)(uint256) $x} > ${TOKEN}::!{getValue()(uint256)})`,
-  `def @bal! "$x: address -> uint256" ${TOKEN}::!{balanceOf(address)(uint256) $x}`,
-  'def @dbl! "$x: number -> number" @calc!($x * 2)',
-  'def @dblBig! "$x: number -> bool" @bool!(@calc!($x * 2) >= 8)',
-  'def @dblLow! "$x: int256 -> bool" @bool!(@calc!($x * 2) < -1)',
-  'def @dblInt! "$x: int256 -> int256" @calc!($x * 2)',
-  'def @big! "$x: number -> bool" @bool!($x > 3)',
-  'def @nonZero! "$x: number -> bool" @bool!(@calc!($x * 2) > 0)',
+  `def @rich! "$x!: address -> bool" @bool!(${TOKEN}::!{balanceOf(address)(uint256) $x!} >= 1000)`,
+  `def @richMirrored! "$x!: address -> bool" @bool!(1000 <= ${TOKEN}::!{balanceOf(address)(uint256) $x!})`,
+  `def @funded! "$x!: address -> bool" @bool!(${TOKEN}::!{balanceOf(address)(uint256) $x!} != 0)`,
+  `def @aboveStored! "$x!: address -> bool" @bool!(${TOKEN}::!{balanceOf(address)(uint256) $x!} > ${TOKEN}::!{getValue()(uint256)})`,
+  `def @bal! "$x!: address -> uint256" ${TOKEN}::!{balanceOf(address)(uint256) $x!}`,
+  'def @dbl! "$x!: number -> number" @calc!($x! * 2)',
+  'def @dblBig! "$x!: number -> bool" @bool!(@calc!($x! * 2) >= 8)',
+  'def @dblLow! "$x!: int256 -> bool" @bool!(@calc!($x! * 2) < -1)',
+  'def @dblInt! "$x!: int256 -> int256" @calc!($x! * 2)',
+  'def @big! "$x!: number -> bool" @bool!($x! > 3)',
+  'def @nonZero! "$x!: number -> bool" @bool!(@calc!($x! * 2) > 0)',
 ].join("\n");
 
 const source = (type: string, values: readonly unknown[]): Hex =>
@@ -215,13 +216,11 @@ describeParity("@lang reductions", {
       name: "filter keeps the holders at the bound",
       run: `@filter(${HOLDERS} @rich)`,
       compile: `@filter!(${HOLDERS} @rich!)`,
-      decodeAs: "address[]",
     },
     {
       name: "filter against a live bound",
       run: `@filter(${HOLDERS} @aboveStored)`,
       compile: `@filter!(${HOLDERS} @aboveStored!)`,
-      decodeAs: "address[]",
     },
     {
       name: "the length of a filtered array",
@@ -232,13 +231,11 @@ describeParity("@lang reductions", {
       name: "filter over an empty array",
       run: `@filter(${EMPTY} @rich)`,
       compile: `@filter!(${EMPTY} @rich!)`,
-      decodeAs: "address[]",
     },
     {
       name: "map reads the balance of every holder",
       run: `@map(${HOLDERS} @bal)`,
       compile: `@map!(${HOLDERS} @bal!)`,
-      decodeAs: "uint256[]",
     },
     {
       // Signed results keep the signed fold: -6 + 4 - 2 + 14.
@@ -256,7 +253,7 @@ async function collectionCall(expression: string) {
     module: "lang",
     preamble: PREAMBLE,
   });
-  if (operand.kind !== "call") throw new Error("expected a live operand");
+  if (!isRuntimeValue(operand)) throw new Error("expected a live operand");
   const [target, data] = decodeAbiParameters(
     [{ type: "address" }, { type: "bytes" }],
     operand.param.paramData,
@@ -282,6 +279,12 @@ function templateOf(call: Awaited<ReturnType<typeof collectionCall>>): Hex {
   const length = Number(BigInt(`0x${call.literal.slice(at, at + 64)}`));
   return `0x${call.literal.slice(at + 64, at + 64 + length * 2)}`;
 }
+
+const staticCall = (param: InputParam) =>
+  decodeAbiParameters(
+    [{ type: "address" }, { type: "bytes" }],
+    param.paramData,
+  ) as [Hex, Hex];
 
 describe("@lang reductions > routing", () => {
   const client = getPublicClient();
@@ -343,10 +346,15 @@ describe("@lang reductions > routing", () => {
     // Six literal head words, then the bound as its own resolved operand.
     expect(call.segments[0].paramData.length).toBe(2 + 6 * 64);
     expect(call.segments[1].fetcherType).toBe(1);
-    const [boundTarget, boundData] = decodeAbiParameters(
-      [{ type: "address" }, { type: "bytes" }],
-      call.segments[1].paramData,
-    ) as [Hex, Hex];
+    // Cut to its first word: whatever else the contract answers stays out.
+    const cut = decodeFunctionData({
+      abi: CORE_ABI,
+      data: staticCall(call.segments[1])[1],
+    });
+    expect(cut.functionName).toBe("pick");
+    const [boundTarget, boundData] = staticCall(
+      cut.args![0] as unknown as InputParam,
+    );
     expect(getAddress(boundTarget)).toBe(getAddress(TOKEN));
     expect(boundData).toBe(toFunctionSelector("function getValue()"));
     expect(call.word(5)).toBe(BigInt(REDUCE_CMP.GT));
@@ -402,7 +410,7 @@ describe("@lang reductions > routing", () => {
       module: "lang",
       preamble: PREAMBLE,
     });
-    expect(operand.kind === "call" && operand.collection?.transport).toBe(
+    expect(isRuntimeValue(operand) && operand.collection?.transport).toBe(
       "abi",
     );
   });
@@ -412,7 +420,7 @@ describe("@lang reductions > routing", () => {
       const { operand, ctx } = await compileExpression(expression, {
         module: "lang",
       });
-      if (operand.kind !== "call") throw new Error("expected a live operand");
+      if (!isRuntimeValue(operand)) throw new Error("expected a live operand");
       const { data } = await client.call({
         to: ctx.core,
         data: encodeResolve(operand.param),

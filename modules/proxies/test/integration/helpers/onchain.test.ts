@@ -27,7 +27,7 @@ describeCommand("assert (@implementation!)", {
   preamble,
   cases: [
     {
-      name: "compiles to orElse(implementation(), beacon() -> implementation())",
+      name: "asks the proxy for its implementation, or else its beacon",
       script: `assert @implementation!(${PROXY}) == ${LOGIC} "implementation changed"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
@@ -39,17 +39,13 @@ describeCommand("assert (@implementation!)", {
         );
         expect(direct.target).to.equal(PROXY);
         expect(direct.data).to.equal(selectorOf("implementation()"));
-        // Fallback: the beacon hop through the core chain.
-        const chain = d.core(orElse.args[1] as unknown as DecodedParam);
-        expect(chain.functionName).to.equal("chain");
-        d.expectRawWord(
-          chain.args[0] as unknown as DecodedParam,
-          BigInt(PROXY),
-        );
-        expect(chain.args[1]).to.deep.equal([
-          selectorOf("beacon()"),
-          selectorOf("implementation()"),
-        ]);
+        // Fallback: implementation() of what beacon() answers.
+        const hop = d.core(orElse.args[1] as unknown as DecodedParam);
+        expect(hop.functionName).to.equal("read");
+        const beacon = d.staticCallOf(hop.args[0] as unknown as DecodedParam);
+        expect(beacon.target).to.equal(PROXY);
+        expect(beacon.data).to.equal(selectorOf("beacon()"));
+        expect(hop.args[1]).to.equal(selectorOf("implementation()"));
         d.expectConstraint(param, "Eq", BigInt(LOGIC));
       },
     },

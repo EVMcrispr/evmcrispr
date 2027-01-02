@@ -1,5 +1,15 @@
-import { defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
-import { arrayWordsParam, lensedDataOperand } from "@evmcrispr/sdk/onchain";
+import {
+  address,
+  defineHelper,
+  ErrorException,
+  Num,
+  validateArgType,
+} from "@evmcrispr/sdk";
+import {
+  arrayWordsParam,
+  lensedDataOperand,
+  liveArray,
+} from "@evmcrispr/sdk/onchain";
 import { encodeFunctionData } from "viem";
 import type Safe from "..";
 import { SENTINEL } from "../addresses";
@@ -10,11 +20,13 @@ import { safeReadParam } from "../utils/onchain";
  *  the off-chain pagination stride and comfortably covers real Safes. */
 const DEFAULT_PAGE_SIZE = 100n;
 
-export default defineHelper<Safe>({
+export default defineHelper({
   name: "modules",
   description: "Enabled module addresses of a Safe.",
   compileDescription:
     "Reads one `getModulesPaginated` page, so a Safe with more modules than `pageSize` (default 100) is truncated.",
+  facesDiffer:
+    "off-chain it is all the modules, and on-chain the first page of them",
   returnType: "array",
   batchable: false,
   args: [
@@ -33,14 +45,19 @@ export default defineHelper<Safe>({
         "Page size of the single `getModulesPaginated` page the on-chain face reads (default 100)",
     },
   ],
-  async run(module, { safe }) {
-    return getModules(await module.getClient(), await module.resolveSafe(safe));
+  async run(module: Safe, { safe: safeArg }) {
+    const safe = safeArg?.value;
+
+    return (
+      await getModules(await module.getClient(), await module.resolveSafe(safe))
+    ).map(address);
   },
   compile: async (ctx, node) => {
     let pageSize = DEFAULT_PAGE_SIZE;
     if (node.args[1]) {
       const raw = await ctx.interpreters.interpretNode(node.args[1]);
-      pageSize = raw instanceof Num ? raw.toBigInt() : BigInt(String(raw));
+      validateArgType("@modules! pageSize", raw, "number");
+      pageSize = Num(raw).toBigInt();
       if (pageSize <= 0n) {
         throw new ErrorException("@modules! pageSize must be positive");
       }
@@ -58,15 +75,13 @@ export default defineHelper<Safe>({
     const outputs = [{ type: "address[]" }, { type: "address" }] as const;
     // nav to the array component, then the array-face representation:
     // the live words payload with the count from a LEN-sentinel nav.
-    return {
-      kind: "call",
-      param: arrayWordsParam(
+    return liveArray(
+      arrayWordsParam(
         ctx,
         lensedDataOperand(ctx, { param, outputs, path: [0] }),
         "address",
       ),
-      cat: "Bytes",
-      collection: { element: { type: "address" }, transport: "words" },
-    };
+      { element: { type: "address" }, transport: "words" },
+    );
   },
 });

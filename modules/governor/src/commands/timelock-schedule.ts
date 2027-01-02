@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { bytes, defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type Governor from "..";
 import { operationReader } from "../follow";
 import {
@@ -9,7 +9,7 @@ import {
 
 const ZERO_BYTES32 = `0x${"00".repeat(32)}` as const;
 
-export default defineCommand<Governor>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -34,6 +34,7 @@ export default defineCommand<Governor>({
     {
       name: "delay",
       type: "number",
+      explicitZero: true,
       description:
         "Delay, in time units (e.g. 2d; at least the timelock minimum delay)",
     },
@@ -56,8 +57,8 @@ export default defineCommand<Governor>({
     },
   ],
   async run(
-    module,
-    { variable, timelock, delay, actions },
+    module: Governor,
+    { variable, timelock: { value: timelock }, delay, actions },
     { opts, interpreters, report },
   ) {
     const { inner, targets, values, calldatas } = await collectBlockActions(
@@ -69,8 +70,8 @@ export default defineCommand<Governor>({
         sender: timelock,
       },
     );
-    const predecessor = opts.predecessor ?? ZERO_BYTES32;
-    const salt = opts.salt ?? ZERO_BYTES32;
+    const predecessor = opts.predecessor?.value ?? ZERO_BYTES32;
+    const salt = opts.salt?.value ?? ZERO_BYTES32;
 
     const operationId = hashOperationBatchLocal(
       targets,
@@ -80,11 +81,16 @@ export default defineCommand<Governor>({
       salt,
     );
     if (variable) {
-      module.setVariable(variable, operationId);
+      module.setVariable(variable, bytes(operationId));
     }
 
     return report
-      .task(words`Schedule ${callCount(targets)} on timelock ${timelock}`)
+      .task(
+        phrase("Schedule $calls on timelock $timelock", {
+          calls: callCount(targets),
+          timelock,
+        }),
+      )
       .send(
         "schedule",
         encodeAction(

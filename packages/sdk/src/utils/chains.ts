@@ -119,15 +119,22 @@ export function registeredChains(): ChainDef[] {
   return [...registry.keys()].map((id) => lookup(id) as ChainDef);
 }
 
+/** viem's chains by id, the first of each: listing them takes a millisecond. */
+let known: Map<number, Chain> | undefined;
+
 /** Look up the `Chain` object for a chain id: registered declarations
  *  first, then viem's own list. */
 export function viemChainById(chainId: number | undefined): Chain | undefined {
   if (!chainId) return undefined;
   const registered = lookup(chainId);
   if (registered) return toViemChain(registered);
-  return Object.values(viemChains).find(
-    (c) => c && typeof c === "object" && (c as Chain).id === chainId,
-  ) as Chain | undefined;
+  if (!known) {
+    known = new Map();
+    for (const chain of Object.values(viemChains) as unknown[])
+      if (chain && typeof chain === "object" && !known.has((chain as Chain).id))
+        known.set((chain as Chain).id, chain as Chain);
+  }
+  return known.get(chainId);
 }
 
 /** The page of an address or a transaction on its chain's explorer, if the

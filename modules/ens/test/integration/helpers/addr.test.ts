@@ -33,6 +33,11 @@ describeHelper(
     ],
     errorCases: [
       {
+        name: "checks the coin type before display rounding",
+        input: '@ens:addr("vitalik.eth" @num(60 + 1 / 1e20))',
+        error: "coin type must be a non-negative integer",
+      },
+      {
         name: "fails for unresolvable names",
         input: '@ens:addr("this-name-definitely-does-not-exist-xyz123.eth")',
         error: "no address found",

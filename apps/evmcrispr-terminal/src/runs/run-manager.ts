@@ -88,6 +88,8 @@ type Refusal =
 
 export interface StartOptions {
   mode: "real" | "simulated";
+  /** The wallet on the review screen. Null means disconnected. */
+  reviewedAccount?: string | null;
   stdin?: string;
   /** The text the caller has on display. The run is refused ("changed")
    *  unless that is the script, so what was shown is what runs. */
@@ -130,14 +132,32 @@ export interface RunDeps {
   now(): number;
   me(): Author;
   createWorker(): WorkerEvml;
+  /** Whether a run that starts now says what each transaction does. */
+  details?(): boolean;
   wallet(): Promise<Wallet>;
   /** How long a cancelled run may take to stop before it is ended anyway
    *  (default 3 s: past the worker's own kill grace). */
   cancelGraceMs?: number;
+  /** How long the end of a run waits to be stored before it is shown anyway
+   *  (default 3 s): a browser that does not answer leaves no run open. */
+  storeGraceMs?: number;
 }
 
 const FLUSH_EVERY = 2_000;
 const CANCEL_GRACE = 3_000;
+const STORE_GRACE = 3_000;
+
+/** Waits for `work`, and no longer than `ms`. */
+function within(work: Promise<unknown>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    void work.finally(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
 const CANCELLED_MESSAGES = new Set([
   "Execution cancelled",
   "Observation cancelled",
@@ -183,15 +203,17 @@ export function createRunManager(deps: RunDeps): RunManager {
         isUnfinished(run.record),
     );
 
-  /** The mark the list of spaces shows without opening the space. */
-  const mark = (spaceId: string) => {
-    const statuses = mine(spaceId).map((run) => run.record.status);
+  /** The mark the list of spaces shows without opening the space. `ending`
+   *  is a run that is about to end: it counts no more. */
+  const mark = async (spaceId: string, ending?: string) => {
+    const statuses = mine(spaceId)
+      .filter((run) => run.record.id !== ending)
+      .map((run) => run.record.status);
     const run = (["paused", "running", "watching"] as const).find((status) =>
       statuses.includes(status),
     );
-    void records
-      .patchSpace(spaceId, { run })
-      .then(() => changes.announce({ store: "spaces", key: spaceId }));
+    await records.patchSpace(spaceId, { run });
+    changes.announce({ store: "spaces", key: spaceId });
   };
 
   async function start(
@@ -273,21 +295,26 @@ export function createRunManager(deps: RunDeps): RunManager {
     let over = false;
     let written = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    /** Commits the record: memory, storage and the other tabs. */
-    const flush = () => {
-      if (timer !== undefined) clearTimeout(timer);
-      timer = undefined;
-      if (over) return;
-      // Of two copies of a record the later one wins, and this tab is the
-      // one running it: its copy is always the later one, whatever time a
-      // copy from elsewhere claims.
+    /** The record as it is written now. Of two copies of a record the later
+     *  one wins, and this tab is the one running it: its copy is always the
+     *  later one, whatever time a copy from elsewhere claims. */
+    const stamped = (patch: Partial<Run> = {}): Run => {
       const theirs = space.timeline.getState().runs.get(runId)?.updatedAt ?? 0;
       written = Math.max(now(), written + 1, theirs + 1);
-      update(runId, (r) => ({
-        ...r,
-        record: { ...r.record, updatedAt: written },
-      }));
-      space.commit({ runs: [store.getState()[runId].record] });
+      return {
+        ...store.getState()[runId].record,
+        ...patch,
+        updatedAt: written,
+      };
+    };
+    /** Commits the record: memory, storage and the other tabs. */
+    const flush = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      if (over) return;
+      const record = stamped();
+      update(runId, (r) => ({ ...r, record }));
+      void space.commit({ runs: [record] });
     };
     /** The console changed: write soon, not now. */
     const touch = () => {
@@ -300,7 +327,7 @@ export function createRunManager(deps: RunDeps): RunManager {
       }));
       // Status changes are written at once and shown in the list.
       flush();
-      if (real) mark(spaceId);
+      if (real) void mark(spaceId);
     };
     const feed = (event: ConsoleEvent) => {
       update(runId, (r) => ({
@@ -379,11 +406,12 @@ export function createRunManager(deps: RunDeps): RunManager {
       entries: [{ kind: "run", id: runId, runId, ts: startedAt, author: by }],
     });
     flush();
-    if (real) mark(spaceId);
+    if (real) void mark(spaceId);
 
     /** The page's side of the run: everything the worker reports. */
     const listeners: WorkerEvmlClientConfig = {
       stdin: options.stdin,
+      details: deps.details?.() ?? false,
       onEntry: (entry) => {
         if (entry.permanent) feed({ kind: "entry", entry });
         else if (!over)
@@ -421,7 +449,7 @@ export function createRunManager(deps: RunDeps): RunManager {
       },
     };
 
-    const finish = (status: RunStatus, errors: string[] = []) => {
+    const finish = async (status: RunStatus, errors: string[] = []) => {
       controls.delete(runId);
       // Whatever handler is still under way finds the gate closed: a run
       // that has ended asks the wallet for nothing more.
@@ -434,20 +462,33 @@ export function createRunManager(deps: RunDeps): RunManager {
               ? "Stopped following"
               : "Stopped following: the script stopped unexpectedly",
         });
-      update(runId, (r) => ({
-        ...r,
-        line: null,
-        phase: null,
-        busy: null,
-        held: null,
-      }));
-      setStatus(status, {
+      const record = stamped({
+        status,
         errors: boundErrors(errors),
         endedAt: now(),
         pausedBy: undefined,
       });
       over = true;
+      clearTimeout(timer);
       evml.terminate();
+      // The end is stored before it is shown and before the locks go: a page
+      // that closes right after "Done" would leave a run without an end, which
+      // the next one takes for interrupted.
+      await within(
+        Promise.allSettled([
+          space.commit({ runs: [record] }),
+          real && mark(spaceId, runId),
+        ]),
+        deps.storeGraceMs ?? STORE_GRACE,
+      );
+      update(runId, (r) => ({
+        ...r,
+        record,
+        line: null,
+        phase: null,
+        busy: null,
+        held: null,
+      }));
       alive();
       spaceLock?.();
       spaces.release(spaceId);
@@ -563,6 +604,14 @@ export function createRunManager(deps: RunDeps): RunManager {
     const ended = (async (): Promise<RunStatus> => {
       try {
         const wallet = await deps.wallet();
+        if (
+          options.reviewedAccount !== undefined &&
+          (wallet.address?.toLowerCase() ?? null) !==
+            (options.reviewedAccount?.toLowerCase() ?? null)
+        )
+          throw new Error(
+            "The wallet account changed. Review the script again.",
+          );
         if (!real) {
           const result = await Promise.race([
             evml

@@ -24,6 +24,7 @@ import {
   str,
   takeLeft,
   tapParser,
+  updateParserState,
 } from "arcsecond";
 import { commentParser } from "./comment";
 
@@ -56,20 +57,28 @@ export const callOperatorParser = str("::");
  *  `::!{…}` reads at assertion time. */
 export const chainOperatorParser = callOperatorParser;
 
-/** A hop operator plus its optional on-chain read marker, yielding whether
- *  the hop reads (`::!`) or calls (`::`).
- *
- *  The marker trails the operator rather than leading it, because a
- *  leading one would sit against whatever precedes the hop, where it
- *  cannot be told apart from the trailing `!` of an on-chain helper face:
- *  `@name!::{…}` splits as `@name!` + `::` or as `@name` + `!::`, and the
- *  grammar cannot see which was meant. After the operator there is nothing
- *  to collide with. */
-export const hopOperatorParser: Parser<boolean, string, NodeParserState> =
+/** What says that a hop is read when the transaction runs: the `!` of its
+ *  target (`$x!::`, `@name!::`) or its own (`::!`). */
+export type HopMark = "target" | "own" | undefined;
+
+/** Yields whether a `!` is right before the position. */
+const marked: Parser<boolean, string, NodeParserState> = new Parser((state) =>
+  updateParserState(
+    state,
+    state.index > 0 && state.dataView.getUint8(state.index - 1) === 0x21,
+    state.index,
+  ),
+);
+
+/** A hop operator and its mark. A `!` is on one side of the `::`, never on
+ *  both: what is read from a live address is live. */
+export const hopOperatorParser: Parser<HopMark, string, NodeParserState> =
   recursiveParser(() =>
     coroutine((run) => {
+      const live: boolean = run(marked);
       run(callOperatorParser);
-      return run(possibly(char("!"))) !== null;
+      if (live) return "target";
+      return run(possibly(char("!"))) !== null ? "own" : undefined;
     }),
   );
 
@@ -154,6 +163,33 @@ const defaultEndingParser = possibly(
     () => "DEFAULT_END_OF_INPUT",
   ),
 );
+/** One line, null when it holds no command. One that cannot be read is an
+ *  error, and what follows it is read on. */
+export const lineOrError = <T = Node>(
+  lineParser: NodeParser<T>,
+  endingParser?: Parser<any, string, any>,
+): NodeParser<T | null> =>
+  recursiveParser(() =>
+    coroutine((run) => {
+      const res: { isError: boolean; value: any } = run(
+        either(choice([lineParser, emptyLine, commentParser.map(() => null)])),
+      );
+      if (!res.isError) return res.value;
+      run(addNewError(res.value));
+      run(
+        everyCharUntil(
+          choice(
+            endingParser
+              ? [endingParser, endOfLine, endOfInput]
+              : [endOfLine, endOfInput],
+          ),
+        ),
+      );
+      if (run(possibly(lookAhead(endOfLine)))) run(endLine);
+      return null;
+    }),
+  );
+
 export const linesParser = <T = Node>(
   lineParser: NodeParser<T>,
   endingParser?: Parser<any, string, any>,
@@ -176,37 +212,16 @@ export const linesParser = <T = Node>(
 ): NodeParser<T[]> =>
   recursiveParser(() =>
     coroutine((run) => {
-      const lines = [];
-      let res: { isError: boolean; value: any };
+      const lines: T[] = [];
+      const read = lineOrError(lineParser, endingParser);
       const parsers = endingParser
         ? [endingParser, defaultEndingParser]
         : [defaultEndingParser];
       let endOfParse = run(possibly(choice(parsers)));
 
       while (!endOfParse) {
-        res = run(
-          either(
-            choice([lineParser, emptyLine, commentParser.map(() => null)]),
-          ),
-        );
-
-        if (res.isError) {
-          run(addNewError(res.value));
-          run(
-            everyCharUntil(
-              choice(
-                endingParser
-                  ? [endingParser, endOfLine, endOfInput]
-                  : [endOfLine, endOfInput],
-              ),
-            ),
-          );
-          if (run(possibly(lookAhead(endOfLine)))) {
-            run(endLine);
-          }
-        } else if (res.value !== null) {
-          lines.push(res.value);
-        }
+        const line: T | null = run(read);
+        if (line !== null) lines.push(line);
 
         endOfParse = run(possibly(choice(parsers)));
       }

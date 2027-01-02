@@ -1,10 +1,15 @@
 import type {
-  Address,
   BlockExpressionNode,
   NodesInterpreters,
   TransactionAction,
 } from "@evmcrispr/sdk";
-import { collectBlock, ErrorException, Num } from "@evmcrispr/sdk";
+import {
+  collectBlock,
+  ErrorException,
+  isHexString,
+  isString,
+  Num,
+} from "@evmcrispr/sdk";
 import type { SmartBatchPlan } from "@evmcrispr/sdk/onchain";
 import {
   compileSmartBatch,
@@ -13,9 +18,11 @@ import {
   verifySmartDeployment,
   withoutSmartCompileContext,
 } from "@evmcrispr/sdk/onchain";
+import type { Address } from "viem";
 import { isAddressEqual } from "viem";
 import type Safe from "..";
 import { looksLikeTypedData } from "./hashes";
+import { parseSafeJson, safeUint } from "./offline";
 import { joinBatch } from "./pending";
 import {
   parseSafeSignable,
@@ -77,29 +84,37 @@ export const classifySafeInput = (
       throw new ErrorException("--message only applies to a 32-byte hash");
     return { kind: "block", block: value as BlockExpressionNode };
   }
-  if (typeof value !== "string") {
+  if (
+    value instanceof Num ||
+    typeof value === "bigint" ||
+    typeof value === "number"
+  ) {
     if (message)
       throw new ErrorException("--message only applies to a 32-byte hash");
-    return { kind: "nonce", nonce: toBigInt(value) };
+    return { kind: "nonce", nonce: safeUint(value, "nonce") };
   }
-  if (SAFE_TX_HASH.test(value))
+  if (!isString(value))
+    throw new ErrorException("Expected a Safe message, hash, nonce or block");
+  const content = String(value);
+  if (isHexString(value) && SAFE_TX_HASH.test(content))
     return {
       kind: message ? "messageHash" : "txHash",
-      hash: value as `0x${string}`,
+      hash: content as `0x${string}`,
     };
   if (message)
     throw new ErrorException("--message only applies to a 32-byte hash");
   let parsed: unknown;
-  if (value.trim().startsWith("{")) {
+  if (content.trim().startsWith("{")) {
     try {
-      parsed = JSON.parse(value);
+      parsed = parseSafeJson(content);
     } catch (e) {
+      if (e instanceof ErrorException) throw e;
       throw new ErrorException(
         `argument looks like JSON but could not be parsed: ${(e as Error).message}`,
       );
     }
   }
-  if (parsed === undefined) return { kind: "content", content: value };
+  if (parsed === undefined) return { kind: "content", content };
   if (parsed && typeof parsed === "object" && "kind" in parsed) {
     const signable = parseSafeSignable(parsed, chainId);
     return isAddressEqual(signable.safe, safe)
@@ -197,7 +212,14 @@ export const interpretSafeBlock = async (
     );
     // The Safe's transaction is hashed, reviewed and signed now: it cannot
     // hold a value the smart batch only resolves when it runs.
-    if (smartBatch && hasRuntimeValue(actions))
+    // An assertion's compiler metadata can describe a read even though
+    // the transaction sent to the Assertions core is already fully encoded.
+    if (
+      smartBatch &&
+      actions.some(({ to, data, value, plannedCall }) =>
+        hasRuntimeValue([to, data, value, plannedCall]),
+      )
+    )
       throw new ErrorException(
         `${commandName} builds the Safe's transaction when the script is built, so its block cannot use a value the enclosing smart batch resolves on-chain; a Safe block that needs one is a smart block of its own, ${commandName} ${safe} !(...), outside the batch`,
       );

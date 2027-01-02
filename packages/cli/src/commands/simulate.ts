@@ -24,5 +24,5 @@ export async function runSimulate(args: string[]): Promise<void> {
 
   const result = await simulateEvml({ script });
   console.log(JSON.stringify(result, null, 2));
-  process.exit(result.success ? 0 : 1);
+  process.exitCode = result.success ? 0 : 1;
 }

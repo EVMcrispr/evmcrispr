@@ -9,7 +9,7 @@ const diagnostics = async (script: string) =>
 describe("smart batch editor diagnostics", () => {
   it("accepts captured arguments, bangs, and compile-time expansion", async () => {
     const ds = await diagnostics(
-      `batch !(\ndef relay "$x: number" (\nexec ${target} "g(uint256)" $x\n)\nexec ${target} "f() returns (uint256)" -> [$amount]\nloop $i of [1 2] (\nrelay $amount\n)\nexec ${target} "g(uint256)" @calc!($amount + 1)\n)`,
+      `batch !(\ndef relay "$x!: number" (\nexec ${target} "g(uint256)" $x!\n)\nexec ${target} "f() returns (uint256)" -> [$amount!]\nloop $i of [1 2] (\nrelay $amount!\n)\nexec ${target} "g(uint256)" @calc!($amount! + 1)\n)`,
     );
     expect(ds).toEqual([]);
   });
@@ -23,16 +23,16 @@ describe("smart batch editor diagnostics", () => {
   it("accepts live conditions, aliases, reassignment and optional loop variables", async () => {
     expect(
       await diagnostics(`batch !(
-set $amount ${target}::!{f()(uint256)}
-set $amount @calc!($amount + 1)
-if @bool!($amount > 0) (
-exec ${target} "g(uint256)" $amount
+set $amount! ${target}::!{f()(uint256)}
+set $amount! @calc!($amount! + 1)
+if @bool!($amount! > 0) (
+exec ${target} "g(uint256)" $amount!
 )
 loop until @bool!(${target}::!{f()(uint256)} > 0) --max-iterations 2 (
-exec ${target} "g(uint256)" $amount
+exec ${target} "g(uint256)" $amount!
 )
-loop $x of [$amount] (
-exec ${target} "g(uint256)" $x
+loop $x! of [$amount!] (
+exec ${target} "g(uint256)" $x!
 )
 )`),
     ).toEqual([]);
@@ -71,6 +71,16 @@ loop break
       ).some((d) => d.code === "not-batchable"),
     ).toBe(true);
   });
+  it("flags a return capture inside a live branch, leaving an ordinary call alone", async () => {
+    const ds = await diagnostics(`batch !(
+if @bool!(${target}::!{f()(uint256)} > 0) (
+exec ${target} "g()"
+exec ${target} "f() returns (uint256)" -> [$amount!]
+)
+)`);
+    expect(ds.map((d) => d.code)).toEqual(["runtime-conditional-command"]);
+  });
+
   it("rejects revert captures inside a smart batch, required or optional", async () => {
     const required = (
       await diagnostics(`batch !(\nexec ${target} "x()" -!> Failure()\n)`)

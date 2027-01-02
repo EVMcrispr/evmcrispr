@@ -44,14 +44,51 @@ export async function canonicalReceipt(
   client: PublicClient,
   hash: Hex,
   block: ObservationBlock,
+  signal?: AbortSignal,
 ): Promise<TransactionReceipt> {
   const receipt = await client.getTransactionReceipt({ hash });
+  signal?.throwIfAborted();
+  if (receipt.transactionHash?.toLowerCase() !== hash.toLowerCase())
+    throw new Error("Receipt does not match the requested transaction");
   if (receipt.status !== "success" || receipt.blockNumber > block.number)
     throw new Error("Settlement is not in the observation block history");
   const canonical = await client.getBlock({ blockNumber: receipt.blockNumber });
+  signal?.throwIfAborted();
   if (canonical.hash !== receipt.blockHash)
     throw new Error("Receipt was reorganized");
   return receipt;
+}
+
+function matchesReceipt(
+  receipt: TransactionReceipt,
+  log: TransactionReceipt["logs"][number],
+) {
+  return (
+    !log.removed &&
+    log.transactionHash === receipt.transactionHash &&
+    log.blockHash === receipt.blockHash &&
+    log.blockNumber === receipt.blockNumber &&
+    log.transactionIndex === receipt.transactionIndex
+  );
+}
+
+/** A filtered log and a receipt must agree on both position and payload. */
+function inReceipt(
+  receipt: TransactionReceipt,
+  log: TransactionReceipt["logs"][number],
+) {
+  return (
+    matchesReceipt(receipt, log) &&
+    receipt.logs.some(
+      (entry) =>
+        matchesReceipt(receipt, entry) &&
+        entry.logIndex === log.logIndex &&
+        isAddressEqual(entry.address, log.address) &&
+        entry.data === log.data &&
+        entry.topics.length === log.topics.length &&
+        entry.topics.every((topic, i) => topic === log.topics[i]),
+    )
+  );
 }
 
 const registeredAt = (
@@ -94,11 +131,20 @@ export async function findRegistration(
   client: PublicClient,
   ref: TwapReference,
   block: ObservationBlock,
+  signal?: AbortSignal,
 ): Promise<Registration> {
   let createdIn: bigint | undefined;
   let to = block.number;
   let width = 5000n;
+  const isRegistration = (log: {
+    removed: boolean;
+    args: { owner: Hex; params: TwapReference["params"] };
+  }) =>
+    !log.removed &&
+    isAddressEqual(log.args.owner, ref.owner) &&
+    orderHash(log.args.params) === ref.orderHash;
   for (let requests = 0; requests < 100; requests++) {
+    signal?.throwIfAborted();
     const from = to >= width ? to - width + 1n : 0n;
     let logs;
     try {
@@ -118,13 +164,18 @@ export async function findRegistration(
       width = width / 2n || 1n;
       continue;
     }
-    const match = logs.findLast(
-      (log) => orderHash(log.args.params) === ref.orderHash,
-    );
-    if (match) {
-      createdIn = match.blockNumber;
-      break;
+    signal?.throwIfAborted();
+    for (const log of logs) {
+      if (
+        log.blockNumber < from ||
+        log.blockNumber > to ||
+        !isRegistration(log)
+      )
+        continue;
+      if (createdIn === undefined || log.blockNumber > createdIn)
+        createdIn = log.blockNumber;
     }
+    if (createdIn !== undefined) break;
     if (from === 0n) break;
     to = from - 1n;
   }
@@ -140,11 +191,19 @@ export async function findRegistration(
       strict: true,
     }),
     { address: COMPOSABLE_COW },
-  ).filter((log) => orderHash(log.args.params) === ref.orderHash);
+  ).filter(isRegistration);
+  signal?.throwIfAborted();
   if (created.length !== 1)
     throw new Error("Missing or ambiguous TWAP registration history");
   const [log] = created;
-  await canonicalReceipt(client, log.transactionHash, block);
+  const receipt = await canonicalReceipt(
+    client,
+    log.transactionHash,
+    block,
+    signal,
+  );
+  if (log.blockNumber !== createdIn || !inReceipt(receipt, log))
+    throw new Error("TWAP registration does not match its receipt");
   const schedule = decodeSchedule(ref.params);
   let start = schedule.t0;
   if (start === 0n) {
@@ -165,13 +224,17 @@ export async function findRegistration(
     logIndex: log.logIndex,
     transactionHash: log.transactionHash,
   };
-  if (!(await registeredAt(client, ref, block.number))) {
+  const registered = async (n: bigint) => {
+    signal?.throwIfAborted();
+    return registeredAt(client, ref, n);
+  };
+  if (!(await registered(block.number))) {
     // Registered and removed in one block: its bisection has no lower end.
-    const removedIn = (await registeredAt(client, ref, createdIn))
+    const removedIn = (await registered(createdIn))
       ? await firstBlock(
           createdIn,
           block.number,
-          async (n) => !(await registeredAt(client, ref, n)),
+          async (n) => !(await registered(n)),
         )
       : createdIn;
     // Fills settle against a valid signature, so one in the removal block
@@ -181,6 +244,7 @@ export async function findRegistration(
       logIndex: Number.MAX_SAFE_INTEGER,
     };
   }
+  signal?.throwIfAborted();
   return registration;
 }
 
@@ -193,8 +257,8 @@ export function receiptFills(
   const fills: PartFill[] = [];
   for (const log of receipt.logs) {
     if (
+      !matchesReceipt(receipt, log) ||
       !isAddressEqual(log.address, COW_SETTLEMENT) ||
-      log.blockHash !== receipt.blockHash ||
       !before(registration, log) ||
       (registration.removed && !before(log, registration.removed))
     )
@@ -254,30 +318,46 @@ export async function collectEvidence(
     discovery: external ? "not-observed" : "skipped",
   };
   try {
-    result.registration = await findRegistration(client, ref, block);
+    result.registration = await findRegistration(client, ref, block, signal);
   } catch (err) {
+    signal?.throwIfAborted();
     result.reasons.push(
       err instanceof Error ? err.message : "Registration history unavailable",
     );
     return result;
   }
+  signal?.throwIfAborted();
   const registration = result.registration;
   // Request-local cache only: never reuse a receipt from an earlier chain head.
   const receipts = new Map<Hex, Promise<TransactionReceipt>>();
-  const consume = async (hash: Hex) => {
-    let pending = receipts.get(hash);
-    if (!pending) {
-      if (receipts.size >= 1000)
-        throw new Error("Receipt verification budget exhausted");
-      pending = canonicalReceipt(client, hash, block);
-      receipts.set(hash, pending);
-    }
-    for (const fill of receiptFills(await pending, ref, registration)) {
-      const previous = result.fills.get(fill.index);
-      if (previous && previous.transactionHash !== fill.transactionHash)
-        throw new Error("Conflicting settlements for one TWAP part");
+  const disputed = new Set<number>();
+  const verify = async (hash: Hex) => {
+    const receipt = await canonicalReceipt(client, hash, block, signal);
+    for (const fill of receiptFills(receipt, ref, registration)) {
+      if (disputed.has(fill.index)) continue;
+      if (result.fills.has(fill.index)) {
+        // Never let an API retry or a second page reinstate a disputed fill.
+        result.fills.delete(fill.index);
+        disputed.add(fill.index);
+        result.reasons.push("Conflicting settlements for one TWAP part");
+        continue;
+      }
       result.fills.set(fill.index, fill);
     }
+    return receipt;
+  };
+  // Cache verification failures as well. If a hint's receipt fails to
+  // decode, finding it again in the log scan cannot prove zero fills.
+  const consume = async (hash: Hex) => {
+    signal?.throwIfAborted();
+    const key = hash.toLowerCase() as Hex;
+    const previous = receipts.get(key);
+    if (previous) return previous;
+    if (receipts.size >= 1000)
+      throw new Error("Receipt verification budget exhausted");
+    const pending = verify(key);
+    receipts.set(key, pending);
+    return pending;
   };
   const consumeBatch = async (hashes: Hex[]) => {
     const outcomes = await Promise.allSettled(hashes.map(consume));
@@ -289,12 +369,18 @@ export async function collectEvidence(
     try {
       for (let offset = 0; offset < 1000; offset += 100) {
         if (signal?.aborted) break;
-        const rows = await indexedOrders(ref.chainId, ref.owner, offset);
+        const rows = await indexedOrders(
+          ref.chainId,
+          ref.owner,
+          offset,
+          signal,
+        );
         if (
           rows.some(
             (row) =>
               row.chainId === ref.chainId &&
-              String(row.owner).toLowerCase() === ref.owner.toLowerCase() &&
+              typeof row.owner === "string" &&
+              row.owner.toLowerCase() === ref.owner.toLowerCase() &&
               row.hash === ref.orderHash &&
               row.txHash === registration.transactionHash,
           )
@@ -311,7 +397,12 @@ export async function collectEvidence(
     try {
       for (let offset = 0; offset < 1000; offset += 100) {
         if (signal?.aborted) break;
-        const trades = await accountTrades(ref.chainId, ref.owner, offset);
+        const trades = await accountTrades(
+          ref.chainId,
+          ref.owner,
+          offset,
+          signal,
+        );
         const hashes = new Set(
           trades
             .filter(
@@ -339,8 +430,8 @@ export async function collectEvidence(
     return result;
   }
   const page = await pagedLogs(
-    async (fromBlock, toBlock) =>
-      matchingLogs(
+    async (fromBlock, toBlock) => {
+      return matchingLogs(
         await client.getLogs({
           address: COW_SETTLEMENT,
           event: settlementAbi[0],
@@ -350,26 +441,39 @@ export async function collectEvidence(
           strict: true,
         }),
         { address: COW_SETTLEMENT },
-      ),
+      );
+    },
     registration.blockNumber,
     registration.removed?.blockNumber ?? block.number,
+    signal,
   );
+  signal?.throwIfAborted();
   try {
+    const logs = page.logs.filter(
+      (log) =>
+        !log.removed &&
+        isAddressEqual(log.args.owner, ref.owner) &&
+        before(registration, log) &&
+        (!registration.removed || before(log, registration.removed)) &&
+        uidPart(ref, registration.start, log.args.orderUid) !== null,
+    );
     const hashes = [
-      ...new Set(
-        page.logs
-          .filter(
-            (log) =>
-              uidPart(ref, registration.start, log.args.orderUid) !== null,
-          )
-          .map((log) => log.transactionHash),
-      ),
+      ...new Set(logs.map((log) => log.transactionHash.toLowerCase() as Hex)),
     ];
     for (let i = 0; i < hashes.length; i += 4)
       await consumeBatch(hashes.slice(i, i + 4));
-    result.complete = page.complete;
+    signal?.throwIfAborted();
+    for (const log of logs) {
+      const receipt = await receipts.get(
+        log.transactionHash.toLowerCase() as Hex,
+      );
+      if (!receipt || !inReceipt(receipt, log))
+        throw new Error("TWAP settlement does not match its receipt");
+    }
+    result.complete = page.complete && !disputed.size;
     if (!page.complete) result.reasons.push(page.reason!);
   } catch (err) {
+    signal?.throwIfAborted();
     result.reasons.push(
       err instanceof Error ? err.message : "Receipt verification failed",
     );

@@ -4,9 +4,9 @@ import {
   matchingLogs,
   optionalRead,
   outsideText,
+  phrase,
   receiptLogs,
   sighting,
-  words,
 } from "@evmcrispr/sdk";
 import type { Address, Hex, PublicClient } from "viem";
 import { erc20Abi, formatUnits, parseAbi, toEventSelector } from "viem";
@@ -104,7 +104,7 @@ export function requestReader(
     ]);
     const requested = {
       over: 0,
-      detail: words`Requested. Waiting for the vault to process it`,
+      detail: phrase("Requested. Waiting for the vault to process it"),
     };
     if (waiting > 0n) {
       request.seen();
@@ -115,13 +115,16 @@ export function requestReader(
     if (!request.gone()) return requested;
     if (ready === 0n)
       return {
-        detail: words`No longer pending: claimed or cancelled`,
+        detail: phrase("No longer pending: claimed or cancelled"),
         end: "stopped",
       };
     const text = await claimableText(client, vault, controller, kind);
     return {
       over: 1,
-      detail: words`Claimable${text ? words`: ${text}` : ""}. Run \`${claim}\` next`,
+      detail: phrase("Claimable$much. Run `$command` next", {
+        much: text ? phrase(": $amount", { amount: text }) : "",
+        command: claim,
+      }),
       end: "done",
     };
   };

@@ -16,7 +16,9 @@ describe("Governor > unit > resolveVoteSupport", () => {
   });
 
   it("rejects anything else", () => {
-    expect(() => resolveVoteSupport("maybe")).to.throw;
-    expect(() => resolveVoteSupport(Num.fromBigInt(3n))).to.throw;
+    expect(() => resolveVoteSupport("maybe")).to.throw();
+    expect(() => resolveVoteSupport("constructor")).to.throw();
+    expect(() => resolveVoteSupport("__proto__")).to.throw();
+    expect(() => resolveVoteSupport(Num.fromBigInt(3n))).to.throw();
   });
 });

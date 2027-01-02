@@ -1,5 +1,5 @@
 import "../../setup";
-import { afterAll, beforeEach, describe, it } from "bun:test";
+import { afterAll, beforeEach, describe, it, spyOn } from "bun:test";
 import {
   expect,
   getPublicClient,
@@ -17,6 +17,7 @@ import TestComposer, {
   MARKED,
   nextBlock,
   OPERATOR,
+  testComposer,
 } from "../../fixtures/test-composer";
 
 evml.use(TestBridge, TestComposer);
@@ -52,6 +53,44 @@ sim:fork --using anvil (
     testbridge:assert-balance ${MARKED} ${MARK}
   )
 )`);
+  }, 240_000);
+
+  it("stops a trial when the node cannot restore its snapshot", async () => {
+    let restored = false;
+    const composer = spyOn(testComposer, "compose").mockImplementation(
+      async (tx, ctx) => {
+        const request = ctx.publicClient.request;
+        const rpc = spyOn(ctx.publicClient, "request").mockImplementation(
+          (async (args: { method: string }) => {
+            if (args.method === "evm_revert") return false;
+            return request(args as never);
+          }) as typeof request,
+        );
+        try {
+          await ctx.trial([], tx);
+          restored = true;
+        } finally {
+          rpc.mockRestore();
+        }
+        return undefined;
+      },
+    );
+    try {
+      const failure = await createRunner()
+        .interpret(`load sim
+load testcomposer
+sim:fork --using anvil (
+  exec ${BLOCK_GATED} ping()
+)`)
+        .then(
+          () => undefined,
+          (err: Error) => err,
+        );
+      expect(restored).to.equal(false);
+      expect(failure?.message).to.include("restore");
+    } finally {
+      composer.mockRestore();
+    }
   }, 240_000);
 
   it("fits the block the node mines next, not the one it forked", async () => {
@@ -119,6 +158,7 @@ sim:fork --using anvil (
   }, 240_000);
 
   it("still fails a transaction its sender cannot pay", async () => {
+    const before = await getPublicClient().getBalance({ address: OPERATOR });
     const failure = await createRunner()
       .interpret(`load sim
 load testcomposer
@@ -145,5 +185,8 @@ sim:fork --using anvil (
       () => "refused",
     );
     expect(sent).to.equal("refused");
+    expect(await getPublicClient().getBalance({ address: OPERATOR })).to.equal(
+      before,
+    );
   }, 240_000);
 });

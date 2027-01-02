@@ -41,7 +41,7 @@ With `!` the block number is required (there is no "latest" at assertion time) a
 ```evml
 load receipts
 
-assert @block.hash!(@block.number! - 1) != 0x0
+assert @receipts:block.hash!(@receipts:block.number! - 1) != 0x0000000000000000000000000000000000000000000000000000000000000000
 ```
 
 ## See Also

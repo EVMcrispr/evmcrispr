@@ -1,4 +1,5 @@
 import "../../setup";
+import { isSignedInteger } from "@evmcrispr/sdk";
 import { expect } from "@evmcrispr/test-utils";
 import { describeHelper } from "@evmcrispr/test-utils/evml";
 import { helpers } from "../../../src/_generated";
@@ -9,6 +10,13 @@ import { helpers } from "../../../src/_generated";
 describeHelper("@math:min", {
   module: "math",
   cases: [
+    {
+      name: "keeps a signed comparison signed when the unsigned operand wins",
+      input: "@math:min(1 @calc(-1 + 3))",
+      validate: (result) => {
+        expect(isSignedInteger(result)).to.equal(true);
+      },
+    },
     {
       name: "should pick the smallest of many operands",
       input: "@math:min(3 1 2)",
@@ -43,6 +51,13 @@ describeHelper("@math:min", {
 describeHelper("@math:max", {
   module: "math",
   cases: [
+    {
+      name: "keeps a signed comparison signed when the unsigned operand wins",
+      input: "@math:max(-1 1)",
+      validate: (result) => {
+        expect(isSignedInteger(result)).to.equal(true);
+      },
+    },
     {
       name: "should pick the largest of many operands",
       input: "@math:max(3 1 2)",
@@ -102,6 +117,11 @@ describeHelper("@math:sqrt", {
   module: "math",
   cases: [
     {
+      name: "floors the square root of two",
+      input: "@math:sqrt(2)",
+      validate: (result) => expect(String(result)).to.equal("1"),
+    },
+    {
       name: "should take the floor integer square root",
       input: "@math:sqrt(17)",
       validate: (result) => {
@@ -117,6 +137,11 @@ describeHelper("@math:sqrt", {
     },
   ],
   errorCases: [
+    {
+      name: "refuses an input larger than the unsigned word the live call accepts",
+      input: "@math:sqrt(1e78)",
+      error: "uint256",
+    },
     {
       name: "should reject a negative operand",
       input: "@math:sqrt(-4)",
@@ -166,6 +191,18 @@ describeHelper("@math:pow", {
       },
     },
   ],
+  errorCases: [
+    {
+      name: "refuses a negative unit even for a zero exponent",
+      input: "@math:pow(5 0 -2)",
+      error: "unsigned",
+    },
+    {
+      name: "checks the operand range before folding a zero exponent",
+      input: "@math:pow(1e78 0)",
+      error: "uint256",
+    },
+  ],
   docCases: [
     {
       description: "Compound a 5% per-year rate over three years",
@@ -182,6 +219,7 @@ describeHelper("@math:exp", {
       name: "should agree with the on-chain wad exponential",
       input: "@math:exp(1e18)",
       validate: (result) => {
+        expect(isSignedInteger(result)).to.equal(true);
         expect(String(result)).to.equal("2718281828459045235");
       },
     },
@@ -209,6 +247,7 @@ describeHelper("@math:ln", {
       name: "should be zero at one",
       input: "@math:ln(1e18)",
       validate: (result) => {
+        expect(isSignedInteger(result)).to.equal(true);
         expect(String(result)).to.equal("0");
       },
     },
@@ -255,6 +294,11 @@ describeHelper("@math:log2", {
     },
   ],
   errorCases: [
+    {
+      name: "rejects numbers above uint256 instead of reporting bit 255",
+      input: "@math:log2(1e78)",
+      error: "uint256",
+    },
     {
       name: "should reject zero",
       input: "@math:log2(0)",

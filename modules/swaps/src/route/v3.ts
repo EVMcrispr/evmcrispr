@@ -1,5 +1,5 @@
 import {
-  type RuntimeValue,
+  type Live,
   smartDataAction,
   smartFunctionData,
 } from "@evmcrispr/sdk/onchain";
@@ -52,7 +52,7 @@ export function buildV3Swap(
   const nativeIn = req.tokenIn === zeroAddress;
   const nativeOut = req.tokenOut === zeroAddress;
   const swapRecipient = nativeOut ? ADDRESS_THIS : req.recipient;
-  const calls: (`0x${string}` | RuntimeValue)[] = [];
+  const calls: (`0x${string}` | Live)[] = [];
 
   if (req.kind === "exactIn") {
     if (route.fees.length === 1) {

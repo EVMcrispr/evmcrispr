@@ -1,3 +1,4 @@
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import "../../setup";
 import { beforeAll, expect, test } from "bun:test";
 import { encodeResolve } from "@evmcrispr/sdk/onchain";
@@ -29,7 +30,7 @@ async function execute(
     module: "lang",
     preamble,
   });
-  if (operand.kind !== "call") throw new Error("Expected live operand");
+  if (!isRuntimeValue(operand)) throw new Error("Expected live operand");
   const call = { to: ctx.core, data: encodeResolve(operand.param) };
   const { data } = await client.call(call);
   const trace = (await client.request({
@@ -70,7 +71,7 @@ test("find resolves its source once for search and extraction", async () => {
     await execute(
       `@find!(${SOURCE}::{items()(uint256[])} @matches!)`,
       { type: "uint256" },
-      `def @matches! "$x: uint256 -> bool" @bool!($x == 2)`,
+      `def @matches! "$x!: uint256 -> bool" @bool!($x! == 2)`,
     ),
   ).toBe(2n);
 });
@@ -118,7 +119,7 @@ test("a callback parameter can supply both target and argument", async () => {
     await execute(
       `@map!(${SOURCE}::{items()(address[])} @identity!)`,
       { type: "address[]" },
-      `def @identity! "$x: address -> address" $x::!{echo(address)(address) $x}`,
+      `def @identity! "$x!: address -> address" $x!::{echo(address)(address) $x!}`,
     ),
   ).toEqual([getAddress(A), getAddress(B)]);
 });

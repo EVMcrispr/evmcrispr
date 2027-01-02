@@ -1,3 +1,4 @@
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import "../../setup";
 import { beforeAll, describe, expect, test } from "bun:test";
 import { encodeResolve } from "@evmcrispr/sdk/onchain";
@@ -32,7 +33,7 @@ async function execute(
     module: "lang",
     preamble,
   });
-  if (operand.kind !== "call") throw new Error("expected live expression");
+  if (!isRuntimeValue(operand)) throw new Error("expected live expression");
   const { data } = await client.call({
     to: ctx.core,
     data: encodeResolve(operand.param),
@@ -90,7 +91,7 @@ describe("generic collection consumers", () => {
       [compiled, { type: "string" }, "ccc"],
       [sliced, { type: "string[]" }, ["ccc"]],
     ] as const) {
-      if (result.operand.kind !== "call") throw new Error("expected call");
+      if (!isRuntimeValue(result.operand)) throw new Error("expected call");
       const { data } = await client.call({
         to: result.ctx.core,
         data: encodeResolve(result.operand.param),
@@ -111,7 +112,7 @@ describe("generic collection consumers", () => {
       params: [predicate, "0x60443560f81c606114600f575f5ffd5b60015f5260205ff3"],
     } as never);
     const arr = `${source}::{values()(bytes[])}`;
-    const def = `def @p! "$x: bytes -> bool" ${predicate}::!{test(bytes)(bool) $x}`;
+    const def = `def @p! "$x!: bytes -> bool" ${predicate}::!{test(bytes)(bool) $x!}`;
     expect(await execute(`@any!(${arr} @p!)`, { type: "bool" }, def)).toBe(
       true,
     );
@@ -133,7 +134,7 @@ describe("generic collection consumers", () => {
       encodeAbiParameters([{ type: "bytes[]" }], [[]]),
     );
     const arr = `${source}::{values()(bytes[])}`;
-    const def = `def @p! "$x: bytes -> bool" ${OPERATIONS_ADDRESS}::!{charset(bytes,uint256)(bool) $x 0}`;
+    const def = `def @p! "$x!: bytes -> bool" ${OPERATIONS_ADDRESS}::!{charset(bytes,uint256)(bool) $x! 0}`;
     expect(await execute(`@any!(${arr} @p!)`, { type: "bool" }, def)).toBe(
       false,
     );
@@ -257,7 +258,7 @@ describe("generic collection consumers", () => {
       encodeAbiParameters([{ type: "uint256[]" }], [[1n, 2n, 3n]]),
     );
     const arr = `${source}::{values()(uint256[])}`;
-    const def = 'def @ge2! "$x: number -> bool" @bool!($x >= 2)';
+    const def = 'def @ge2! "$x!: number -> bool" @bool!($x! >= 2)';
     expect(
       await execute(`@find!(${arr} @ge2!)`, { type: "uint256" }, def),
     ).toBe(2n);
@@ -307,7 +308,7 @@ describe("generic collection consumers", () => {
       await execute(
         `@reduce!(${source}::{values()(string[])} @join! "${initial}")`,
         { type: "string" },
-        'def @join! "$acc: string $x: string -> string" @str.concat!($acc $x $acc)',
+        'def @join! "$acc!: string $x!: string -> string" @str.concat!($acc! $x! $acc!)',
       ),
     ).toBe(`${once}b${once}`);
     await installConstantMock(
@@ -319,7 +320,7 @@ describe("generic collection consumers", () => {
       await execute(
         `@reduce!(${source}::{values()(uint256[])} @twice! 0)`,
         { type: "uint256" },
-        'def @twice! "$acc: number $x: number -> number" @calc!($acc + $acc + $x)',
+        'def @twice! "$acc!: number $x!: number -> number" @calc!($acc! + $acc! + $x!)',
       ),
     ).toBe(4n);
   });

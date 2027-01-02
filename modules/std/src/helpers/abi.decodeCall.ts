@@ -1,5 +1,6 @@
-import type { Node } from "@evmcrispr/sdk";
+import type { EnsResolver, Node } from "@evmcrispr/sdk";
 import {
+  address,
   decodeLocalCall,
   defineHelper,
   ErrorException,
@@ -9,7 +10,8 @@ import {
   lookupFunctionSignature,
   makeEnsResolver,
   NodeType,
-  renderAbiValue,
+  renderAbiData,
+  text,
 } from "@evmcrispr/sdk";
 import type { InputParam } from "@evmcrispr/sdk/onchain";
 import {
@@ -24,32 +26,29 @@ import {
 } from "@evmcrispr/sdk/onchain";
 import {
   calldataArgsParam,
-  categoryFromAbiType,
   chainArgWithLens,
   lensSelectData,
   lensSlots,
   payloadParam,
   requireBytesLike,
+  scalarRead,
 } from "@evmcrispr/sdk/onchain/compiler";
-import type { AbiFunction } from "viem";
-import {
-  decodeFunctionData,
-  getAddress,
-  parseAbiItem,
-  toFunctionSelector,
-  toFunctionSignature,
-} from "viem";
+import type { Abi, AbiFunction, Address } from "viem";
+import { getAddress, parseAbiItem, toFunctionSelector } from "viem";
 import type Std from "..";
+import { checkAbiData } from "../utils/abiData";
 
 const BANG_HINT =
   "e.g. @abi.decodeCall!($queue::!{txData()(bytes)} transfer(address,uint256) [_ $])";
 
-export default defineHelper<Std>({
+export default defineHelper({
   name: "abi.decodeCall",
   description:
     "Decode calldata into `[contract signature [args]]` with human-readable EVML values.",
   compileDescription:
     "Takes an inline signature and a lens instead of fetching an ABI; checks the selector on-chain (a mismatch reverts) and returns only the selected argument.",
+  facesDiffer:
+    "off-chain it is the whole call, and on-chain one of its arguments",
   // "any" because the on-chain face returns the selected argument, whose
   // type is the signature's business; the off-chain face returns the
   // rendered [contract signature [args]] array.
@@ -73,16 +72,43 @@ export default defineHelper<Std>({
         "Explicit ABI JSON; disables all network discovery and ENS lookups",
     },
   ],
-  async run(module, { contract, calldata, abi }, { node }) {
-    if (abi !== undefined) {
-      const decoded = decodeLocalCall(JSON.parse(abi), calldata);
+  async run(
+    module: Std,
+    {
+      contract: { value: contract },
+      calldata: { value: calldata },
+      abi: abiArg,
+    },
+    { node },
+  ) {
+    const abi = abiArg?.value;
+
+    const decode = async (
+      target: Address,
+      schema: Abi,
+      resolveEns: EnsResolver,
+    ) => {
+      let decoded: ReturnType<typeof decodeLocalCall>;
+      try {
+        decoded = decodeLocalCall(schema, calldata);
+        checkAbiData(decoded.inputs, `0x${calldata.slice(10)}`);
+      } catch (err) {
+        throw new HelperFunctionError(
+          node,
+          `failed to decode calldata: ${(err as Error).message}`,
+        );
+      }
       const args = await Promise.all(
         decoded.inputs.map((param, i) =>
-          renderAbiValue(param, decoded.args[i], async (address) => address),
+          renderAbiData(param, decoded.args[i], resolveEns),
         ),
       );
-      return [getAddress(contract), decoded.signature, args];
-    }
+      return [address(target), text(decoded.signature), args];
+    };
+
+    if (abi !== undefined)
+      return decode(contract, JSON.parse(abi), async () => null);
+
     const target = getAddress(contract);
     if (calldata.length < 10) {
       throw new HelperFunctionError(
@@ -90,7 +116,7 @@ export default defineHelper<Std>({
         "calldata is too short to contain a function selector",
       );
     }
-    const selector = calldata.slice(0, 10);
+    const selector = calldata.slice(0, 10).toLowerCase();
 
     // Primary source: the contract's verified ABI (proxy-aware).
     let fnAbi: AbiFunction | undefined;
@@ -120,24 +146,7 @@ export default defineHelper<Std>({
       );
     }
 
-    let args: readonly unknown[];
-    try {
-      ({ args = [] } = decodeFunctionData({ abi: [fnAbi], data: calldata }));
-    } catch (err) {
-      throw new HelperFunctionError(
-        node,
-        `failed to decode calldata: ${(err as Error).message}`,
-      );
-    }
-
-    const resolveEns = makeEnsResolver(module);
-    const rendered = await Promise.all(
-      fnAbi.inputs.map((param, i) =>
-        renderAbiValue(param, args[i], resolveEns),
-      ),
-    );
-
-    return [target, toFunctionSignature(fnAbi), rendered];
+    return decode(target, [fnAbi], makeEnsResolver(module));
   },
   compile: async (ctx, node) => {
     const [dataNode, sigNode, lensNode] = node.args;
@@ -219,10 +228,9 @@ export default defineHelper<Std>({
       );
     }
     const selection = staticCallParam(ctx.core, navData);
-    return {
-      kind: "call",
-      param: staticCallParam(ctx.core, encodeCond(guard, selection, selection)),
-      cat: categoryFromAbiType(terminal.type),
-    };
+    return scalarRead(
+      staticCallParam(ctx.core, encodeCond(guard, selection, selection)),
+      terminal,
+    );
   },
 });

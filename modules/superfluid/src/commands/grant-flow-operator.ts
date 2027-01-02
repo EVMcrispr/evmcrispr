@@ -1,5 +1,12 @@
 import type { Action } from "@evmcrispr/sdk";
-import { defineCommand, encodeAction, fieldItem, words } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  encodeAction,
+  fieldItem,
+  phrase,
+  tokenSymbol,
+  unwrap,
+} from "@evmcrispr/sdk";
 import type Superfluid from "..";
 import { cfaForwarder } from "../addresses";
 import { PERM_FULL, parsePermissions } from "../utils/acl";
@@ -7,7 +14,7 @@ import { requireCore } from "../utils/protocol";
 import { INT96_MAX, parseFlowRate } from "../utils/rate";
 import { resolveSuperToken } from "../utils/supertoken";
 
-export default defineCommand<Superfluid>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "grant-flow-operator",
   description:
@@ -48,11 +55,18 @@ export default defineCommand<Superfluid>({
       fieldItem('"create,delete"'),
     ],
   },
-  async run(module, { token, operator }, { opts, report }) {
+  async run(
+    module: Superfluid,
+    { token: tokenArg, operator: operatorArg },
+    { opts, report },
+  ) {
+    const token = String(tokenArg);
+    const operator = unwrap(operatorArg);
+
     const chainId = await requireCore(module);
     const forwarder = cfaForwarder(chainId);
     const superToken = await resolveSuperToken(module, token);
-    const permissions = parsePermissions(opts.permissions);
+    const permissions = parsePermissions(opts.permissions?.value);
     const allowance =
       opts.allowance === undefined
         ? INT96_MAX
@@ -60,7 +74,10 @@ export default defineCommand<Superfluid>({
     const send = (actions: Action | Action[]) =>
       report
         .task(
-          words`Let ${words.or(operator, "an operator")} manage your streams of ${words.token(superToken)}`,
+          phrase("Let $operator manage your streams of $superToken", {
+            operator,
+            superToken: tokenSymbol(superToken),
+          }),
         )
         .send("grant the permissions", actions, { noun: "grant" });
 

@@ -1,4 +1,4 @@
-import { defineCommand, words } from "@evmcrispr/sdk";
+import { address, defineCommand, phrase } from "@evmcrispr/sdk";
 import type { Address, Hex } from "viem";
 import { encodeFunctionData } from "viem";
 import type Ens from "..";
@@ -7,7 +7,7 @@ import { permissionedResolverAbi } from "../permissionedResolver";
 import { assertSupportedChain } from "../utils";
 import { ALL_ROLES, factoryDeployment } from "../verifiableFactory";
 
-export default defineCommand<Ens>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -37,12 +37,12 @@ export default defineCommand<Ens>({
         "Salt of the resolver's address, with the sender (default: random)",
     },
   ],
-  async run(module, { variable }, { opts, report }) {
+  async run(module: Ens, { variable }, { opts, report }) {
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     const sender = (await module.getSender()) as Address;
-    const admin: Address = opts.admin ?? sender;
-    const { address, action } = await factoryDeployment(
+    const admin: Address = opts.admin?.value ?? sender;
+    const { address: predicted, action } = await factoryDeployment(
       module,
       chainId,
       requireAddress(
@@ -56,11 +56,11 @@ export default defineCommand<Ens>({
         args: [[{ account: admin, roleBitmap: ALL_ROLES }], []],
       }),
       sender,
-      opts.salt as Hex | undefined,
+      opts.salt?.value as Hex | undefined,
     );
-    module.setVariable(variable, address);
+    module.setVariable(variable, address(predicted));
     return report
-      .task(words`Deploy a resolver at ${address}`)
+      .task(phrase("Deploy a resolver at $address", { address: predicted }))
       .send("deploy the resolver", action, { noun: "deployment" });
   },
 });

@@ -9,6 +9,7 @@ import type {
   Severity,
 } from "@evmcrispr/sdk/host";
 import { endEntry } from "@evmcrispr/sdk/host";
+import type { CallDetails } from "../clear-signing/details";
 import type { OutcomeRegistry } from "./outcomes";
 
 interface RegistryInput {
@@ -18,6 +19,9 @@ interface RegistryInput {
   /** Whether the run was cancelled: a watch then never starts, and its
    *  entry waits for the run to end it as stopped. */
   aborted?(): boolean;
+  /** Before each reading of a poll. `background`: the script goes on
+   *  meanwhile. */
+  onPoll?(background: boolean): void;
 }
 
 type OpenOptions = EntryOptions & {
@@ -33,7 +37,7 @@ interface Open {
   options: OpenOptions;
   controller: AbortController;
   holds: boolean;
-  watching?: Promise<void>;
+  watching?: boolean;
   /** Its followed actions confirmed and its watch runs (e.g. a TWAP
    *  polling its order): what it follows exists whatever the script does. */
   following?: boolean;
@@ -134,6 +138,7 @@ export class EntryRegistry {
         state: "active",
         severity: "info",
         permanent: true,
+        ...(options.fields?.length ? { fields: options.fields } : {}),
         ...(options.links ? { links: options.links } : {}),
         ...(options.steps ? { steps: options.steps } : {}),
         ...(options.listed ? { listed: true } : {}),
@@ -165,7 +170,9 @@ export class EntryRegistry {
       },
       watch: (fn) => {
         if (!options.simulated && options.realRun()) open.holds = true;
-        open.watching = this.#runWatch(open, fn);
+        // Without a followed action the first poll can start synchronously.
+        open.watching = true;
+        void this.#runWatch(open, fn);
       },
       poll: (step, pollOptions) => this.#poll(open, step, pollOptions),
     };
@@ -183,6 +190,20 @@ export class EntryRegistry {
       severity,
       permanent: true,
       ...(exact ? { exact } : {}),
+    });
+  }
+
+  /** Says what a transaction does, in a box that has no state. */
+  describe({ title, detail, fields }: CallDetails): void {
+    this.#input.emit({
+      id: this.#id(),
+      title,
+      ...(detail ? { detail } : {}),
+      ...(fields.length ? { fields } : {}),
+      state: "done",
+      severity: "info",
+      permanent: true,
+      describes: true,
     });
   }
 
@@ -349,8 +370,10 @@ export class EntryRegistry {
     const sleep = this.#input.sleep ?? abortableSleep;
     const signal = open.controller.signal;
     let wait = every;
+    const background = open.watching === true;
     while (open.entry.state === "active" && !signal.aborted) {
       try {
+        this.#input.onPoll?.(background);
         if ((await step()) === "stop") return;
         wait = every;
       } catch {

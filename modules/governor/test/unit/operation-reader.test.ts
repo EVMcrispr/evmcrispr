@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { readWords } from "@evmcrispr/sdk/host";
+import { readPhrase } from "@evmcrispr/sdk/host";
 import type { PublicClient } from "viem";
 import { operationReader } from "../../src/follow";
 
@@ -21,7 +21,7 @@ const reader = (...timestamps: bigint[]) => {
     const stage = await read();
     return {
       end: stage.end,
-      detail: await readWords(stage.detail as any, {} as any),
+      detail: await readPhrase(stage.detail as any, {} as any),
     };
   };
 };

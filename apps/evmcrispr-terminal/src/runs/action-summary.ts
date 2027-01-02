@@ -8,8 +8,13 @@
 //    data), it interprets it once (`normaliseAction`), and that one value
 //    is both described and sent. Where a request does not have the form
 //    its method defines, it is shown raw, as it will be sent.
-import type { Action, TransactionAction } from "@evmcrispr/sdk";
+import {
+  type Action,
+  assertTypedDataIntegers,
+  type TransactionAction,
+} from "@evmcrispr/sdk";
 import type { SmartBatchAction } from "@evmcrispr/sdk/host";
+import { conditionalCallFields, fixedCallFields } from "@evmcrispr/sdk/onchain";
 import {
   type Chain,
   formatEther,
@@ -18,10 +23,13 @@ import {
   hexToBytes,
   isAddress,
   isHex,
+  maxUint256,
+  toFunctionSelector,
   validateTypedData,
 } from "viem";
 import * as viemChains from "viem/chains";
 import { chains as appChains } from "../config/rpc";
+import { shortenAddress } from "../utils/web3";
 
 /** The chain's definition: the app's own (module chains included), else
  *  viem's. */
@@ -38,7 +46,7 @@ function chainOf(chainId: number | undefined): Chain | undefined {
 /** An address in short. Without one there is nothing to shorten: `none`
  *  says what that means where it is shown. */
 export function shortAddress(value: string | undefined, none = "") {
-  return value ? `${value.slice(0, 6)}…${value.slice(-4)}` : none;
+  return value ? shortenAddress(value) : none;
 }
 
 export function chainLabel(chainId: number): string {
@@ -67,6 +75,8 @@ export interface CallDescription {
   value?: string;
   /** The same value, exact, in wei. */
   wei?: string;
+  /** Explicit transaction settings. Unset fields are determined at send time. */
+  overrides?: [string, string][];
   /** The function called, whenever there is calldata to a target. */
   selector?: string;
   /** The calldata, whole. */
@@ -105,8 +115,16 @@ export interface ActionDescription {
   /** Every transaction the action sends: one, or all of a batch. */
   calls: CallDescription[];
   signing?: Signing;
+  /** The account asked for the signature, which may own the plan's Safe. */
+  signer?: string;
+  planAccount?: string;
   /** The steps of a smart batch, in order. */
-  steps?: { label: string; call?: CallDescription; note?: string }[];
+  steps?: {
+    label: string;
+    call?: CallDescription;
+    note?: string;
+    warnings?: string[];
+  }[];
   /** What this description cannot say, said plainly. */
   notes: string[];
 }
@@ -120,15 +138,38 @@ const DELEGATECALL =
 
 /** Calls this page can tell are risky from their calldata alone. A short
  *  list: no warning never means a call is safe. */
-function callWarnings(selector: string | undefined, data: string): string[] {
-  const lower = data.toLowerCase();
-  if (selector === "0x095ea7b3" && lower.includes("ffffffffffffffff"))
+function callWarnings(
+  selector: string | undefined,
+  data: string | (string | null)[],
+): string[] {
+  const method = selector?.toLowerCase();
+  // For partial calldata, check the intended ABI slots only when all
+  // literal inputs through that slot are single words. Never construct
+  // calldata with guessed values for live inputs.
+  const word = (i: number) => {
+    if (typeof data === "string")
+      return data.slice(10 + 64 * i, 74 + 64 * i).toLowerCase();
+    if (
+      data.slice(0, i + 1).some((part) => part !== null && part.length !== 66)
+    )
+      return "";
+    return data[i]?.slice(2).toLowerCase() ?? "";
+  };
+  // The allowance is the second word of approve, the third of permit.
+  // Neither a spender's address nor the signature is an allowance.
+  const allowance =
+    method === "0x095ea7b3"
+      ? word(1)
+      : method === "0xd505accf"
+        ? word(2)
+        : undefined;
+  if (allowance?.length === 64 && allowance.includes("ffffffffffffffff"))
     return [UNLIMITED_APPROVAL];
   // setApprovalForAll(address,bool) with true
-  if (selector === "0xa22cb465" && /[^0]/.test(lower.slice(74, 138)))
+  if (method === "0xa22cb465" && /[^0]/.test(word(1)))
     return [OPERATOR_APPROVAL];
   // increaseAllowance(address,uint256)
-  if (selector === "0x39509351") return [RAISED_ALLOWANCE];
+  if (method === "0x39509351") return [RAISED_ALLOWANCE];
   return [];
 }
 
@@ -155,7 +196,20 @@ function describeCall(
       `This call names ${chains(transaction.chainId)?.name ?? `chain ${transaction.chainId}`}, but it is sent with its batch on ${chains(outer)?.name ?? `chain ${outer}`}.`,
     );
   const sends = transaction.value !== undefined && transaction.value > 0n;
+  const overrides: [string, string][] = [];
+  if (transaction.nonce !== undefined)
+    overrides.push(["nonce", String(transaction.nonce)]);
+  if (transaction.gas !== undefined)
+    overrides.push(["gas limit", String(transaction.gas)]);
+  if (transaction.maxFeePerGas !== undefined)
+    overrides.push(["max fee per gas", `${transaction.maxFeePerGas} wei`]);
+  if (transaction.maxPriorityFeePerGas !== undefined)
+    overrides.push([
+      "max priority fee per gas",
+      `${transaction.maxPriorityFeePerGas} wei`,
+    ]);
   return {
+    ...(overrides.length ? { overrides } : {}),
     title: isDeployment
       ? "Contract deployment"
       : hasData
@@ -179,12 +233,10 @@ const callMeta = (call: CallDescription) =>
   [call.selector, call.value].filter(Boolean).join(" · ") ||
   (call.title === "Contract deployment" ? "Deploy" : "No value");
 
+const exactInteger = (_key: string, item: unknown) =>
+  typeof item === "bigint" ? item.toString() : item;
 const json = (value: unknown) =>
-  JSON.stringify(
-    value,
-    (_key, item) => (typeof item === "bigint" ? item.toString() : item),
-    2,
-  ) ?? String(value);
+  JSON.stringify(value, exactInteger, 2) ?? String(value);
 
 /** Characters that do not show, or that change the direction text reads
  *  in: Unicode's format characters, and the fillers and separators that
@@ -192,13 +244,34 @@ const json = (value: unknown) =>
 const INVISIBLE =
   /\p{Cf}|\u034f|\u115f|\u1160|\u17b4|\u17b5|[\u180b-\u180f]|\u2028|\u2029|\u3164|\uffa0/u;
 
+const HIDDEN_TEXT =
+  "This message contains characters that do not show or that change the direction of text. They are written out here.";
+
+const hiddenCharacters = new RegExp(INVISIBLE.source, "gu");
+const visibleText = (text: string) =>
+  text.replace(
+    hiddenCharacters,
+    (character) =>
+      `\\u{${character.codePointAt(0)!.toString(16).toUpperCase()}}`,
+  );
+
+/** JSON escapes each UTF-16 code unit separately. The expanded request
+ * stays valid JSON and parses to the exact data the wallet received. */
+const visibleJson = (text: string) =>
+  text.replace(hiddenCharacters, (character) =>
+    character
+      .split("")
+      .map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`)
+      .join(""),
+  );
+
 /** Bytes as text, when they are text: valid UTF-8 without control
  *  characters. Characters that do not show, or that change the direction
  *  text reads in, are written out, so the text cannot look like another. */
 function textOf(hex: string): { text: string; dressed: boolean } | undefined {
   let text: string;
   try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
       hexToBytes(hex as `0x${string}`),
     );
   } catch {
@@ -208,14 +281,7 @@ function textOf(hex: string): { text: string; dressed: boolean } | undefined {
   if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/.test(text))
     return undefined;
   const dressed = INVISIBLE.test(text);
-  const shown = [...text]
-    .map((character) =>
-      INVISIBLE.test(character)
-        ? `\\u{${(character.codePointAt(0) as number).toString(16).toUpperCase()}}`
-        : character,
-    )
-    .join("");
-  return { text: shown, dressed };
+  return { text: dressed ? visibleText(text) : text, dressed };
 }
 
 interface TypedData {
@@ -242,7 +308,9 @@ function readTypedData(
   let typed = params[1];
   if (typeof typed === "string")
     try {
-      typed = JSON.parse(typed);
+      const parsed = JSON.parse(typed);
+      assertTypedDataIntegers(typed);
+      typed = parsed;
     } catch {
       return undefined;
     }
@@ -273,6 +341,7 @@ function describeTypedData(typed: TypedData):
   | {
       signing: Signing;
       notes: string[];
+      warning?: string;
     }
   | undefined {
   let hash: string;
@@ -316,18 +385,40 @@ function describeTypedData(typed: TypedData):
   const domain = walk("EIP712Domain", typed.domain, "");
   const unsignedDomain = unsigned.splice(0).map((path) => `domain.${path}`);
   const message = walk(typed.primaryType, typed.message, "");
+  const warnings = [];
+  if (
+    typed.primaryType === "Permit" &&
+    message.some(
+      ([name, type, value]) =>
+        name === "value" &&
+        type === "uint256" &&
+        /^(?:[0-9]+|0x[0-9a-f]+)$/i.test(value) &&
+        BigInt(value) === maxUint256,
+    )
+  )
+    warnings.push(UNLIMITED_APPROVAL);
+  const raw = json(typed);
+  if (INVISIBLE.test(raw)) {
+    warnings.push(HIDDEN_TEXT);
+    for (const row of [...domain, ...message]) {
+      row[0] = visibleText(row[0]);
+      row[1] = visibleText(row[1]);
+      row[2] = visibleText(row[2]);
+    }
+  }
   return {
+    warning: warnings.join(" ") || undefined,
     signing: {
       kind: "typed",
       domain,
-      primaryType: typed.primaryType,
+      primaryType: visibleText(typed.primaryType),
       message,
       hash,
-      raw: json(typed),
+      raw: visibleJson(raw),
     },
     notes: [...unsignedDomain, ...unsigned].map(
       (path) =>
-        `"${path}" is in the request but is not part of what is signed: its type does not declare it.`,
+        `"${visibleText(path)}" is in the request but is not part of what is signed: its type does not declare it.`,
     ),
   };
 }
@@ -345,8 +436,24 @@ export function normaliseAction(action: Action): Action {
   if (!typed) return action;
   return {
     ...action,
-    params: [action.params[0], JSON.stringify(typed)],
+    params: [action.params[0], JSON.stringify(typed, exactInteger)],
   };
+}
+
+/** Wallet methods put the signing account in different positions. */
+export function requestedSigner(action: Action): string | undefined {
+  if (!("type" in action) || action.type !== "wallet") return;
+  const { method, params } = action;
+  if (params?.length !== 2) return;
+  const account =
+    method === "personal_sign"
+      ? params[1]
+      : /^eth_signTypedData_v[34]$/.test(method)
+        ? params[0]
+        : undefined;
+  return typeof account === "string" && isAddress(account)
+    ? account
+    : undefined;
 }
 
 const RAW_NOTE =
@@ -363,7 +470,7 @@ function describeWalletRequest(
     title: /sign/i.test(method) ? "Signature request" : "Wallet request",
     detail: method,
     meta: `${params.length} parameter(s)`,
-    signing: { kind: "raw", method, raw: json(params) },
+    signing: { kind: "raw", method, raw: visibleJson(json(params)) },
     notes: [note],
   });
   if (method === "wallet_switchEthereumChain") {
@@ -386,6 +493,7 @@ function describeWalletRequest(
     if (
       params.length !== 2 ||
       !isHex(hex) ||
+      hex.length % 2 !== 0 ||
       typeof account !== "string" ||
       !isAddress(account)
     )
@@ -399,9 +507,7 @@ function describeWalletRequest(
       signing: read
         ? { kind: "message", text: read.text, hex }
         : { kind: "message", hex },
-      warning: read?.dressed
-        ? "This message contains characters that do not show or that change the direction of text. They are written out here."
-        : undefined,
+      warning: read?.dressed ? HIDDEN_TEXT : undefined,
       notes: [
         ...(read
           ? []
@@ -430,6 +536,7 @@ function describeWalletRequest(
         described.signing.kind === "typed" ? described.signing.primaryType : "",
       meta: "Signature",
       signing: described.signing,
+      warning: described.warning,
       notes: described.notes,
     };
   }
@@ -444,38 +551,76 @@ function describeSmartBatch(
   plan: SmartBatchAction["plan"],
   chains: ChainLookup,
 ): Pick<ActionDescription, "steps" | "notes"> {
-  const steps = plan.steps.map((step) => {
-    if (step.kind === "transaction")
+  const steps: NonNullable<ActionDescription["steps"]> = plan.steps.map(
+    (step) => {
+      if (step.kind === "transaction")
+        return {
+          label: step.label,
+          call: describeCall(step.action, chains, plan.chainId),
+        };
+      const fixed = step.condition
+        ? conditionalCallFields(step.execution, step.condition.operand?.param)
+        : fixedCallFields(step.execution);
+      if (!step.condition && fixed?.to && fixed.value !== null && fixed.data)
+        return {
+          label: step.label,
+          call: describeCall(
+            { to: fixed.to, value: fixed.value, data: fixed.data },
+            chains,
+            plan.chainId,
+          ),
+        };
+      const call = step.call;
+      const target = fixed
+        ? (fixed.to ?? "a target resolved at execution")
+        : call
+          ? typeof call.target === "string"
+            ? call.target
+            : "a target resolved at execution"
+          : undefined;
+      const signature =
+        call &&
+        !call.rawData &&
+        (!fixed ||
+          toFunctionSelector(call.abi) === fixed.selector.toLowerCase())
+          ? `${call.abi.name}(${call.abi.inputs.map((input) => input.type).join(", ")})`
+          : (fixed?.selector ?? call?.rawData?.slice(0, 10));
+      const warnings = fixed
+        ? callWarnings(fixed.selector, fixed.data ?? fixed.fragments)
+        : [];
       return {
         label: step.label,
-        call: describeCall(step.action, chains, plan.chainId),
+        ...(warnings.length ? { warnings } : {}),
+        note: [
+          [
+            target,
+            signature,
+            fixed?.value
+              ? nativeAmount(fixed.value, chains(plan.chainId))
+              : undefined,
+            fixed?.data ??
+              fixed?.fragments.map((part) => part ?? "[live]").join(" "),
+          ]
+            .filter(Boolean)
+            .join(" · "),
+          `resolved at execution${
+            step.dynamicFields?.length
+              ? `: ${step.dynamicFields.join(", ")}`
+              : ""
+          }`,
+        ]
+          .filter(Boolean)
+          .join(" — "),
       };
-    const call = step.call;
-    const target = call
-      ? typeof call.target === "string"
-        ? call.target
-        : "a target resolved at execution"
-      : undefined;
-    const signature = call
-      ? `${call.abi.name}(${call.abi.inputs.map((input) => input.type).join(", ")})`
-      : undefined;
-    return {
-      label: step.label,
-      note: [
-        [target, signature].filter(Boolean).join(" · "),
-        `resolved at execution${
-          step.dynamicFields?.length ? `: ${step.dynamicFields.join(", ")}` : ""
-        }`,
-      ]
-        .filter(Boolean)
-        .join(" — "),
-    };
-  });
+    },
+  );
   return {
     steps,
-    notes: [
-      "Some values are resolved during execution: what is listed is what is fixed now, and simulated values can change before signing.",
-    ],
+    notes: steps.some((step) => step.note)
+      ? [
+          "Some values are resolved during execution: what is listed is what is fixed now, and simulated values can change before signing.",
+        ]
+      : [],
   };
 }
 
@@ -483,6 +628,7 @@ function describeSmartBatch(
 const allWarnings = (description: ActionDescription) => [
   ...new Set([
     ...(description.warning ? [description.warning] : []),
+    ...(description.steps ?? []).flatMap((step) => step.warnings ?? []),
     ...[
       ...description.calls,
       ...(description.steps ?? []).flatMap((step) => step.call ?? []),
@@ -503,16 +649,20 @@ export function actionSummary(
 }
 
 function describe(action: Action, chains: ChainLookup): ActionDescription {
-  if ("executionPlan" in action && action.executionPlan)
-    return describe(
-      {
-        type: "smartBatch",
-        from: action.executionPlan.account,
-        chainId: action.executionPlan.chainId,
-        plan: action.executionPlan,
-      },
-      chains,
-    );
+  // Safe execution and proposal actions carry an explanatory plan. The
+  // wallet still receives the outer transaction or typed signature request.
+  if ("executionPlan" in action && action.executionPlan) {
+    const { executionPlan: plan, ...request } = action;
+    const outer = describe(request, chains);
+    const inner = describeSmartBatch(plan, chains);
+    return {
+      ...outer,
+      chainId: outer.chainId ?? plan.chainId,
+      planAccount: plan.account,
+      steps: inner.steps,
+      notes: [...outer.notes, ...inner.notes],
+    };
+  }
   if (!("type" in action)) {
     const call = describeCall(action, chains);
     return {
@@ -525,7 +675,10 @@ function describe(action: Action, chains: ChainLookup): ActionDescription {
     };
   }
   if (action.type === "wallet")
-    return describeWalletRequest(action.method, action.params ?? [], chains);
+    return {
+      ...describeWalletRequest(action.method, action.params ?? [], chains),
+      signer: requestedSigner(action),
+    };
   if (action.type === "rpc")
     return {
       title: "RPC request",

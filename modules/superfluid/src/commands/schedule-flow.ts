@@ -3,9 +3,12 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
+  tokenSymbol,
+  unwrap,
 } from "@evmcrispr/sdk";
 import {
+  assertSmartComparison,
   buildApprovalActions,
   parseAmount,
   skipsApproval,
@@ -26,7 +29,7 @@ import {
 } from "../utils/rate";
 import { resolveSuperToken } from "../utils/supertoken";
 
-export default defineCommand<Superfluid>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "schedule-flow",
   primaryCall: -1,
@@ -36,6 +39,8 @@ export default defineCommand<Superfluid>({
     {
       name: "rate",
       type: "number",
+      explicitZero: true,
+      snapshot: true,
       runtime: true,
       description:
         "Flow rate in wei per second (e.g. 1000e18/mo); may be 0 for end-only schedules",
@@ -50,6 +55,7 @@ export default defineCommand<Superfluid>({
       name: "receiver",
       type: "address",
       runtime: true,
+      snapshot: true,
       description: "Stream receiver",
     },
   ],
@@ -63,6 +69,7 @@ export default defineCommand<Superfluid>({
     {
       name: "start-window",
       runtime: true,
+      snapshot: true,
       type: "number",
       description:
         "How long after --start the keeper may still open the stream (default 3d)",
@@ -86,7 +93,14 @@ export default defineCommand<Superfluid>({
       description: "Skip the automatic permission grant and allowance actions",
     },
   ],
-  async run(module, { rate, token, receiver }, { opts, report }) {
+  async run(
+    module: Superfluid,
+    { rate, token: tokenArg, receiver: receiverArg },
+    { opts, report },
+  ) {
+    const token = String(tokenArg);
+    const receiver = unwrap(receiverArg);
+
     const chainId = await requireCore(module);
     const scheduler = requirePeripheral(
       FLOW_SCHEDULER,
@@ -95,21 +109,38 @@ export default defineCommand<Superfluid>({
     );
     const superToken = await resolveSuperToken(module, token);
 
-    const start =
+    const start = await snapshotSmartAmount(
+      module,
       opts.start === undefined
         ? 0n
-        : parseAmount(opts.start, module, "--start");
-    const end =
-      opts.end === undefined ? 0n : parseAmount(opts.end, module, "--end");
+        : parseAmount(opts.start, module, "--start"),
+    );
+    const end = await snapshotSmartAmount(
+      module,
+      opts.end === undefined ? 0n : parseAmount(opts.end, module, "--end"),
+    );
     if (start === 0n && end === 0n) {
       throw new ErrorException(
         "schedule-flow needs at least one of --start or --end",
       );
     }
+    if (start !== 0n && end !== 0n)
+      await assertSmartComparison(
+        module,
+        end,
+        ">",
+        start,
+        "--end must be later than --start",
+      );
+    if (opts["start-window"] !== undefined && start === 0n)
+      throw new ErrorException("--start-window requires --start");
+    // The scheduler requires a zero delay when there is no start date.
     const startWindow =
-      opts["start-window"] === undefined
-        ? 259200n // 3d — how late the keeper may still start the stream
-        : parseDuration(opts["start-window"], "--start-window", module);
+      start === 0n
+        ? 0n
+        : opts["start-window"] === undefined
+          ? 259200n // 3d — how late the keeper may still start the stream
+          : parseDuration(opts["start-window"], "--start-window", module);
     const startAmount = await snapshotSmartAmount(
       module,
       opts["start-amount"] === undefined
@@ -139,7 +170,7 @@ export default defineCommand<Superfluid>({
           account,
           scheduler,
           permissions,
-          flowRate,
+          start === 0n ? 0n : flowRate,
         )),
       );
       if (opts["start-amount"] !== undefined) {
@@ -173,7 +204,11 @@ export default defineCommand<Superfluid>({
       ),
     );
     return report
-      .task(words`Schedule a stream of ${words.token(superToken)}`)
+      .task(
+        phrase("Schedule a stream of $superToken", {
+          superToken: tokenSymbol(superToken),
+        }),
+      )
       .send("create the schedule", actions, { noun: "schedule" });
   },
 });

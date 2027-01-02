@@ -3,6 +3,20 @@ import { allowedProxyTarget } from "../src/api/proxy.js";
 import { ADDRESS, reply, setup } from "./api-utils.js";
 
 describe("keyed provider routes", () => {
+  it("answers a pin preflight locally without contacting the provider", async () => {
+    let requests = 0;
+    const api = setup(async () => {
+      requests++;
+      return reply({});
+    });
+    const response = await api.request("/ipfs/pin", { method: "OPTIONS" });
+    expect(response.status).toBe(204);
+    expect(response.headers.get("access-control-allow-methods")).toBe(
+      "POST, OPTIONS",
+    );
+    expect(requests).toBe(0);
+  });
+
   it("pins the exact JSON and multipart bytes with only the server token", async () => {
     const seen: { url: string; headers: Headers; body: string }[] = [];
     const api = setup(

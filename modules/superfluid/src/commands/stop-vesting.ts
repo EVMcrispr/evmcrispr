@@ -1,10 +1,16 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  encodeAction,
+  phrase,
+  tokenSymbol,
+  unwrap,
+} from "@evmcrispr/sdk";
 import type Superfluid from "..";
 import { VESTING_SCHEDULER_V3 } from "../addresses";
 import { requireCore, requirePeripheral } from "../utils/protocol";
 import { resolveSuperToken } from "../utils/supertoken";
 
-export default defineCommand<Superfluid>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "stop-vesting",
   description:
@@ -31,7 +37,14 @@ export default defineCommand<Superfluid>({
         "End a running schedule immediately instead of deleting a pending one",
     },
   ],
-  async run(module, { token, receiver }, { opts, report }) {
+  async run(
+    module: Superfluid,
+    { token: tokenArg, receiver: receiverArg },
+    { opts, report },
+  ) {
+    const token = String(tokenArg);
+    const receiver = unwrap(receiverArg);
+
     const chainId = await requireCore(module);
     const scheduler = requirePeripheral(
       VESTING_SCHEDULER_V3,
@@ -45,7 +58,10 @@ export default defineCommand<Superfluid>({
       : "deleteVestingSchedule(address,address)";
     return report
       .task(
-        words`Stop the vesting of ${words.token(superToken)} to ${words.or(receiver, "an account")}`,
+        phrase("Stop the vesting of $superToken to $account", {
+          superToken: tokenSymbol(superToken),
+          account: receiver,
+        }),
       )
       .send(
         "stop the vesting",

@@ -1,11 +1,12 @@
-import type { Address, BindingsManager } from "@evmcrispr/sdk";
+import type { BindingsManager } from "@evmcrispr/sdk";
 import { ErrorException, listItems } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 import { isAddress } from "viem";
 import type AragonOS from "..";
 import { type DaoContext, resolveApp } from "../dao";
 import type { App, CompletePermission, PermissionMap, Role } from "../types";
 import { getCompletionDAO } from "./completion";
-import { normalizeRole } from "./normalizers";
+import { isRoleHash, normalizeRole } from "./normalizers";
 
 // --- Runtime path: uses module instance ---
 
@@ -81,7 +82,7 @@ export const isPermission = (p: any[]): p is CompletePermission | never => {
   }
 
   if (role.startsWith("0x")) {
-    if (role.length !== 66) {
+    if (!isRoleHash(role)) {
       errors.push(`<role> must be a valid hash, got ${role}`);
     }
   }

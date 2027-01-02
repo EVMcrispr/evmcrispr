@@ -52,6 +52,12 @@ a blocking finding refuses it until the matching `--allow-*` option names what
 you reviewed. A transaction that is already fully signed is not reviewed
 again; its signers were.
 
+When a block contains another `safe:execute`, the receipt must confirm
+both executions. A Safe can report a failed call while consuming its nonce.
+Check the receipt and both nonces before retrying. This check covers calls
+built from the script. Imported transaction JSON carries only its own
+execution check.
+
 ## Examples
 
 Execute a block directly. The connected owner's own approval counts, since the
@@ -219,8 +225,8 @@ set $ownerSafe 0x5afe3855358e112b5647b952709e6165e1c1eeee
 set $mySafe 0x4F2083f5fBede34C2714aFfb3105539775f7FE64
 
 safe:execute $ownerSafe !(
-  exec @token(DAI) "balanceOf(address) returns (uint256)" $ownerSafe -> [$balance]
-  exec @token(DAI) "transfer(address,uint256)" $mySafe $balance
+  exec @token(DAI) "balanceOf(address) returns (uint256)" $ownerSafe -> [$balance!]
+  exec @token(DAI) "transfer(address,uint256)" $mySafe $balance!
   safe:execute $mySafe (
     safe:change-threshold 2
   ) --allow-change-threshold-to 2

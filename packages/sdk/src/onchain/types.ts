@@ -6,24 +6,16 @@
 import type { AbiParameter, Hex } from "viem";
 import type { Module } from "../Module";
 import type { Address, HelperFunctionNode, NodesInterpreters } from "../types";
-import type { Num } from "../utils/Num";
+import type { Data, Value } from "../utils/value";
 import type { InputParam } from "./erc8211";
+import type { abiKind } from "./live";
 
-/** Assertion value categories, keyed by the contract function name suffix. */
-export type Category =
-  | "Uint"
-  | "Int"
-  | "Address"
-  | "Bool"
-  | "Bytes32"
-  | "String"
-  | "Bytes";
+/** The operator table distinguishes signed words and byte transports.
+ * This is inferred on demand and never stored on a value. */
+export type OperatorKind = ReturnType<typeof abiKind>;
+export type Fixed = Exclude<Data, Data[]>;
+export type Scalar = Exclude<Value, Value[]>;
 
-/**
- * A compiled expression operand: either a value known at build time, or an
- * ERC-8211 `InputParam` resolved on-chain at assertion time (a staticcall,
- * balance read, or nested core/operator expression).
- */
 /**
  * How many decimal places the integer word carries: the word is the real
  * value times 10^scale. Absent (or 0) is a plain integer, which is nearly
@@ -36,51 +28,42 @@ export type Category =
  */
 export type Scale = number;
 
-export type Operand =
-  | {
-      kind: "const";
-      cat: Category;
-      value: Num | boolean | string;
-      scale?: Scale;
-    }
-  | {
-      kind: "call";
-      param: InputParam;
-      cat: Category;
-      scale?: Scale;
-      /** When this param is `eq(inner, 0)`, the inner param — lets the top
-       *  level judge `inner EQ 0` instead of `eq(inner, 0) EQ 1`. */
-      notOf?: InputParam;
-      abiType?: AbiParameter;
-      /** Known-selector calldata can be sent without interpreting its bytes off-chain. */
-      calldata?: { selector: Hex; arguments: InputParam };
-      collection?: {
-        element: AbiParameter;
-        transport: "words" | "abi";
-        lanes?: readonly AbiParameter[];
-      };
-      /** When this param is `isValid(inner)`, the inner param — asserting
-       *  the bool true is exactly `inner` resolving, so the top level can
-       *  judge a ZERO-constraint entry on `inner` instead of
-       *  `isValid(inner) EQ 1`. The raw form fails with the resolution's
-       *  own error (e.g. revertData's UnexpectedRevertData) rather than a
-       *  flat ConstraintFailed. */
-      validOf?: InputParam;
-      /** When this param is `mul(a, b)` over unsigned operands, the
-       *  operand params — lets a following division fuse into one 512-bit
-       *  `mulDiv(a, b, d)` read instead of div(mul(a, b), d), which would
-       *  revert on an intermediate past 2^256. */
-      mulOf?: { a: InputParam; b: InputParam };
-      /** When this param is `mapWords(words, lambda)`, the source payload
-       *  and the lambda — lets an unsigned sum fuse into one
-       *  `reduceWords` pass instead of summing a mapped copy. */
-      mapOf?: {
-        words: InputParam;
-        target: Address;
-        template: Hex;
-        elemOffsets: readonly bigint[];
-      };
-    };
+/** Facts about a read needed to lower it into the executor. */
+export interface ReadHints {
+  scale?: Scale;
+  /** When this param is `eq(inner, 0)`, the inner param — lets the top
+   *  level judge `inner EQ 0` instead of `eq(inner, 0) EQ 1`. */
+  notOf?: InputParam;
+
+  /** Known-selector calldata can be sent without interpreting its bytes off-chain. */
+  calldata?: { selector: Hex; arguments: InputParam };
+  collection?: {
+    element: AbiParameter;
+    transport: "words" | "abi";
+    lanes?: readonly AbiParameter[];
+  };
+  /** When this param is `isValid(inner)`, the inner param — asserting
+   *  the bool true is exactly `inner` resolving, so the top level can
+   *  judge a ZERO-constraint entry on `inner` instead of
+   *  `isValid(inner) EQ 1`. The raw form fails with the resolution's
+   *  own error (e.g. revertData's UnexpectedRevertData) rather than a
+   *  flat ConstraintFailed. */
+  validOf?: InputParam;
+  /** When this param is `mul(a, b)` over unsigned operands, the
+   *  operand params — lets a following division fuse into one 512-bit
+   *  `mulDiv(a, b, d)` read instead of div(mul(a, b), d), which would
+   *  revert on an intermediate past 2^256. */
+  mulOf?: { a: InputParam; b: InputParam };
+  /** When this param is `mapWords(words, lambda)`, the source payload
+   *  and the lambda — lets an unsigned sum fuse into one
+   *  `reduceWords` pass instead of summing a mapped copy. */
+  mapOf?: {
+    words: InputParam;
+    target: Address;
+    template: Hex;
+    elemOffsets: readonly bigint[];
+  };
+}
 
 /** Context threaded through on-chain expression compilation. */
 /** What a face learned while compiling that the command emitting the
@@ -116,8 +99,8 @@ export interface CompileCtx {
 }
 
 /** A helper's on-chain face: turns the helper's raw AST node into an
- *  {@link Operand} evaluated at assertion time (the `@name!` surface). */
+ *  {@link Scalar} evaluated at assertion time (the `@name!` surface). */
 export type HelperCompile = (
   ctx: CompileCtx,
   node: HelperFunctionNode,
-) => Promise<Operand>;
+) => Promise<Scalar>;

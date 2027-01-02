@@ -1,10 +1,10 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { bytes, defineHelper, ErrorException } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { assertSafeVersion } from "../utils";
 import { resolveSignable } from "../utils/resolve";
 import { kindLabel, reviewSafeSignable } from "../utils/signables";
 
-export default defineHelper<Safe>({
+export default defineHelper({
   name: "signature",
   description:
     "Packed owner signatures of a Safe transaction or Safe message once enough owners have signed, e.g. the EIP-1271 signature a dapp asks for.",
@@ -25,7 +25,7 @@ export default defineHelper<Safe>({
       description: "`message:true` — the hash is a safeMessageHash",
     },
   ],
-  async run(module, { safe, target, message }) {
+  async run(module: Safe, { safe: { value: safe }, target, message }) {
     const { signable } = await resolveSignable(module, safe, target, {
       message,
       helperName: "@safe:signature",
@@ -37,6 +37,6 @@ export default defineHelper<Safe>({
       throw new ErrorException(
         `${kindLabel(signable)} is not ready: ${report.readiness} (${report.signatures.filter((s) => s.status === "valid").length} of ${report.chain.threshold} required owner signatures)`,
       );
-    return report.packedSignatures;
+    return bytes(report.packedSignatures);
   },
 });

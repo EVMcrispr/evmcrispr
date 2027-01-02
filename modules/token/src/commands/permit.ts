@@ -4,16 +4,19 @@ import {
   ErrorException,
   encodeAction,
   Num,
+  phrase,
   rethrowUnanswered,
-  words,
+  tokenAmount,
 } from "@evmcrispr/sdk";
 import type { Address, PublicClient } from "viem";
 import {
   hashDomain,
   isAddressEqual,
+  isHex,
   maxUint256,
   parseAbi,
   parseSignature,
+  verifyTypedData,
 } from "viem";
 import type Token from "..";
 
@@ -94,7 +97,7 @@ async function resolveDomain(
   return { name, version, chainId, verifyingContract: token };
 }
 
-export default defineCommand<Token>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -121,8 +124,8 @@ export default defineCommand<Token>({
     },
   ],
   async run(
-    module,
-    { amount, token, spender },
+    module: Token,
+    { amount, token: { value: token }, spender: { value: spender } },
     { opts, interpreters, report },
   ) {
     const { actionCallback, dispatch } = interpreters;
@@ -132,20 +135,34 @@ export default defineCommand<Token>({
       );
     }
 
+    const value = Num(amount).toBigInt();
+    const deadline =
+      opts.deadline !== undefined ? Num(opts.deadline).toBigInt() : maxUint256;
+    if (value < 0n || value > maxUint256)
+      throw new ErrorException("<amount> must fit in a uint256");
+    if (deadline < 0n || deadline > maxUint256)
+      throw new ErrorException("--deadline must fit in a uint256");
+
     const owner = await module.getConnectedAccount(true);
     const client = await module.getClient();
     const chainId = await module.getChainId();
+    const checkDeadline = async (at: typeof client) => {
+      if (deadline !== maxUint256 && deadline < (await at.getBlock()).timestamp)
+        throw new ErrorException("--deadline has already passed");
+    };
+    const readNonce = (at: typeof client) =>
+      at.readContract({
+        address: token,
+        abi: PERMIT_ABI,
+        functionName: "nonces",
+        args: [owner],
+      });
 
     let nonce: bigint;
     let separator: `0x${string}`;
     try {
       [nonce, separator] = await Promise.all([
-        client.readContract({
-          address: token,
-          abi: PERMIT_ABI,
-          functionName: "nonces",
-          args: [owner],
-        }),
+        readNonce(client),
         client.readContract({
           address: token,
           abi: PERMIT_ABI,
@@ -179,25 +196,22 @@ export default defineCommand<Token>({
       );
     }
 
-    const value = Num(amount).toBigInt();
-    const deadline =
-      opts.deadline !== undefined ? Num(opts.deadline).toBigInt() : maxUint256;
-
-    const typedData = JSON.stringify({
+    await checkDeadline(await module.getLiveClient());
+    const permit = {
       types: { EIP712Domain: DOMAIN_TYPE, Permit: PERMIT_TYPE },
       primaryType: "Permit",
       domain,
-      message: {
-        owner,
-        spender,
-        value: value.toString(),
-        nonce: nonce.toString(),
-        deadline: deadline.toString(),
-      },
-    });
+      message: { owner, spender, value, nonce, deadline },
+    } as const;
+    const typedData = JSON.stringify(permit, (_, field) =>
+      typeof field === "bigint" ? field.toString() : field,
+    );
 
     const task = report.task(
-      words`Permit ${words.amount(token, value)} to ${spender}`,
+      phrase("Permit $amount to $spender", {
+        amount: tokenAmount(token, value),
+        spender,
+      }),
     );
     // Signed first, then submitted as a transaction.
     task.plan([{ title: "sign the permit" }, { title: "submit the permit" }]);
@@ -210,11 +224,30 @@ export default defineCommand<Token>({
       },
       {
         say: (status) =>
-          words`Signature: ${words.lower(status)}\n\nToken \`${token}\``,
+          phrase("Signature: $status\n\nToken `$token`", { status, token }),
       },
     );
+    if (
+      !isHex(answer) ||
+      answer.length !== 132 ||
+      !(await verifyTypedData({
+        ...permit,
+        domain: { ...domain, chainId: BigInt(domain.chainId) },
+        address: owner,
+        signature: answer,
+      }).catch(() => false))
+    )
+      throw new ErrorException(`Invalid permit signature for ${owner}`);
     task.note("Signed");
-    const { r, s, v, yParity } = parseSignature(answer as `0x${string}`);
+    const { r, s, v, yParity } = parseSignature(answer);
+
+    // The wallet prompt can outlive the deadline or overlap another permit.
+    const live = await module.getLiveClient();
+    await checkDeadline(live);
+    if ((await readNonce(live)) !== nonce)
+      throw new ErrorException(
+        "The permit nonce changed while signing. Check the current allowance before retrying.",
+      );
 
     const action = encodeAction(
       token,

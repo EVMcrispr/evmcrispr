@@ -27,6 +27,7 @@ import {
   chainOperatorParser,
   createNodeLocation,
   currentContexDataParser,
+  type HopMark,
   hopOperatorParser,
   optionalMultilineWhitespace,
   optionalWhitespace,
@@ -86,10 +87,32 @@ const methodNameRegex = /^[a-zA-Z_][a-zA-Z0-9_]*/;
 
 export const CALL_PARSER_ERROR = "CallParserError";
 
+/** The mark is on both sides of the `::`. */
+const TWO_MARKS_ERROR =
+  "What is before `::` is live already, so the call is too: write one `!`, as in $x!::{owner()(address)}";
+
 /** A `::!` read hop has no composition-time address to fetch an ABI from,
  *  so the named-method form is impossible — the signature must be inline. */
 const BANG_INLINE_ABI_ERROR =
   'Expected the inline ABI form after "::!" (e.g. ::!{fee()(uint24)}) — a ::! hop constructs its call at assertion time, so the signature must be written inline as ::!{method(argTypes)(returnTypes) args...}';
+
+/** The `{` of a call that is read when the transaction runs. */
+const liveCallStart = (
+  mark: HopMark,
+): Parser<string, string, NodeParserState> =>
+  coroutine((run) => {
+    const twice =
+      mark === "target" && run(possibly(lookAhead(char("!")))) !== null;
+    return run(
+      char("{").errorMap((err) =>
+        buildParserError(
+          err,
+          CALL_PARSER_ERROR,
+          twice ? TWO_MARKS_ERROR : BANG_INLINE_ABI_ERROR,
+        ),
+      ),
+    );
+  });
 
 const _inlineAbiCallParser: NodeParser<InlineAbiResult> = recursiveParser(() =>
   coroutine((run) => {
@@ -121,7 +144,7 @@ const _inlineAbiCallParser: NodeParser<InlineAbiResult> = recursiveParser(() =>
 
 const chainedCallExpressionParser = (
   target: CallExpressionNode,
-  bang: boolean,
+  mark: HopMark,
 ): Parser<CallExpressionNode, string, NodeParserState> =>
   recursiveParser(() =>
     coroutine((run) => {
@@ -129,12 +152,8 @@ const chainedCallExpressionParser = (
 
       let n: CallExpressionNode;
 
-      const isInlineAbi: string | null = bang
-        ? run(
-            char("{").errorMap((err) =>
-              buildParserError(err, CALL_PARSER_ERROR, BANG_INLINE_ABI_ERROR),
-            ),
-          )
+      const isInlineAbi: string | null = mark
+        ? run(liveCallStart(mark))
         : run(possibly(char("{")));
 
       if (isInlineAbi !== null) {
@@ -158,7 +177,7 @@ const chainedCallExpressionParser = (
           target,
           method,
           args,
-          ...(bang ? { bang: true } : {}),
+          ...(mark ? { bang: true } : {}),
           inputTypes,
           outputTypes,
           loc: createNodeLocation(initialContext, finalContext),
@@ -188,9 +207,9 @@ const chainedCallExpressionParser = (
         n.loc = createNodeLocation(initialContext, afterLens);
       }
 
-      const nextHopBang: boolean | null = run(possibly(hopOperatorParser));
-      if (nextHopBang !== null) {
-        return run(chainedCallExpressionParser(n, nextHopBang));
+      const next: HopMark | null = run(possibly(hopOperatorParser));
+      if (next !== null) {
+        return run(chainedCallExpressionParser(n, next));
       }
 
       return n;
@@ -218,16 +237,12 @@ export const callExpressionParser: NodeParser<CallExpressionNode> =
       const initialContext: LocationData = run(currentContexDataParser);
       const target: CallExpressionNode["target"] = run(callableExpressions);
 
-      const bang: boolean = run(hopOperatorParser);
+      const mark: HopMark = run(hopOperatorParser);
 
       let n: CallExpressionNode;
 
-      const isInlineAbi: string | null = bang
-        ? run(
-            char("{").errorMap((err) =>
-              buildParserError(err, CALL_PARSER_ERROR, BANG_INLINE_ABI_ERROR),
-            ),
-          )
+      const isInlineAbi: string | null = mark
+        ? run(liveCallStart(mark))
         : run(possibly(char("{")));
 
       if (isInlineAbi !== null) {
@@ -251,7 +266,7 @@ export const callExpressionParser: NodeParser<CallExpressionNode> =
           target,
           method,
           args,
-          ...(bang ? { bang: true } : {}),
+          ...(mark ? { bang: true } : {}),
           inputTypes,
           outputTypes,
           loc: createNodeLocation(initialContext, finalContext),
@@ -283,9 +298,9 @@ export const callExpressionParser: NodeParser<CallExpressionNode> =
         n.loc = createNodeLocation(initialContext, afterLens);
       }
 
-      const nextHopBang: boolean | null = run(possibly(hopOperatorParser));
-      if (nextHopBang !== null) {
-        return run(chainedCallExpressionParser(n, nextHopBang));
+      const next: HopMark | null = run(possibly(hopOperatorParser));
+      if (next !== null) {
+        return run(chainedCallExpressionParser(n, next));
       }
 
       return n;

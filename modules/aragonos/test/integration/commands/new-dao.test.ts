@@ -14,7 +14,6 @@ describeCommand("new-dao", {
   ],
 });
 
-import type AragonOS from "@evmcrispr/module-aragonos";
 import {
   type Action,
   BindingsSpace,
@@ -65,8 +64,6 @@ describe("AragonOS > commands > new-dao <daoName>", () => {
       account: walletClient.account!,
     });
 
-    const aragonos = interpreter.getModule("aragonos") as AragonOS;
-
     const receipt = await client.waitForTransactionReceipt({ hash: txHash });
 
     const lastLog = receipt.logs.pop();
@@ -80,10 +77,7 @@ describe("AragonOS > commands > new-dao <daoName>", () => {
 
     expect(
       isAddressEqual(
-        aragonos.bindingsManager.getBindingValue(
-          "$dao",
-          BindingsSpace.USER,
-        ) as Address,
+        interpreter.getBinding("$dao", BindingsSpace.USER) as Address,
         newDAOAddress,
       ),
       "new DAO binding mismatch",

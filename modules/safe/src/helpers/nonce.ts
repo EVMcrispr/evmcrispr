@@ -1,11 +1,12 @@
 import { defineHelper, Num } from "@evmcrispr/sdk";
+import { firstWordParam, liveRead } from "@evmcrispr/sdk/onchain";
 import { encodeFunctionData } from "viem";
 import type Safe from "..";
 import { getSafeNonce, safeAbi } from "../utils";
 import { safeReadParam } from "../utils/onchain";
 import { pendingForRead } from "../utils/pending";
 
-export default defineHelper<Safe>({
+export default defineHelper({
   name: "nonce",
   description:
     "Current nonce of a Safe: the one its next transaction takes, after the executions the script already collected.",
@@ -19,7 +20,9 @@ export default defineHelper<Safe>({
         "Safe address (defaults to the context Safe or connected account)",
     },
   ],
-  async run(module, { safe }, { interpreters }) {
+  async run(module: Safe, { safe: safeArg }, { interpreters }) {
+    const safe = safeArg?.value;
+
     const target = await module.resolveSafe(safe);
     // Each execution already collected and not yet sent takes a nonce.
     const pending = await pendingForRead(module, interpreters, "nonce", target);
@@ -35,6 +38,6 @@ export default defineHelper<Safe>({
       node.args[0],
       encodeFunctionData({ abi: safeAbi, functionName: "nonce" }),
     );
-    return { kind: "call", param, cat: "Uint" };
+    return liveRead(firstWordParam(ctx, param), "uint256");
   },
 });

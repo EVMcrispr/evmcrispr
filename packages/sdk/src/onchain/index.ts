@@ -12,6 +12,7 @@ export {
   buildApprovalActions,
   skipsApproval,
 } from "./approvals";
+export { assertParamAction, checkReadOnlyAssertion } from "./assert";
 export { markCrossChain } from "./assertion";
 export {
   canonicalBytesParam,
@@ -37,6 +38,7 @@ export {
 } from "./compile";
 export {
   CORE_ABI,
+  conditionalCallFields,
   encodeChain,
   encodeCond,
   encodeNav,
@@ -54,6 +56,8 @@ export {
   constraint,
   encodeAssertParam,
   FETCHER_TYPE,
+  fixedCall,
+  fixedCallFields,
   type InputParam,
   OUTPUT_FETCHER_TYPE,
   type OutputParam,
@@ -62,6 +66,8 @@ export {
   staticCallParam,
   toWord,
 } from "./erc8211";
+export { kindOf, liveArray, liveRead } from "./live";
+export { firstWordOf, firstWordParam } from "./narrow-words";
 export { encodeOperator, OP_SELECTORS, opSelector } from "./operators";
 export {
   connectedAccount,
@@ -70,17 +76,18 @@ export {
 } from "./read-helper";
 export {
   callReadOperand,
+  fixedArg,
   isLiveArg,
   type ReadArg,
   type ReadTarget,
   readTarget,
   targetCallParam,
+  tokenRead,
 } from "./reads";
 export {
   arrayWordsParam,
   type BytesPart,
   concatParam,
-  directReadOperand,
   wordPartParam,
 } from "./recipes";
 export {
@@ -106,6 +113,7 @@ export {
   smartRead,
   smartReadLens,
   smartReadOutput,
+  smartValueAs,
   smartValueElement,
   snapshotSmartAmount,
   snapshotSmartValue,
@@ -125,9 +133,32 @@ export {
 } from "./smart-execution";
 export {
   hasRuntimeValue,
+  isPlanRead,
   isRuntimeValue,
-  type RuntimeValue,
+  type Live,
   type SmartBatchPlan,
 } from "./smart-types";
-export type { Category, CompileCtx, HelperCompile, Operand } from "./types";
+export type { CompileCtx, HelperCompile, OperatorKind, Scalar } from "./types";
+export {
+  add,
+  compileValue,
+  defineValueHelper,
+  div,
+  type Expression,
+  type ExpressionInput,
+  eq,
+  gt,
+  knownToBe,
+  mulDiv,
+  ne,
+  orElse,
+  orStop,
+  plainOnly,
+  pow,
+  read,
+  sub,
+  targetValue,
+  type ValueHelperConfig,
+  when,
+} from "./value";
 export { constrainWord } from "./word-constraints";

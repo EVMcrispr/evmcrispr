@@ -29,24 +29,50 @@ export function wordRange(type: string): { max?: bigint } | undefined {
   return undefined;
 }
 
-const unchecked = new WeakMap<InputParam, { raw: InputParam; max: bigint }>();
+/**
+ * What stands behind a checked read. `raw` is for who looks at its first word
+ * only (a constraint, a call target): the contract may have answered with more
+ * words. `word` is that first word alone, for who puts it into calldata, where
+ * the others would take the place of the arguments that follow.
+ */
+interface Unchecked {
+  raw: InputParam;
+  word: InputParam;
+  max: bigint;
+}
+
+const unchecked = new WeakMap<InputParam, Unchecked>();
 
 /** Record `raw` as the unchecked read behind the checked `param`, whose
- *  type's valid words are exactly 0..`max`. */
+ *  type's valid words are exactly 0..`max`. `word` is `raw` cut to one word,
+ *  when `raw` may hold more. */
 export function recordUnchecked(
   param: InputParam,
   raw: InputParam,
   max: bigint,
+  word: InputParam = raw,
 ): void {
-  unchecked.set(param, { raw, max });
+  unchecked.set(param, { raw, word, max });
 }
 
 /** The raw read behind a checked one, and the largest valid word, when an
  *  interval constraint may judge it directly. */
-export function uncheckedWord(
-  param: InputParam,
-): { raw: InputParam; max: bigint } | undefined {
+export function uncheckedWord(param: InputParam): Unchecked | undefined {
   return unchecked.get(param);
+}
+
+const uncut = new WeakMap<InputParam, InputParam>();
+
+/** Record `raw`, which may answer with more words, as the read behind
+ *  `param`, which is its first word. Every word is valid for its type. */
+export function recordUncut(param: InputParam, raw: InputParam): void {
+  uncut.set(param, raw);
+}
+
+/** The read to use where only its first word is looked at, or where nothing
+ *  follows it: as the contract answered, without the hop that cuts it. */
+export function firstWordOf(param: InputParam): InputParam {
+  return uncut.get(param) ?? param;
 }
 
 /**
@@ -57,12 +83,12 @@ export function uncheckedWord(
  */
 export function targetRead(param: InputParam): InputParam {
   const word = unchecked.get(param);
-  return word?.max === ADDRESS_MAX ? word.raw : param;
+  return word?.max === ADDRESS_MAX ? word.raw : firstWordOf(param);
 }
 
 /**
  * The read to pass as an argument of ABI type `type`. A checked read of a
- * type with the same valid words goes in raw: a callee that decodes the
+ * type with the same valid words goes in unchecked, cut to its one word: a callee that decodes the
  * argument refuses a word out of range or cleans it to a valid value, and
  * `get` encodes it through the core's codec, which refuses it, so neither
  * can see a value the source's type could not hold. A wider destination
@@ -71,6 +97,6 @@ export function targetRead(param: InputParam): InputParam {
 export function argumentRead(param: InputParam, type: string): InputParam {
   const word = unchecked.get(param);
   return word !== undefined && wordRange(type)?.max === word.max
-    ? word.raw
+    ? word.word
     : param;
 }

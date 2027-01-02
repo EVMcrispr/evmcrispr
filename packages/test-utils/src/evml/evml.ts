@@ -10,17 +10,10 @@ import {
 import type {
   Action,
   CommandExpressionNode,
-  ErrorException,
   HelperFunctionNode,
   Node,
 } from "@evmcrispr/sdk";
-import {
-  BindingsSpace,
-  ExitSignal,
-  HelperFunctionError,
-  NodeType,
-  Num,
-} from "@evmcrispr/sdk";
+import { BindingsSpace, dataOf, ExitSignal, Num } from "@evmcrispr/sdk";
 import type {
   Comparison,
   NodeParser,
@@ -29,7 +22,6 @@ import type {
 import {
   buildArgsLengthErrorMsg,
   buildParserError,
-  CommandError,
   ComparisonType,
 } from "@evmcrispr/sdk/host";
 import type { Err, Parser } from "arcsecond";
@@ -39,9 +31,7 @@ import type { PublicClient } from "viem";
 import { gnosis } from "viem/chains";
 import { getTransports } from "../client";
 import { TEST_ACCOUNT_ADDRESS } from "../constants";
-import { expectThrowAsync } from "./expects";
 
-const { CommandExpression } = NodeType;
 const { Between, Equal, Greater } = ComparisonType;
 
 export type Case = [string, any, string?];
@@ -120,7 +110,9 @@ export const runInterpreterCases = async (
         if (res instanceof Num && expected instanceof Num) {
           expect(res.eq(expected), errorMsg).to.be.true;
         } else {
-          expect(res, errorMsg).to.equal(expected);
+          expect(res, errorMsg).to.deep.equal(
+            expected === undefined ? undefined : dataOf(expected),
+          );
         }
       },
     ),
@@ -168,7 +160,10 @@ export const runErrorCase = (
 export const createInterpreter = (
   script: string,
   _client: PublicClient,
-  opts: { chainId?: number } = {},
+  opts: {
+    chainId?: number;
+    onAction?: Parameters<Interpreter["interpret"]>[1];
+  } = {},
 ): TestInterpreter => {
   const { ast } = parseScript(script);
   // Tests run against Gnosis by default. `chainId` starts the interpreter on
@@ -184,7 +179,7 @@ export const createInterpreter = (
     ast,
     script,
     evm,
-    interpret: () => evm.interpret(script),
+    interpret: () => evm.interpret(script, opts.onAction),
     getBinding: evm.getBinding.bind(evm),
     getModule: evm.getModule.bind(evm),
     getAllModules: evm.getAllModules.bind(evm),
@@ -210,6 +205,7 @@ export const preparingExpression = async (
   client: PublicClient,
   module?: string,
   preamble = "",
+  onAction?: Parameters<Interpreter["interpret"]>[1],
 ): Promise<[Awaited<any>, HelperFunctionNode]> => {
   const script = `
   ${module ? `load ${module}` : ""}
@@ -218,7 +214,7 @@ export const preparingExpression = async (
   set $res ${expression}
   `;
 
-  const i = createInterpreter(script, client);
+  const i = createInterpreter(script, client, { onAction });
 
   const setCommands = i.ast.body.filter(
     (n: Node) => (n as CommandExpressionNode).name === "set",
@@ -262,26 +258,23 @@ const updateExpressionArgs = (
   }
 };
 
-const getCallee = (argumentlessExpression: string): string => {
-  if (argumentlessExpression.startsWith("@")) {
-    return argumentlessExpression.slice(1);
-  } else if (argumentlessExpression.includes("::")) {
-    return argumentlessExpression.split("::")[1];
-  } else {
-    return argumentlessExpression;
+/** A wrong number of arguments is refused before the script starts, by the
+ *  analysis, which names the line. */
+const expectRefusal = async (
+  interpret: () => Promise<unknown>,
+  message: string,
+  customTestMessage: string,
+): Promise<void> => {
+  let error: Error | undefined;
+  try {
+    await interpret();
+  } catch (thrown) {
+    error = thrown as Error;
   }
+  expect(error?.message, customTestMessage).to.include(message);
 };
 
-const createCommandNode = (name: string): CommandExpressionNode => ({
-  type: CommandExpression,
-  name: name,
-  module: "",
-  args: [],
-  opts: [],
-});
-
 export const itChecksInvalidArgsLength = (
-  expressionType: NodeType,
   argumentlessExpression: string,
   args: string[],
   c: Comparison,
@@ -291,27 +284,20 @@ export const itChecksInvalidArgsLength = (
   const { type, minValue, maxValue } = c;
   it("should fail when receiving an invalid number of arguments", async () => {
     const client = lazyClient();
-    const callee = getCallee(argumentlessExpression);
-    let error: ErrorException;
     let msg: string;
 
     if (type === Equal || type === Between) {
       const upperValue = maxValue ?? minValue;
 
       msg = buildArgsLengthErrorMsg(args.length + 1, c);
-      const [interpret, h] = await preparingExpression(
+      const [interpret] = await preparingExpression(
         updateExpressionArgs("add", argumentlessExpression, args, c),
         client,
         module,
       );
-      error =
-        expressionType === CommandExpression
-          ? new CommandError(createCommandNode(callee), msg)
-          : new HelperFunctionError(h, msg);
-
-      await expectThrowAsync(
-        () => interpret(),
-        error,
+      await expectRefusal(
+        interpret,
+        msg,
         `invalid result when passing more than ${upperValue} argument${plural(
           upperValue,
         )}`,
@@ -319,19 +305,14 @@ export const itChecksInvalidArgsLength = (
 
       if (minValue > 0) {
         msg = buildArgsLengthErrorMsg(minValue - 1, c);
-        const [interpret, h] = await preparingExpression(
+        const [interpret] = await preparingExpression(
           updateExpressionArgs("remove", argumentlessExpression, args, c),
           client,
           module,
         );
-        error =
-          expressionType === CommandExpression
-            ? new CommandError(createCommandNode(callee), msg)
-            : new HelperFunctionError(h, msg);
-
-        await expectThrowAsync(
-          () => interpret(),
-          error,
+        await expectRefusal(
+          interpret,
+          msg,
           `invalid result when passing less than ${minValue} argument${plural(
             minValue,
           )}`,
@@ -339,19 +320,14 @@ export const itChecksInvalidArgsLength = (
       }
     } else if (type === Greater) {
       msg = buildArgsLengthErrorMsg(args.length - 1, c);
-      const [interpret, h] = await preparingExpression(
+      const [interpret] = await preparingExpression(
         updateExpressionArgs("remove", argumentlessExpression, args, c),
         client,
         module,
       );
-      error =
-        expressionType === CommandExpression
-          ? new CommandError(createCommandNode(callee), msg)
-          : new HelperFunctionError(h, msg);
-
-      await expectThrowAsync(
-        () => interpret(),
-        error,
+      await expectRefusal(
+        interpret,
+        msg,
         `invalid result when passing less than ${minValue} argument${plural(
           minValue,
         )}`,

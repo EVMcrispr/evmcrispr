@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, it } from "bun:test";
 import type { ErrorException, HelperArgDefEntry } from "@evmcrispr/sdk";
-import { NodeType, Num } from "@evmcrispr/sdk";
+import { Num } from "@evmcrispr/sdk";
 import { ComparisonType } from "@evmcrispr/sdk/host";
 import { expect } from "chai";
 import type { PublicClient } from "viem";
@@ -70,6 +70,8 @@ export interface HelperTestConfig {
    * Omit for std helpers (auto-loaded).
    */
   module?: string;
+  /** Run against an explicit host for helpers that write to a service. */
+  onAction?: Parameters<typeof preparingExpression>[4];
   /** Script preamble prepended before the expression (e.g. "set $std:tokenlist ..."). */
   preamble?: string;
   /** Happy-path test cases. */
@@ -213,6 +215,7 @@ export function describeHelper(
             client,
             config.module,
             config.preamble,
+            config.onAction,
           );
           const result = await interpret();
           if (c.validate) {
@@ -235,6 +238,7 @@ export function describeHelper(
             client,
             config.module,
             config.preamble,
+            config.onAction,
           );
 
           if (ec.declared) {
@@ -273,7 +277,9 @@ export function describeHelper(
             doc.preamble ??
             (config.module ? `load ${config.module}` : undefined);
           const fullScript = preamble ? `${preamble}\n${doc.code}` : doc.code;
-          const interpreter = createInterpreter(fullScript, client);
+          const interpreter = createInterpreter(fullScript, client, {
+            onAction: config.onAction,
+          });
           await interpretDoc(interpreter);
         };
         if (doc.timeout !== undefined)
@@ -287,7 +293,6 @@ export function describeHelper(
       const comparison = computeComparison(argDefs);
 
       itChecksInvalidArgsLength(
-        NodeType.HelperFunctionExpression,
         atExpr,
         sampleArgs,
         comparison,

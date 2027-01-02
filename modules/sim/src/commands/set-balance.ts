@@ -1,9 +1,14 @@
-import { defineCommand, ErrorException, passOn } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  ErrorException,
+  nativeValue,
+  passOn,
+} from "@evmcrispr/sdk";
 import { numberToHex } from "viem";
 import type Sim from "..";
 import { rpcPrefix } from "../lib/modes";
 
-export default defineCommand<Sim>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -20,7 +25,7 @@ export default defineCommand<Sim>({
     },
     { name: "amount", type: "number", description: "New balance in wei" },
   ],
-  async run(module, { address, amount }) {
+  async run(module: Sim, { address: { value: address }, amount }) {
     if (!module.mode) {
       throw new ErrorException(
         "set-balance can only be used inside a fork block",
@@ -31,7 +36,7 @@ export default defineCommand<Sim>({
       {
         type: "rpc",
         method: `${rpcPrefix(module.mode)}_setBalance`,
-        params: [address, numberToHex(BigInt(amount))],
+        params: [address, numberToHex(nativeValue(amount))],
       },
     ]);
   },

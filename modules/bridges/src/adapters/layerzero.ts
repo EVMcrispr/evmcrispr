@@ -4,13 +4,13 @@ import {
   clientFor,
   ErrorException,
   encodeAction,
+  phrase,
   rethrowUnanswered,
-  words,
 } from "@evmcrispr/sdk";
 import {
   assertSmartComparison,
   isRuntimeValue,
-  type RuntimeValue,
+  type Live,
   smartArithmetic,
   smartReadLens,
   snapshotSmartAmount,
@@ -29,7 +29,8 @@ import {
   LZ_ENDPOINT_V2,
   OFT_BOOK,
 } from "../addresses";
-import { received } from "../utils/words";
+import { received } from "../utils/phrases";
+import { statusReading } from "../utils/receipts";
 import {
   bytes32ToAddress,
   decodeLzPacket,
@@ -172,7 +173,9 @@ const layerzero: BridgeAdapter = {
     const { oft } = await resolveOft(module, req.srcChainId, req.token);
     const client = await module.getClient();
 
-    const probe = buildSendParam(req, req.amount);
+    // Learn the net amount before setting a minimum. An OFT can round
+    // away dust or charge a fee and reject a higher minimum outright.
+    const probe = buildSendParam(req, 0n);
     const [, , receipt] = (await client.readContract({
       address: oft,
       abi: oftAbi,
@@ -184,6 +187,8 @@ const layerzero: BridgeAdapter = {
       { amountSentLD: bigint; amountReceivedLD: bigint },
     ];
 
+    if (receipt.amountReceivedLD === 0n)
+      throw new ErrorException("LayerZero would deliver zero tokens");
     const sendParam = buildSendParam(req, receipt.amountReceivedLD);
     const fee = (await client.readContract({
       address: oft,
@@ -200,7 +205,7 @@ const layerzero: BridgeAdapter = {
     };
   },
 
-  async buildSmartBridge(module, req, { opts }) {
+  async buildSmartBridge(module, req, { maxFee }) {
     const { oft, needsApproval, underlying } = await resolveOft(
       module,
       req.srcChainId,
@@ -210,8 +215,7 @@ const layerzero: BridgeAdapter = {
       ? ({
           ...req.recipient,
           abiType: { type: "bytes32" },
-          operand: { ...req.recipient.operand, cat: "Bytes32" },
-        } as RuntimeValue)
+        } as Live)
       : addressToBytes32(req.recipient);
     const sendParam = {
       dstEid: LZ_EIDS[req.dstChainId],
@@ -235,6 +239,13 @@ const layerzero: BridgeAdapter = {
         [null, null, [null, "$"]],
       ),
     );
+    await assertSmartComparison(
+      module,
+      received,
+      ">",
+      0n,
+      "LayerZero would deliver zero tokens",
+    );
     const sent = smartReadLens(
       module,
       oft,
@@ -242,12 +253,12 @@ const layerzero: BridgeAdapter = {
       [sendParam],
       [null, null, ["$"]],
     );
-    if (opts["max-fee"] !== undefined)
+    if (maxFee !== undefined)
       await assertSmartComparison(
         module,
         await smartArithmetic(module, "-", sent, received),
         "<=",
-        BigInt(String(opts["max-fee"])),
+        maxFee,
         "LayerZero token fee exceeds --max-fee",
       );
     const bounded = { ...sendParam, minAmountLD: received };
@@ -310,8 +321,11 @@ const layerzero: BridgeAdapter = {
     };
   },
 
-  async status(_module, src): Promise<BridgeTransferStatus> {
-    const status = await fetchLzMessageStatus(src.hash);
+  async status(module, src): Promise<BridgeTransferStatus> {
+    const status = await statusReading(
+      module,
+      fetchLzMessageStatus(src.hash, module.context?.signal),
+    );
     if (!status) return "unknown";
     if (status === "DELIVERED") return "done";
     if (["INFLIGHT", "CONFIRMING"].includes(status)) return "pending";
@@ -325,17 +339,17 @@ const layerzero: BridgeAdapter = {
     return 1;
   },
 
-  async stage(_module, src, sent) {
+  async stage(module, src, sent) {
     const links = { Message: `https://layerzeroscan.com/tx/${src.hash}` };
     // Not on LayerZero Scan yet: it is indexed a moment after it is sent.
-    const status = await fetchLzMessageStatus(src.hash);
+    const status = await fetchLzMessageStatus(src.hash, module.context?.signal);
     if (status === "DELIVERED")
       return { over: 1, end: "done", detail: received(sent), links };
     if (status === "FAILED" || status === "PAYLOAD_STORED")
       return {
         over: 0,
         end: "failed",
-        detail: words`Arrived but did not run. Anyone can retry it`,
+        detail: phrase("Arrived but did not run. Anyone can retry it"),
         links,
       };
     if (status && LZ_STUCK.includes(status))
@@ -344,15 +358,15 @@ const layerzero: BridgeAdapter = {
         end: "failed",
         detail:
           status === "BLOCKED"
-            ? words`Blocked by the configuration of the token's contracts`
-            : words`The token's contract on the destination dropped it`,
+            ? phrase("Blocked by the configuration of the token's contracts")
+            : phrase("The token's contract on the destination dropped it"),
         links,
       };
-    return { over: 0, detail: words`On its way`, links };
+    return { over: 0, detail: phrase("On its way"), links };
   },
 
-  async buildClaim(_module, src) {
-    const status = await fetchLzMessageStatus(src.hash);
+  async buildClaim(module, src) {
+    const status = await fetchLzMessageStatus(src.hash, module.context?.signal);
     const scan = `https://layerzeroscan.com/tx/${src.hash}`;
     if (status === "FAILED" || status === "PAYLOAD_STORED") {
       throw new ErrorException(

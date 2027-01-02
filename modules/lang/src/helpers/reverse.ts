@@ -1,5 +1,5 @@
 import { defineHelper, ErrorException } from "@evmcrispr/sdk";
-import { OP_SELECTORS, opReadParam } from "@evmcrispr/sdk/onchain";
+import { liveArray, OP_SELECTORS, opReadParam } from "@evmcrispr/sdk/onchain";
 import {
   arrayValuesParam,
   canonicalArgSpec,
@@ -10,12 +10,12 @@ import {
 import type Lang from "..";
 import { arrayArg } from "../utils/genericCollections";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "reverse",
   description: "Reverse the order of an array's elements.",
   returnType: "array",
   args: [{ name: "arr", type: "array", description: "Source array" }],
-  async run(_, { arr }) {
+  async run(_: Lang, { arr }) {
     return [...arr].reverse();
   },
   compile: async (ctx, node) => {
@@ -41,11 +41,9 @@ export default defineHelper<Lang>({
       );
     const payload = array.words!;
     const elemType = array.element.type;
-    return {
-      kind: "call",
-      param: opReadParam(ctx, OP_SELECTORS.reverseWords, [payload]),
-      cat: "Bytes",
-      collection: { element: { type: elemType }, transport: "words" },
-    };
+    return liveArray(opReadParam(ctx, OP_SELECTORS.reverseWords, [payload]), {
+      element: { type: elemType },
+      transport: "words",
+    });
   },
 });

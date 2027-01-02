@@ -23,7 +23,7 @@ function resolveImportKind(
   return undefined;
 }
 
-export default defineCommand<Std>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -57,7 +57,24 @@ export default defineCommand<Std>({
         'ipfs://<cid> of an external EVML module file whose def module name matches the load line (rename with name>alias); for encrypted share links, append the link key and quote: "ipfs://<cid>#<key>"',
     },
   ],
-  async run(module, { moduleName: rawName, imports }, { opts, interpreters }) {
+  async run(
+    module: Std,
+    { moduleName: rawNameArg, imports },
+    { opts, interpreters, node },
+  ) {
+    const rawName = String(rawNameArg);
+
+    // A module is part of the script: which one is read with the text, never
+    // computed while it runs.
+    const from = node.opts.find((opt) => opt.name === "from")?.value;
+    if (
+      from &&
+      from.type !== NodeType.StringLiteral &&
+      from.type !== NodeType.Bareword
+    )
+      throw new ErrorException(
+        "--from must be written in the script, not computed: load a module with its ipfs:// address",
+      );
     // `name>alias` renames an external module locally (only with --from —
     // registry namespaces are never aliased).
     const parts = String(rawName).split(">");
@@ -67,7 +84,7 @@ export default defineCommand<Std>({
       );
     }
     const [canonical, rename] = parts;
-    if (rename !== undefined && opts.from === undefined) {
+    if (rename !== undefined && opts.from?.value === undefined) {
       throw new ErrorException(
         `module renames (name>alias) are only supported with --from`,
       );
@@ -79,12 +96,12 @@ export default defineCommand<Std>({
     }
 
     let instance: Module;
-    if (opts.from !== undefined) {
+    if (opts.from?.value !== undefined) {
       instance = await loadExternalEvmlModule(
         module,
         canonical,
         moduleName,
-        String(opts.from),
+        String(opts.from?.value),
         interpreters,
       );
     } else {

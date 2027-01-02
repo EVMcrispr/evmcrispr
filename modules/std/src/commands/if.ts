@@ -12,7 +12,7 @@ import {
 import { defaultCompileCtx } from "@evmcrispr/sdk/onchain/compiler";
 import type Std from "..";
 
-export default defineCommand<Std>({
+export default defineCommand({
   smartSupport: {
     kind: "runtime",
     reason:
@@ -40,7 +40,11 @@ export default defineCommand<Std>({
       optional: true,
     },
   ],
-  async run(module, { condition, thenBlock, elseBlock }, { interpreters }) {
+  async run(
+    module: Std,
+    { condition, thenBlock, elseBlock },
+    { interpreters },
+  ) {
     const { interpretNode, actionCallback } = interpreters;
     const blockOpts = { actionCallback };
 
@@ -57,17 +61,18 @@ export default defineCommand<Std>({
       );
       interpreters.batchContext!.hasActions = true;
       const parent = state.condition;
+      const branch = state.branch;
       for (const [block, truth] of [
         [thenBlock, true],
         [elseBlock, false],
       ] as const) {
         if (!block) continue;
         let param = truth
-          ? predicate.operand.param
+          ? predicate.param
           : staticCallParam(
               ctx.core,
               encodeCond(
-                predicate.operand.param,
+                predicate.param,
                 rawParam(toWord(0n)),
                 rawParam(toWord(1n)),
               ),
@@ -75,7 +80,7 @@ export default defineCommand<Std>({
         if (parent)
           param = staticCallParam(
             ctx.core,
-            encodeCond(parent.operand.param, param, rawParam(toWord(0n))),
+            encodeCond(parent.param, param, rawParam(toWord(0n))),
           );
         state.condition = runtimeValue(
           param,
@@ -83,11 +88,13 @@ export default defineCommand<Std>({
           condition.batchId,
         );
         module.bindingsManager.enterScope();
+        state.branch = module.bindingsManager.depth;
         try {
           await interpretNode(block as BlockExpressionNode, blockOpts);
         } finally {
           module.bindingsManager.exitScope();
           state.condition = parent;
+          state.branch = branch;
         }
       }
       return;

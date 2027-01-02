@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { DELAY_MASTERCOPIES } from "../addresses";
 import {
@@ -9,7 +9,7 @@ import {
   toBigInt,
 } from "../utils";
 
-export default defineCommand<Safe>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -21,12 +21,14 @@ export default defineCommand<Safe>({
   args: [
     {
       name: "cooldown",
+      explicitZero: true,
       type: "number",
       description:
         "Time a queued transaction must wait before execution, in time units (e.g. 1d)",
     },
     {
       name: "expiration",
+      explicitZero: true,
       type: "number",
       optional: true,
       description:
@@ -36,11 +38,12 @@ export default defineCommand<Safe>({
   opts: [
     {
       name: "salt",
+      exactInteger: true,
       type: "number",
       description: "Deployment salt nonce (defaults to 0)",
     },
   ],
-  async run(module, { cooldown, expiration }, { opts, report }) {
+  async run(module: Safe, { cooldown, expiration }, { opts, report }) {
     const safe = await module.resolveSafe();
     const salt = opts.salt !== undefined ? toBigInt(opts.salt) : 0n;
     const mastercopy = await pickDeployedMastercopy(
@@ -62,7 +65,7 @@ export default defineCommand<Safe>({
 
     const delay = predictZodiacModuleAddress(mastercopy, initializer, salt);
 
-    report.note(words`Installing Delay modifier at ${delay}`);
+    report.note(phrase("Installing Delay modifier at $delay", { delay }));
 
     return report
       .task("Install the Delay modifier")

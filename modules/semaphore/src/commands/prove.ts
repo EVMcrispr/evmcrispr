@@ -9,7 +9,8 @@ import {
   defineCommand,
   downloadProgress,
   ErrorException,
-  words,
+  phrase,
+  text,
 } from "@evmcrispr/sdk";
 import type Semaphore from "..";
 import { getGroupMembers } from "../utils/members";
@@ -22,7 +23,7 @@ import {
 } from "../utils/proof";
 import { parseGroupId, readSemaphore } from "../utils/semaphore";
 
-export default defineCommand<Semaphore>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -63,8 +64,8 @@ export default defineCommand<Semaphore>({
         "Identity commitment to prove with (default: the only identity of this session)",
     },
   ],
-  async run(module, { variable }, { opts, report }) {
-    const missing = ["group", "message", "scope"].filter(
+  async run(module: Semaphore, { variable }, { opts, report }) {
+    const missing = (["group", "message", "scope"] as const).filter(
       (name) => opts[name] === undefined,
     );
     if (missing.length) {
@@ -82,7 +83,7 @@ export default defineCommand<Semaphore>({
     );
 
     const task = report
-      .task(words`Prove membership of group ${groupId}`)
+      .task(phrase("Prove membership of group $group", { group: groupId }))
       .plan([
         { title: "read the group" },
         { title: "fetch the circuit" },
@@ -177,14 +178,16 @@ export default defineCommand<Semaphore>({
 
     module.setVariable(
       variable,
-      buildProofJson({
-        merkleTreeDepth: BigInt(depth),
-        merkleTreeRoot: BigInt(publicSignals[0]),
-        nullifier: BigInt(publicSignals[1]),
-        message: rawMessage,
-        scope: rawScope,
-        points: packPoints(proof),
-      }),
+      text(
+        buildProofJson({
+          merkleTreeDepth: BigInt(depth),
+          merkleTreeRoot: BigInt(publicSignals[0]),
+          nullifier: BigInt(publicSignals[1]),
+          message: rawMessage,
+          scope: rawScope,
+          points: packPoints(proof),
+        }),
+      ),
     );
     task.done("Membership proof generated");
   },

@@ -1,8 +1,8 @@
-import { defineHelper } from "@evmcrispr/sdk";
+import { bytes, defineHelper } from "@evmcrispr/sdk";
 import type Ens from "..";
 import { encodeContenthash } from "../utils";
 
-export default defineHelper<Ens>({
+export default defineHelper({
   name: "contenthash",
   description: "Encode a content hash (ipfs, ipns, skynet) for ENS records.",
   returnType: "bytes",
@@ -13,7 +13,7 @@ export default defineHelper<Ens>({
       description: 'Content hash (e.g. "ipfs:Qm...")',
     },
   ],
-  async run(_, { input }) {
-    return encodeContenthash(input);
+  async run(_: Ens, { input: { value: input } }) {
+    return bytes(encodeContenthash(input));
   },
 });

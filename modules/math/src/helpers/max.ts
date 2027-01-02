@@ -2,9 +2,9 @@ import { defineHelper } from "@evmcrispr/sdk";
 import { arithCombine } from "@evmcrispr/sdk/onchain";
 import { variadicOperands } from "@evmcrispr/sdk/onchain/compiler";
 import type MathModule from "..";
-import { numericValues } from "../utils";
+import { extreme } from "../utils";
 
-export default defineHelper<MathModule>({
+export default defineHelper({
   name: "max",
   description: "Maximum of two or more values.",
   compileDescription:
@@ -19,9 +19,8 @@ export default defineHelper<MathModule>({
       description: "Two or more numeric operands (or one array of them)",
     },
   ],
-  async run(_module, { values }) {
-    const nums = numericValues(values, "max");
-    return nums.reduce((acc, v) => (v.gt(acc) ? v : acc));
+  async run(_module: MathModule, { values }) {
+    return extreme(values, "max");
   },
   compile: async (ctx, node) => {
     const operands = await variadicOperands(ctx, node, "max!");

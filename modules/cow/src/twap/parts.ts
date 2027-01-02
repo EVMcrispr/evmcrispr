@@ -2,7 +2,7 @@ import { ErrorException } from "@evmcrispr/sdk";
 import type { Hex } from "viem";
 import { concatHex, hashTypedData, isHex, size, sliceHex, toHex } from "viem";
 import { buildOrderTypedData, type CowOrder } from "../order/api";
-import { decodeSchedule } from "./cow";
+import { decodeSchedule, windowEnd } from "./cow";
 import type { TwapReference } from "./types";
 
 export function partOrder(
@@ -13,7 +13,7 @@ export function partOrder(
   const s = decodeSchedule(ref.params);
   if (index < 0n || index >= s.n || start === 0n)
     throw new ErrorException("Invalid TWAP part index/start");
-  const validTo = start + index * s.t + (s.span || s.t) - 1n;
+  const validTo = windowEnd(start, s, index) - 1n;
   if (validTo > 0xffffffffn)
     throw new ErrorException("TWAP part expiry exceeds uint32");
   return {

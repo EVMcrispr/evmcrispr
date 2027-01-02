@@ -1,10 +1,16 @@
-import { defineCommand, fieldItem, words } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  fieldItem,
+  phrase,
+  tokenAmount,
+  unwrap,
+} from "@evmcrispr/sdk";
 import { parseAmountOrMax } from "@evmcrispr/sdk/onchain";
 import type Lending from "..";
 import { resolveAdapter } from "../adapters/registry";
 import { rejectNative } from "../utils/amounts";
 
-export default defineCommand<Lending>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "withdraw",
   description:
@@ -42,22 +48,32 @@ export default defineCommand<Lending>({
   completions: {
     amount: () => [fieldItem("max")],
   },
-  async run(module, { amount, token }, { opts, report }) {
+  async run(
+    module: Lending,
+    { amount, token: { value: token } },
+    { opts, report, interpreters },
+  ) {
     rejectNative(token);
     const parsed = parseAmountOrMax(amount, module);
     const chainId = await module.getChainId();
     const from = await module.getSender();
-    const adapter = await resolveAdapter(module, opts.using);
+    const adapter = await resolveAdapter(module, opts.using?.toString());
     const plan = await adapter.buildWithdraw(module, {
       chainId,
       token,
       amount: parsed,
       from,
       onBehalfOf: from,
-      to: opts.to ?? from,
+      to: unwrap(opts.to) ?? from,
+      batched: !!interpreters.batchContext,
     });
     return report
-      .task(words`Withdraw ${words.amount(token, parsed)} from ${adapter.name}`)
+      .task(
+        phrase("Withdraw $amount from $protocol", {
+          amount: tokenAmount(token, parsed),
+          protocol: adapter.name,
+        }),
+      )
       .send("withdraw", plan.actions, { noun: "withdrawal" });
   },
 });

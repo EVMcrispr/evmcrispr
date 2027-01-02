@@ -1,9 +1,19 @@
 import { describe, it } from "bun:test";
 import { expect } from "@evmcrispr/test-utils";
 import { size } from "viem";
-import { cloneInitCode } from "../../src/utils";
+import { BEACON_SLOT, cloneInitCode, readSlotAddress } from "../../src/utils";
 
 const TARGET = "0x9C58BAcC331c9aa871AFD802DB6379a98e80CEdb" as const;
+
+describe("Proxies > readSlotAddress", () => {
+  it("ignores an empty word or a word with data outside the address", async () => {
+    for (const word of ["0x", `0x${"ff".repeat(12)}${TARGET.slice(2)}`]) {
+      const client = { getStorageAt: async () => word } as never;
+      expect(await readSlotAddress(client, TARGET, BEACON_SLOT)).to.be
+        .undefined;
+    }
+  });
+});
 
 describe("Proxies > unit > cloneInitCode", () => {
   it("assembles the ERC-1167 creation bytecode", () => {

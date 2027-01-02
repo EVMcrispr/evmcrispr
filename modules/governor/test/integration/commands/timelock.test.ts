@@ -72,6 +72,11 @@ describeCommand("timelock-schedule", {
   ],
   errorCases: [
     {
+      name: "does not round a calculated delay down to immediate execution",
+      script: `governor:timelock-schedule ${TIMELOCK} @num(1 / 2) ${BLOCK}`,
+      error: "<delay> must not round to zero",
+    },
+    {
       name: "should fail on an empty block",
       script: `governor:timelock-schedule ${TIMELOCK} 86400 (
 )`,

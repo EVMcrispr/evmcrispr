@@ -1,20 +1,28 @@
-import type { Param, TransactionAction } from "@evmcrispr/sdk";
+import type { TransactionAction, Value } from "@evmcrispr/sdk";
 import {
+  address,
+  applyTransactionOptions,
   chainLabel,
+  chainName,
+  constructorInputs,
   defineCommand,
   ErrorException,
   encodeAction,
   encodeConstructorParams,
   fetchContractCreation,
   hasEtherscanAccess,
+  phrase,
   resolveChainId,
-  words,
+  transactionFeeOpts,
+  transactionValue,
+  unwrap,
+  wholeBytes,
 } from "@evmcrispr/sdk";
 import {
   getSmartCompileContext,
   hasRuntimeValue,
   isRuntimeValue,
-  type RuntimeValue,
+  type Live,
   smartAbiParameters,
   smartRawAction,
   smartRead,
@@ -28,8 +36,6 @@ import {
   isHex,
   keccak256,
   pad,
-  parseAbiItem,
-  size,
   slice,
   zeroAddress,
 } from "viem";
@@ -43,7 +49,7 @@ const CREATE3_PROXY_INITCODE =
 const CREATE3_PROXY_INITCODE_HASH = keccak256(CREATE3_PROXY_INITCODE);
 const ZERO_ADDR_BYTES20 = pad("0x", { size: 20 });
 
-export default defineCommand<Contracts>({
+export default defineCommand({
   smartSupport: {
     kind: "runtime",
     reason:
@@ -128,17 +134,7 @@ export default defineCommand<Contracts>({
       type: "number",
       description: "ETH to send with the deployment (in wei)",
     },
-    { name: "gas", type: "number", description: "Gas limit" },
-    {
-      name: "max-fee-per-gas",
-      type: "number",
-      description: "Max fee per gas (EIP-1559)",
-    },
-    {
-      name: "max-priority-fee-per-gas",
-      type: "number",
-      description: "Max priority fee per gas (EIP-1559)",
-    },
+    ...transactionFeeOpts,
     {
       name: "nonce",
       type: "number",
@@ -146,15 +142,15 @@ export default defineCommand<Contracts>({
         "Transaction nonce override. For plain CREATE deployments it also pins the predicted contract address.",
     },
   ],
-  async run(module, { variable, bytecode: code }, { opts, report }) {
+  async run(module: Contracts, { variable, bytecode: code }, { opts, report }) {
     const bytecode = Array.isArray(code)
       ? parseCompilation("deploy: <bytecode>", code)[0]
-      : code;
+      : unwrap(code);
     const ctorSig = Object.hasOwn(opts, "constructor")
       ? // biome-ignore lint/complexity/useLiteralKeys: dot access resolves to Object.prototype.constructor (Function)
-        (opts["constructor"] as string | undefined)
+        (opts["constructor"]?.value as string | undefined)
       : undefined;
-    const ctorArgs = opts["constructor-args"] as Param[] | undefined;
+    const ctorArgs = opts["constructor-args"] as Value[] | undefined;
 
     if (ctorSig && !ctorArgs) {
       throw new ErrorException(
@@ -166,21 +162,21 @@ export default defineCommand<Contracts>({
         "deploy --constructor-args requires --constructor",
       );
     }
-    if (opts.create2 && opts.create3) {
+    if (opts.create2?.value && opts.create3?.value) {
       throw new ErrorException(
         "deploy: --create2 and --create3 are mutually exclusive",
       );
     }
-    if (opts.via && !opts.create2 && !opts.create3) {
+    if (opts.via?.value && !opts.create2?.value && !opts.create3?.value) {
       throw new ErrorException("deploy: --via requires --create2 or --create3");
     }
 
-    const mirrorChainOptRaw = opts["mirror-chain"];
+    const mirrorChainOptRaw = opts["mirror-chain"]?.toString();
     const mirrorChainOpt =
       mirrorChainOptRaw === undefined
         ? undefined
         : resolveChainId(mirrorChainOptRaw);
-    const mirrorAddressOpt = opts["mirror-address"] as
+    const mirrorAddressOpt = opts["mirror-address"]?.value as
       | `0x${string}`
       | undefined;
     const isMirror =
@@ -207,11 +203,11 @@ export default defineCommand<Contracts>({
       );
     }
 
-    if (hasRuntimeValue([bytecode, ctorArgs]) && !opts.create3)
+    if (hasRuntimeValue([bytecode, ctorArgs]) && !opts.create3?.value)
       throw new ErrorException(
         "runtime initialization inputs require --create3; CREATE2 predicts its address from the init code",
       );
-    let initCode: `0x${string}` | RuntimeValue;
+    let initCode: `0x${string}` | Live;
 
     if (isMirror) {
       if (!hasEtherscanAccess()) {
@@ -225,7 +221,10 @@ export default defineCommand<Contracts>({
       const mirrorAddress = getAddress(mirrorAddressOpt as `0x${string}`);
 
       report.busy(
-        words`Fetching the creation bytecode of ${mirrorAddress} on ${words.chain(mirrorChain)}`,
+        phrase("Fetching the creation bytecode of $address on $chain", {
+          address: mirrorAddress,
+          chain: chainName(mirrorChain),
+        }),
       );
       const creation = await fetchContractCreation(mirrorChain, mirrorAddress);
       if (!creation) {
@@ -239,21 +238,19 @@ export default defineCommand<Contracts>({
           `deploy: Etherscan did not return creationBytecode for ${chainLabel(mirrorChain)} address ${mirrorAddress}`,
         );
       }
-      initCode = fetched as `0x${string}`;
+      initCode = wholeBytes(fetched);
     } else {
-      initCode = bytecode as `0x${string}` | RuntimeValue;
+      initCode = bytecode as `0x${string}` | Live;
+      if (!isRuntimeValue(initCode)) {
+        wholeBytes(initCode);
+        if (initCode === "0x")
+          throw new ErrorException("deploy: bytecode must be non-empty");
+      }
       if (ctorSig) {
         if (hasRuntimeValue([initCode, ctorArgs])) {
-          const constructorAbi = parseAbiItem(ctorSig);
-          if (constructorAbi.type !== "constructor")
-            throw new ErrorException("expected a constructor signature");
-          if (constructorAbi.inputs.length !== ctorArgs!.length)
-            throw new ErrorException(
-              "constructor argument count does not match signature",
-            );
           const encoded = smartAbiParameters(
             module,
-            constructorAbi.inputs,
+            constructorInputs(ctorSig, ctorArgs!.length),
             ctorArgs!,
           );
           const ctx = getSmartCompileContext(module)!;
@@ -272,16 +269,17 @@ export default defineCommand<Contracts>({
     }
 
     const from =
-      (opts.from as `0x${string}` | undefined) ??
-      (await module.getConnectedAccount());
+      (opts.from?.value as `0x${string}` | undefined) ??
+      (await module.getSender());
 
+    const value = transactionValue(opts.value);
     let action: TransactionAction;
-    let predicted: `0x${string}`;
+    let predicted: `0x${string}` | undefined;
 
-    if (opts.create2) {
-      const salt = pad(opts.create2 as `0x${string}`, { size: 32 });
+    if (opts.create2?.value) {
+      const salt = pad(opts.create2?.value as `0x${string}`, { size: 32 });
       const factory =
-        (opts.via as `0x${string}` | undefined) ??
+        (opts.via?.value as `0x${string}` | undefined) ??
         (ARACHNID_CREATE2 as `0x${string}`);
       predicted = getContractAddress({
         opcode: "CREATE2",
@@ -290,13 +288,14 @@ export default defineCommand<Contracts>({
         bytecode: initCode as `0x${string}`,
       });
       const data = concatHex([salt, initCode as `0x${string}`]);
-      action = isRuntimeValue(opts.value)
-        ? { ...smartRawAction(factory, data, opts.value), from }
+      action = isRuntimeValue(value)
+        ? { ...smartRawAction(factory, data, value), from }
         : { to: factory, data, from };
-    } else if (opts.create3) {
-      const salt = pad(opts.create3 as `0x${string}`, { size: 32 });
+    } else if (opts.create3?.value) {
+      const salt = pad(opts.create3?.value as `0x${string}`, { size: 32 });
       const factory =
-        (opts.via as `0x${string}` | undefined) ?? (CREATEX as `0x${string}`);
+        (opts.via?.value as `0x${string}` | undefined) ??
+        (CREATEX as `0x${string}`);
 
       // Reject CreateX-style permissioned salts so client-side prediction stays
       // deterministic. See CreateX `_guard` logic:
@@ -330,52 +329,33 @@ export default defineCommand<Contracts>({
         factory,
         "deployCreate3(bytes32,bytes) returns (address)",
         [salt, initCode],
-        {
-          from,
-          value:
-            opts.value === undefined
-              ? undefined
-              : isRuntimeValue(opts.value)
-                ? opts.value
-                : BigInt(opts.value),
-        },
+        { from, value },
       );
     } else {
-      predicted = await module.reserveNextAddress(
-        from,
-        opts.nonce !== undefined ? { nonce: BigInt(opts.nonce) } : {},
-      );
       action = { data: initCode as `0x${string}`, from };
     }
 
-    if (opts.value !== undefined && !isRuntimeValue(opts.value)) {
-      action.value = BigInt(opts.value);
-    }
-    if (opts.gas !== undefined) {
-      action.gas = BigInt(opts.gas);
-    }
-    if (opts["max-fee-per-gas"] !== undefined) {
-      action.maxFeePerGas = BigInt(opts["max-fee-per-gas"]);
-    }
-    if (opts["max-priority-fee-per-gas"] !== undefined) {
-      action.maxPriorityFeePerGas = BigInt(opts["max-priority-fee-per-gas"]);
-    }
-    if (opts.nonce !== undefined) {
-      action.nonce = Number(opts.nonce);
-    }
+    if (value !== undefined && !isRuntimeValue(value)) action.value = value;
+    applyTransactionOptions(action, opts);
 
-    if (!isRuntimeValue(initCode) && size(initCode) === 0) {
-      throw new ErrorException("deploy: bytecode must be non-empty");
+    // A script can catch a refusal and deploy again. Only reserve the
+    // CREATE nonce after all options and the creation code have passed.
+    if (predicted === undefined) {
+      predicted = await module.reserveNextAddress(
+        from,
+        action.nonce === undefined ? {} : { nonce: BigInt(action.nonce) },
+      );
+      action.expectedContractAddress = predicted;
     }
 
     if (predicted === zeroAddress) {
       throw new ErrorException("deploy: predicted address is zero");
     }
 
-    module.setVariable(variable, predicted);
+    module.setVariable(variable, address(predicted));
 
     return report
-      .task(words`Deploy a contract at ${predicted}`)
+      .task(phrase("Deploy a contract at $address", { address: predicted }))
       .send("deploy the contract", action, { noun: "deployment" });
   },
 });

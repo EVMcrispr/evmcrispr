@@ -77,8 +77,12 @@ exec $token "transfer(address,uint256)" @me 1e18
 - **CREATE** (default): the EVM derives the address from `(sender, nonce)`. The
   sender is the acting account: the connected one, or the account of an
   enclosing `switch --as <address> ( … )` or `sim:fork --as <address>`. The
-  command uses an internal per-script nonce counter so multiple deploys in the
-  same script chain correctly.
+  command accounts for earlier deployments and individual transactions
+  prepared for that sender on that chain. A wallet batch can use a separate
+  account or nonce scheme. Check the sender's nonce again after a batch.
+  If a mined receipt reports a different address, the script stops before
+  using the prediction. The deployment has already happened. Check its
+  receipt before retrying.
 - **CREATE2** (`--create2 <salt>`): tx is sent to a CREATE2 factory with calldata
   `salt(32) || initCode`. The default factory is the Arachnid deterministic
   deployer at `0x4e59b44847b379578588920ca78fbf26c0b4956c`. The predicted address
@@ -92,7 +96,8 @@ exec $token "transfer(address,uint256)" @me 1e18
 - **Mirror** (`--mirror-address <addr> [--mirror-chain <id>]`): fetches the
   original creation bytecode of an existing deployment from Etherscan V2's
   `getcontractcreation` endpoint and uses it as the init code for this
-  deployment. The fetched bytecode already includes the original ABI-encoded
+  deployment. The explorer must return one record naming the requested
+  address. The fetched bytecode already includes the original ABI-encoded
   constructor arguments, so `--constructor` / `--constructor-args` are not
   allowed in this mode. Combine with `--create2` / `--create3` to pin the
   cloned contract to a deterministic address. Needs access to

@@ -1,4 +1,3 @@
-import type { Address } from "@evmcrispr/sdk";
 import {
   chainLabel,
   classifyAddress,
@@ -6,11 +5,13 @@ import {
   defineHelper,
   ErrorException,
   resolveChainId,
+  text,
 } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 import type Contracts from "..";
 import { renderAccountSummary } from "../utils/renderAccountSummary";
 
-export default defineHelper<Contracts>({
+export default defineHelper({
   name: "account",
   batchable: false,
   experimental: true,
@@ -26,7 +27,12 @@ export default defineHelper<Contracts>({
       description: "Chain to look on (default: current chain)",
     },
   ],
-  async run(module, { address, chain }) {
+  async run(
+    module: Contracts,
+    { address: { value: address }, chain: chainArg },
+  ) {
+    const chain = chainArg?.toString();
+
     const chainId =
       chain !== undefined ? resolveChainId(chain) : await module.getChainId();
     const client = await clientFor(module, chainId);
@@ -38,6 +44,6 @@ export default defineHelper<Contracts>({
       throw new ErrorException(
         `${chainLabel(chainId)} did not answer what ${address} is, try again`,
       );
-    return renderAccountSummary(info, chainId);
+    return text(renderAccountSummary(info, chainId));
   },
 });

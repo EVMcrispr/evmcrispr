@@ -3,7 +3,9 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
+  tokenAmount,
+  unwrap,
 } from "@evmcrispr/sdk";
 import {
   assertSmartComparison,
@@ -21,10 +23,10 @@ import { vestingSchedulerAbi } from "../abis";
 import { VESTING_SCHEDULER_V3 } from "../addresses";
 import { buildOperatorGrantActions, PERM_FULL } from "../utils/acl";
 import { requireCore, requirePeripheral } from "../utils/protocol";
-import { parseDuration } from "../utils/rate";
+import { INT96_MAX, parseDuration } from "../utils/rate";
 import { resolveSuperToken } from "../utils/supertoken";
 
-export default defineCommand<Superfluid>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "vest",
   primaryCall: -1,
@@ -48,6 +50,7 @@ export default defineCommand<Superfluid>({
       name: "receiver",
       type: "address",
       runtime: true,
+      snapshot: true,
       description: "Vesting receiver",
     },
     { name: "over", type: "keyword" },
@@ -63,6 +66,7 @@ export default defineCommand<Superfluid>({
       name: "start",
       type: "number",
       runtime: true,
+      snapshot: true,
       description: "Unix timestamp at which vesting starts (defaults to now)",
     },
     {
@@ -75,6 +79,7 @@ export default defineCommand<Superfluid>({
     {
       name: "claimable-for",
       runtime: true,
+      snapshot: true,
       type: "number",
       description:
         "Make the schedule claimable: the receiver must claim within this period after the start or it never begins",
@@ -85,7 +90,14 @@ export default defineCommand<Superfluid>({
       description: "Skip the automatic permission grant and allowance actions",
     },
   ],
-  async run(module, { amount, token, receiver, duration }, { opts, report }) {
+  async run(
+    module: Superfluid,
+    { amount, token: tokenArg, receiver: receiverArg, duration },
+    { opts, report },
+  ) {
+    const token = String(tokenArg);
+    const receiver = unwrap(receiverArg);
+
     const chainId = await requireCore(module);
     const scheduler = requirePeripheral(
       VESTING_SCHEDULER_V3,
@@ -129,6 +141,13 @@ export default defineCommand<Superfluid>({
       );
     }
 
+    await assertSmartComparison(
+      module,
+      flowRate,
+      "<=",
+      INT96_MAX,
+      "Vesting exceeds the maximum flow rate (int96)",
+    );
     const account = await module.getSender();
     const actions: Action[] = [];
 
@@ -189,7 +208,7 @@ export default defineCommand<Superfluid>({
       ),
     );
     return report
-      .task(words`Vest ${words.amount(superToken, total)}`)
+      .task(phrase("Vest $amount", { amount: tokenAmount(superToken, total) }))
       .send("create the schedule", actions, { noun: "schedule" });
   },
 });

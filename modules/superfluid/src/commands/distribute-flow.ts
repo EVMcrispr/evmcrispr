@@ -1,12 +1,12 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase, unwrap } from "@evmcrispr/sdk";
 import type Superfluid from "..";
 import { GDA_FORWARDER } from "../addresses";
+import { rateText } from "../utils/phrases";
 import { requireCore } from "../utils/protocol";
 import { parseFlowRateOrZero } from "../utils/rate";
 import { resolveSuperToken } from "../utils/supertoken";
-import { rateText } from "../utils/words";
 
-export default defineCommand<Superfluid>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "distribute-flow",
   description:
@@ -15,6 +15,7 @@ export default defineCommand<Superfluid>({
     {
       name: "rate",
       type: "number",
+      explicitZero: true,
       runtime: true,
       description:
         "Flow rate in wei per second (e.g. 1000e18/mo), or 0 to stop",
@@ -41,15 +42,25 @@ export default defineCommand<Superfluid>({
         "Distributor account (defaults to the connected account; pools only accept third-party distributors when created with --open-distribution)",
     },
   ],
-  async run(module, { rate, token, pool }, { opts, report }) {
+  async run(
+    module: Superfluid,
+    { rate, token: tokenArg, pool: poolArg },
+    { opts, report },
+  ) {
+    const token = String(tokenArg);
+    const pool = unwrap(poolArg);
+
     await requireCore(module);
     const superToken = await resolveSuperToken(module, token);
     const flowRate = parseFlowRateOrZero(rate, "<rate>", module);
     const account = await module.getSender();
-    const from = opts.from ?? account;
+    const from = unwrap(opts.from) ?? account;
     return report
       .task(
-        words`Distribute ${rateText(superToken, flowRate)} to the pool ${pool}`,
+        phrase("Distribute $rate to the pool $pool", {
+          rate: rateText(superToken, flowRate),
+          pool,
+        }),
       )
       .send(
         "distribute",

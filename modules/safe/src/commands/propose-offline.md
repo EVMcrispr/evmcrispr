@@ -43,6 +43,14 @@ A command block is prepared at the Safe's next nonce: the on-chain one, after
 the [safe:execute](execute.md) transactions the script already collected. So
 it can sit in a batch between two executions, and be executed there.
 
+Set `--nonce` on `safe:propose-offline` itself. The Safe makes every call in
+the block. An inner call cannot choose another sender or set its own nonce,
+gas limit or gas fees.
+
+In typed data and Safe JSON, use whole JSON numbers up to
+`9007199254740991`. Quote larger integers as decimal strings.
+Fractional numbers and exponent notation are rejected.
+
 The Safe commands are named after where their result goes: the Safe
 Transaction Service (`propose`, `confirm`), a variable holding JSON
 (`propose-offline`, `confirm-offline`), or the chain (`confirm-onchain`,

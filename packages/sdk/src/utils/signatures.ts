@@ -1,5 +1,6 @@
 import type { Abi, AbiFunction } from "viem";
-import { toFunctionSelector } from "viem";
+import { parseAbiItem, toFunctionSelector, toFunctionSignature } from "viem";
+import { fetchInTime } from "./fetchInTime";
 
 const OPENCHAIN_LOOKUP =
   "https://api.openchain.xyz/signature-database/v1/lookup";
@@ -16,17 +17,35 @@ const signatureCache = new Map<string, string | null>();
 export async function lookupFunctionSignature(
   selector: string,
 ): Promise<string | null> {
+  if (!/^0x[0-9a-f]{8}$/i.test(selector)) return null;
+  selector = selector.toLowerCase();
   const cached = signatureCache.get(selector);
   if (cached !== undefined) return cached;
   try {
-    const res = await fetch(
+    const res = await fetchInTime(
       `${OPENCHAIN_LOOKUP}?function=${selector}&filter=true`,
     );
     if (!res.ok) return null;
     const json = (await res.json()) as {
       result?: { function?: Record<string, { name: string }[] | null> };
     };
-    const signature = json.result?.function?.[selector]?.[0]?.name ?? null;
+    const matches = json.result?.function?.[selector];
+    if (matches === null || (Array.isArray(matches) && matches.length === 0)) {
+      signatureCache.set(selector, null);
+      return null;
+    }
+    // Missing results can be a service error. Never choose between
+    // several names, or cache a label for a different selector.
+    if (!Array.isArray(matches) || matches.length !== 1) return null;
+    const signature = matches[0]?.name;
+    if (typeof signature !== "string") return null;
+    const fn = parseAbiItem(`function ${signature}`);
+    if (
+      fn.type !== "function" ||
+      toFunctionSignature(fn) !== signature ||
+      toFunctionSelector(fn) !== selector
+    )
+      return null;
     signatureCache.set(selector, signature);
     return signature;
   } catch {
@@ -41,9 +60,9 @@ export function findAbiFunctionBySelector(
   selector: string,
 ): AbiFunction | undefined {
   return abi.find((entry): entry is AbiFunction => {
-    if (entry.type !== "function") return false;
+    if (entry?.type !== "function") return false;
     try {
-      return toFunctionSelector(entry) === selector;
+      return toFunctionSelector(entry) === selector.toLowerCase();
     } catch {
       return false;
     }

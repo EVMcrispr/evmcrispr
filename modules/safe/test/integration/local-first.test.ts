@@ -300,6 +300,52 @@ for (const [version, singletonArtifact, proxyArtifact, handlerArtifact] of [
           )
           .execute(wallets[2], { prepareChains: false }),
       ).rejects.toThrow("ExecutionFailure");
+
+      // The inner execTransaction returns false without reverting. Its
+      // caller therefore emits ExecutionSuccess for the outer Safe.
+      const outer = await makeSafe([accounts[2].address], 1n);
+      const inner = await makeSafe([accounts[0].address], 1n);
+      const nested = transactionSignable(anvil.id, inner, {
+        ...failedTx,
+        to: inner,
+        nonce: 0n,
+      });
+      const nestedSigned = await mergeSafeSignables(nested, [
+        await accounts[0].signTypedData(signableTypedData(nested)),
+      ]);
+      const input = JSON.stringify(stringifySafeTransaction(nestedSigned));
+      await expect(
+        tag
+          .script(`load safe
+safe:execute ${outer} (
+  safe:execute ${inner} ${input} --allow-change-threshold-to 0
+)`)
+          .execute(wallets[2], { prepareChains: false }),
+      ).rejects.toThrow("ExecutionFailure");
+      for (const address of [outer, inner])
+        expect(
+          await client.readContract({ address, abi, functionName: "nonce" }),
+        ).toBe(1n);
+
+      const next = transactionSignable(
+        anvil.id,
+        inner,
+        buildSafeTx([{ to: accounts[2].address }], 1n),
+      );
+      const authorized = await mergeSafeSignables(next, [
+        await accounts[0].signTypedData(signableTypedData(next)),
+      ]);
+      await tag
+        .script(`load safe
+safe:execute ${outer} (
+  safe:execute ${inner} ${JSON.stringify(stringifySafeTransaction(authorized))}
+)`)
+        .execute(wallets[2], { prepareChains: false });
+      for (const address of [outer, inner])
+        expect(
+          await client.readContract({ address, abi, functionName: "nonce" }),
+        ).toBe(2n);
+
       const original = transactionSignable(
         anvil.id,
         approvalsSafe,

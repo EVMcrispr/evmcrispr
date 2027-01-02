@@ -32,8 +32,14 @@ token:permit <amount> <token> <for> <spender>
 The command reads the token nonce and EIP-712 domain, asks the connected
 wallet for a typed-data signature, and encodes the resulting
 `permit(owner, spender, value, deadline, v, r, s)` call. The signature only
-covers the connected account as owner, so the encoded call can be submitted
-by anyone — including inside a batch executed by another account.
+covers the connected account as owner. Anyone can submit the signed call.
+Run `token:permit` directly so the command can ask the wallet to sign.
+
+The amount and deadline must fit in a `uint256`. The command checks the
+deadline against the chain clock before and after signing. It verifies
+the signature against the owner and checks the nonce again before
+submitting the permit. A signed permit may remain usable even if you
+cancel the submission.
 
 Only standard EIP-2612 permits are supported; tokens with nonstandard permit
 signatures (e.g. DAI-style `allowed` permits) are rejected.

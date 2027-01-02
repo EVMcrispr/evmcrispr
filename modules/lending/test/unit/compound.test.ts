@@ -24,8 +24,7 @@ const UNLISTED = "0x4F2083f5fBede34C2714aFfb3105539775f7FE64";
 const ME = "0x1234567890AbcdEF1234567890aBcdef12345678";
 const OTHER = "0x64C007ba4Ab6184753Dc1e8E7263E8D06831C5f6";
 
-// Base tokens per comet, mirroring the real mainnet deployments so the
-// module-level base-token cache stays consistent across tests.
+// Base tokens per comet, mirroring the mainnet deployments.
 const BASES: Record<string, Address> = {
   [CUSDC.toLowerCase()]: USDC,
   [CWETH.toLowerCase()]: WETH,
@@ -195,7 +194,9 @@ describe("Lending > compound-v3 > adapter", () => {
     expect(args?.[1]).to.eq(maxUint256);
 
     const toPlan = await compoundV3.buildWithdraw(
-      stubModule(),
+      stubModule((r) =>
+        r.functionName === "balanceOf" ? 100_000_000n : undefined,
+      ),
       req({ to: OTHER }),
     );
     const decoded = decode(toPlan.actions[0]);

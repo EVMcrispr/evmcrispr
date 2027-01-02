@@ -1,15 +1,21 @@
 import {
+  bytes,
   defineHelper,
   ErrorException,
   encodeParams,
   HelperFunctionError,
 } from "@evmcrispr/sdk";
+import { liveRead } from "@evmcrispr/sdk/onchain";
 import type { AbiParameter } from "viem";
 import { parseAbiParameters } from "viem";
 import type Std from "..";
-import { buildStandardEncoding, isLiveNode } from "../utils/abiParts";
+import {
+  buildStandardEncoding,
+  constantEncoding,
+  encodingDescriptor,
+} from "../utils/abiParts";
 
-export default defineHelper<Std>({
+export default defineHelper({
   name: "abi.encode",
   description:
     "ABI-encode values given a comma-separated type list, like Solidity abi.encode.",
@@ -29,7 +35,7 @@ export default defineHelper<Std>({
       rest: true,
     },
   ],
-  async run(_, { types, values }, { node }) {
+  async run(_: Std, { types: { value: types }, values }, { node }) {
     let params: readonly AbiParameter[];
     try {
       params = parseAbiParameters(types) as readonly AbiParameter[];
@@ -38,48 +44,31 @@ export default defineHelper<Std>({
     }
 
     try {
-      return encodeParams(params, values, "abi.encode values");
+      return bytes(encodeParams(params, values, "abi.encode values"));
     } catch (err) {
       throw new HelperFunctionError(node, (err as Error).message);
     }
   },
   compile: async (ctx, node) => {
     const [typesNode, ...valueNodes] = node.args;
-    if (!typesNode || isLiveNode(typesNode)) {
-      throw new ErrorException(
-        "@abi.encode! type list must be a constant string",
-      );
-    }
-    const types = String(await ctx.interpreters.interpretNode(typesNode));
+    const types = await encodingDescriptor(ctx, "abi.encode!", typesNode);
     let params: readonly AbiParameter[];
     try {
       params = parseAbiParameters(types) as readonly AbiParameter[];
     } catch (_err) {
       throw new ErrorException(`@abi.encode! invalid type list: \`${types}\``);
     }
-    if (params.length !== valueNodes.length) {
-      throw new ErrorException(
-        `@abi.encode! expected ${params.length} value(s), got ${valueNodes.length}`,
-      );
-    }
-    if (!valueNodes.some(isLiveNode)) {
-      const values: unknown[] = [];
-      for (const n of valueNodes)
-        values.push(await ctx.interpreters.interpretNode(n));
-      try {
-        return {
-          kind: "const",
-          cat: "Bytes",
-          value: encodeParams(params, values as never, "abi.encode values"),
-        };
-      } catch (err) {
-        throw new ErrorException(`@abi.encode! ${(err as Error).message}`);
-      }
-    }
-    return {
-      kind: "call",
-      param: await buildStandardEncoding(ctx, params, valueNodes),
-      cat: "Bytes",
-    };
+    const fixed = await constantEncoding(
+      ctx,
+      "abi.encode!",
+      params.length,
+      valueNodes,
+      (values) => encodeParams(params, values, "abi.encode values"),
+    );
+    if (fixed) return fixed;
+    return liveRead(
+      await buildStandardEncoding(ctx, params, valueNodes),
+      "bytes",
+    );
   },
 });

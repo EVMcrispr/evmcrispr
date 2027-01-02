@@ -2,7 +2,9 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
+  tokenAmount,
+  unwrap,
 } from "@evmcrispr/sdk";
 import { approvalsFor, parseAmount } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
@@ -10,7 +12,7 @@ import { vaultAsset } from "../erc4626";
 import { isAsyncDepositVault } from "../erc7540";
 import { rejectNative } from "../utils/amounts";
 
-export default defineCommand<Vault>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "deposit",
   primaryCall: -1,
@@ -37,6 +39,7 @@ export default defineCommand<Vault>({
       name: "to",
       type: "address",
       runtime: true,
+      snapshot: true,
       description:
         "Receiver of the minted shares (defaults to the connected account)",
     },
@@ -46,7 +49,11 @@ export default defineCommand<Vault>({
       description: "Skip the automatic allowance check and approve action",
     },
   ],
-  async run(module, { assets, vault }, { opts, report }) {
+  async run(
+    module: Vault,
+    { assets, vault: { value: vault } },
+    { opts, report },
+  ) {
     rejectNative(vault);
     if (await isAsyncDepositVault(module, vault)) {
       throw new ErrorException(
@@ -55,7 +62,7 @@ export default defineCommand<Vault>({
     }
     const amount = parseAmount(assets, module);
     const owner = await module.getSender();
-    const receiver = opts.to ?? owner;
+    const receiver = unwrap(opts.to) ?? owner;
     const asset = await vaultAsset(module, vault);
     const action = encodeAction(
       vault,
@@ -63,7 +70,11 @@ export default defineCommand<Vault>({
       [amount, receiver],
     );
     return report
-      .task(words`Deposit ${words.amount(asset, amount)} into the vault`)
+      .task(
+        phrase("Deposit $amount into the vault", {
+          amount: tokenAmount(asset, amount),
+        }),
+      )
       .send(
         "deposit",
         [

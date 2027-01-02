@@ -3,12 +3,15 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
+  tokenSymbol,
 } from "@evmcrispr/sdk";
 import {
   assertSmartComparison,
+  boundedRuntimeAmount,
   buildApprovalActions,
   getSmartCompileContext,
+  isRuntimeValue,
   parseAmount,
   skipsApproval,
 } from "@evmcrispr/sdk/onchain";
@@ -26,7 +29,7 @@ import {
 /** Far-future default expiry (year ~3000), matching Superfluid's own UI. */
 const DEFAULT_EXPIRY = 32503680000n;
 
-export default defineCommand<Superfluid>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "auto-wrap",
   description:
@@ -42,6 +45,7 @@ export default defineCommand<Superfluid>({
     {
       name: "lower",
       runtime: true,
+      snapshot: true,
       type: "number",
       description:
         "Runway threshold that triggers a wrap, in time units (default 7d; protocol minimum 2d)",
@@ -49,6 +53,7 @@ export default defineCommand<Superfluid>({
     {
       name: "upper",
       runtime: true,
+      snapshot: true,
       type: "number",
       description:
         "Runway to top up to when triggered, in time units (default 14d; protocol minimum 7d)",
@@ -56,6 +61,7 @@ export default defineCommand<Superfluid>({
     {
       name: "expiry",
       runtime: true,
+      snapshot: true,
       type: "number",
       description: "Unix timestamp when the schedule expires (default: never)",
     },
@@ -64,7 +70,7 @@ export default defineCommand<Superfluid>({
       runtime: true,
       type: "number",
       description:
-        "Cap the underlying allowance granted to the wrap strategy (default: unlimited)",
+        "Set the strategy's allowance, lowering an existing one if needed. Defaults to unlimited outside smart blocks. Smart blocks require a finite amount or --no-approve true.",
     },
     {
       name: "no-approve",
@@ -72,7 +78,9 @@ export default defineCommand<Superfluid>({
       description: "Skip the automatic allowance action",
     },
   ],
-  async run(module, { token }, { opts, report }) {
+  async run(module: Superfluid, { token: tokenArg }, { opts, report }) {
+    const token = String(tokenArg);
+
     const chainId = await requireCore(module);
     const manager = requirePeripheral(AUTOWRAP_MANAGER, chainId, "Auto-Wrap");
     const strategy = requirePeripheral(
@@ -103,33 +111,36 @@ export default defineCommand<Superfluid>({
       lower,
       "--upper must be greater than --lower",
     );
-    if (
-      getSmartCompileContext(module) &&
-      !skipsApproval(opts) &&
-      opts.allowance === undefined
-    )
-      throw new ErrorException(
-        "smart auto-wrap requires an explicit finite --allowance or --no-approve",
-      );
+    if (skipsApproval(opts) && opts.allowance !== undefined)
+      throw new ErrorException("cannot combine --allowance and --no-approve");
     const expiry =
       opts.expiry === undefined
         ? DEFAULT_EXPIRY
         : parseAmount(opts.expiry, module, "--expiry");
-    const allowance =
-      opts.allowance === undefined
-        ? maxUint256
-        : parseAmount(opts.allowance, module, "--allowance");
-
-    const account = await module.getSender();
     const actions: Action[] = [];
     if (!skipsApproval(opts)) {
+      const allowance =
+        opts.allowance === undefined
+          ? maxUint256
+          : parseAmount(opts.allowance, module, "--allowance");
+      if (
+        getSmartCompileContext(module) &&
+        typeof allowance === "bigint" &&
+        allowance >= maxUint256
+      )
+        throw new ErrorException(
+          "smart auto-wrap requires an explicit finite --allowance or --no-approve true",
+        );
       actions.push(
         ...(await buildApprovalActions(
           module,
           underlying,
-          account,
+          await module.getSender(),
           strategy,
-          allowance,
+          isRuntimeValue(allowance)
+            ? boundedRuntimeAmount(module, allowance, 1n, maxUint256 - 1n)
+            : allowance,
+          opts.allowance === undefined ? "at-least" : "exact",
         )),
       );
     }
@@ -141,7 +152,11 @@ export default defineCommand<Superfluid>({
       ),
     );
     return report
-      .task(words`Auto-wrap into ${words.token(superToken)}`)
+      .task(
+        phrase("Auto-wrap into $superToken", {
+          superToken: tokenSymbol(superToken),
+        }),
+      )
       .send("create the schedule", actions, { noun: "schedule" });
   },
 });

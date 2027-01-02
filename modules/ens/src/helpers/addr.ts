@@ -1,7 +1,9 @@
 import {
   defineHelper,
   ErrorException,
+  address as evmlAddress,
   HelperFunctionError,
+  Num,
 } from "@evmcrispr/sdk";
 import { toWord } from "@evmcrispr/sdk/onchain";
 import { encodeFunctionData, parseAbi } from "viem";
@@ -15,12 +17,12 @@ import type Ens from "..";
 import { universalResolverRead } from "../onchain";
 import { ensClient, getNode } from "../utils";
 
-export default defineHelper<Ens>({
+export default defineHelper({
   name: "addr",
   batchable: false,
   description: "Resolve an ENS name to an address, optionally per coin type.",
   compileDescription:
-    "Mainnet only, and a name with no resolver set reads as the zero address instead of reverting.",
+    "Mainnet only. A name with no resolver set reads as the zero address, and one whose address is kept on a server is refused.",
   returnType: "address",
   args: [
     {
@@ -35,16 +37,22 @@ export default defineHelper<Ens>({
       description: "ENSIP-9/11 coin type (defaults to 60, ETH)",
     },
   ],
-  async run(module, { name, coinType }, { node }) {
+  async run(module: Ens, { name: { value: name }, coinType }, { node }) {
+    const coin = coinType === undefined ? undefined : Num(coinType);
+    if (coin && (!coin.isInteger() || coin.num < 0n))
+      throw new HelperFunctionError(
+        node,
+        "coin type must be a non-negative integer",
+      );
     const client = await ensClient(module);
     const address = await client.getEnsAddress({
       name: normalize(name),
-      ...(coinType !== undefined ? { coinType: BigInt(String(coinType)) } : {}),
+      coinType: coin?.toBigInt(),
     });
     if (!address) {
       throw new HelperFunctionError(node, `no address found for ${name}`);
     }
-    return address;
+    return evmlAddress(address);
   },
   compile: async (ctx, node) => {
     if (node.args.length !== 1) {
@@ -57,6 +65,7 @@ export default defineHelper<Ens>({
     // address instead of reverting.
     return universalResolverRead(
       ctx,
+      "addr",
       name,
       encodeFunctionData({
         abi: resolverAddrAbi,
@@ -64,7 +73,7 @@ export default defineHelper<Ens>({
         args: [getNode(name)],
       }),
       toWord(0n),
-      "Address",
+      "address",
     );
   },
 });

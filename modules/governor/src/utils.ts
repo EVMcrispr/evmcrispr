@@ -1,8 +1,8 @@
 import type {
-  Action,
   BlockExpressionNode,
   Module,
   NodesInterpreters,
+  TransactionAction,
 } from "@evmcrispr/sdk";
 import {
   asCalls,
@@ -120,7 +120,7 @@ export const callCount = (calls: unknown[]): string =>
 export interface BlockActions {
   /** The actions themselves, for a command that does not make them yet
    *  (`Task.carry`). */
-  inner: Action[];
+  inner: TransactionAction[];
   targets: Address[];
   values: Num[];
   calldatas: Hex[];

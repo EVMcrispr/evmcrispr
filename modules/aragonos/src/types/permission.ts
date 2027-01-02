@@ -1,6 +1,4 @@
-import type { Address, AddressSet } from "@evmcrispr/sdk";
-import type { AppIdentifier } from "./app";
-
+import type { AddressSet } from "@evmcrispr/sdk";
 /**
  * An array which follows the format `[<Grantee>, <App>, <Role>, <Manager>]`
  *
@@ -10,8 +8,11 @@ import type { AppIdentifier } from "./app";
  * - **Params**: Function that returns an array of encoded ACL parameters.
  * - **Manager**: Entity that will act as the permission manager.
  */
+import type { Live } from "@evmcrispr/sdk/onchain";
+import type { Address } from "viem";
+import type { AppIdentifier } from "./app";
 export type CompletePermission = [
-  Address,
+  Address | Live,
   Address,
   string,
   Address?,

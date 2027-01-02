@@ -61,6 +61,32 @@ describe("the cache between the tests' forks and a chain", () => {
     expect(asked).toHaveLength(2);
   });
 
+  it("retries a rejected simulation by number only while its hash is canonical", async () => {
+    const hash = `0x${"ab".repeat(32)}`;
+    const error = { code: -32602, message: "invalid params" };
+    for (const reorg of ["never", "before", "during"]) {
+      let retried = false;
+      const { call } = chain((method, [input, at]) => {
+        if (method === "eth_getBlockByHash")
+          return { result: { hash, number: "0x60" } };
+        if (method === "eth_getBlockByNumber" && input === "0x60") {
+          const stale = reorg === "before" || (reorg === "during" && retried);
+          return { result: { hash: stale ? "0xdead" : hash } };
+        }
+        if (method === "eth_simulateV1" && at === "0x60") {
+          retried = true;
+          return { result: [input] };
+        }
+        return { error };
+      }, 100);
+      const input = { blockStateCalls: [{ calls: [] }] };
+      const reply = await call("eth_simulateV1", input, hash);
+      if (reorg === "never") expect(reply.result).toEqual([input]);
+      else expect(reply.error).toEqual(error);
+      expect(retried).toBe(reorg !== "before");
+    }
+  });
+
   it("ends the chain at its head", async () => {
     const { asked, call } = chain(() => ({ result: "0x5" }), 100);
     expect((await call("eth_blockNumber")).result).toBe("0x64");

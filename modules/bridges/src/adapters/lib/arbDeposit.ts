@@ -1,10 +1,11 @@
-import type { Module } from "@evmcrispr/sdk";
+import type { Module, ReceiptLog } from "@evmcrispr/sdk";
 import {
   chainLabel,
   clientFor,
   ErrorException,
+  extractRevertData,
   matchingLogs,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import type { Address, Hex, Log, PublicClient } from "viem";
 import {
@@ -24,7 +25,8 @@ import {
 } from "viem";
 import { arbitrum } from "viem/chains";
 import { ARB_BRIDGE, ARB_INBOX } from "../../addresses";
-import { received } from "../../utils/words";
+import { received } from "../../utils/phrases";
+import { destinationReceipt } from "../../utils/receipts";
 import type { ClaimPlan, SentTransfer, TransferStage } from "../types";
 
 /**
@@ -99,15 +101,7 @@ export function ethDepositTxHash(args: {
   );
 }
 
-/** A retryable ticket's id: the hash of the transaction that creates it. */
-export function retryableTicketId(args: {
-  chainId: number;
-  messageNumber: bigint;
-  /** The Bridge's `sender`: aliased when a contract sent it. */
-  from: Address;
-  l1BaseFee: bigint;
-  data: Hex;
-}): Hex {
+function decodeRetryable(data: Hex) {
   const [
     dest,
     l2CallValue,
@@ -120,14 +114,46 @@ export function retryableTicketId(args: {
     dataLength,
   ] = decodeAbiParameters(
     Array.from({ length: 9 }, () => ({ type: "uint256" })),
-    slice(args.data, 0, 9 * 32),
+    slice(data, 0, 9 * 32),
   ) as bigint[];
-  const address = (word: bigint) =>
-    getAddress(pad(rlpNumber(word), { size: 20 }));
-  const callData =
-    dataLength === 0n
-      ? "0x"
-      : slice(args.data, size(args.data) - Number(dataLength));
+  if (dataLength !== BigInt(size(data) - 9 * 32))
+    throw new ErrorException("Invalid length in an Arbitrum retryable ticket");
+  return {
+    dest,
+    l2CallValue,
+    l1Value,
+    maxSubmissionFee,
+    excessFeeRefund,
+    callValueRefund,
+    gasLimit,
+    maxFeePerGas,
+    callData: dataLength ? slice(data, 9 * 32) : ("0x" as Hex),
+  };
+}
+
+const address = (word: bigint) =>
+  getAddress(pad(rlpNumber(word), { size: 20 }));
+
+/** A retryable ticket's id: the hash of the transaction that creates it. */
+export function retryableTicketId(args: {
+  chainId: number;
+  messageNumber: bigint;
+  /** The Bridge's `sender`: aliased when a contract sent it. */
+  from: Address;
+  l1BaseFee: bigint;
+  data: Hex;
+}): Hex {
+  const {
+    dest,
+    l2CallValue,
+    l1Value,
+    maxSubmissionFee,
+    excessFeeRefund,
+    callValueRefund,
+    gasLimit,
+    maxFeePerGas,
+    callData,
+  } = decodeRetryable(args.data);
   return keccak256(
     concatHex([
       "0x69",
@@ -151,8 +177,8 @@ export function retryableTicketId(args: {
   );
 }
 
-/** The deposits an Ethereum transaction sent to Arbitrum One. */
-export function findArbDeposits(logs: Log[]): ArbDepositMessage[] {
+/** Pair each inbox body with the bridge event of the same message number. */
+function arbMessages(logs: (ReceiptLog | Log)[]) {
   const delivered = matchingLogs(logs, {
     address: ARB_BRIDGE,
     topics: [MESSAGE_DELIVERED],
@@ -175,11 +201,53 @@ export function findArbDeposits(logs: Log[]): ArbDepositMessage[] {
         topics: log.topics as [Hex, ...Hex[]],
       }).args,
   );
-  const found: ArbDepositMessage[] = [];
-  for (const message of delivered) {
-    if (getAddress(message.inbox) !== getAddress(ARB_INBOX)) continue;
+  return delivered.flatMap((message) => {
+    if (getAddress(message.inbox) !== getAddress(ARB_INBOX)) return [];
     const body = inbox.find((m) => m.messageNum === message.messageIndex);
-    if (!body) continue;
+    if (!body) return [];
+    if (keccak256(body.data) !== message.messageDataHash.toLowerCase())
+      throw new ErrorException(
+        "Arbitrum message data does not match the Bridge event",
+      );
+    return [{ ...message, data: body.data }];
+  });
+}
+
+function ethCredit(data: Hex) {
+  if (size(data) !== 52)
+    throw new ErrorException("Invalid Arbitrum ETH deposit");
+  return {
+    to: getAddress(slice(data, 0, 20)),
+    value: hexToBigInt(slice(data, 20)),
+  };
+}
+
+/** Replay exactly what was sent, including the gateway's alias, call
+ * value and token-specific data. The Bridge already applied any alias. */
+export function arbDelivery(log: ReceiptLog, txLogs: ReceiptLog[]) {
+  const index = hexToBigInt(log.topics[1]);
+  const message = arbMessages(txLogs).find((m) => m.messageIndex === index);
+  if (!message) return;
+  if (message.kind === KIND_ETH_DEPOSIT)
+    return { kind: "eth" as const, ...ethCredit(message.data) };
+  if (message.kind === KIND_RETRYABLE) {
+    const { dest, l2CallValue, callData } = decodeRetryable(message.data);
+    return {
+      kind: "retryable" as const,
+      from: message.sender,
+      to: address(dest),
+      value: l2CallValue,
+      data: callData,
+    };
+  }
+}
+
+/** The deposits an Ethereum transaction sent to Arbitrum One. */
+export function findArbDeposits(
+  logs: (ReceiptLog | Log)[],
+): ArbDepositMessage[] {
+  const found: ArbDepositMessage[] = [];
+  for (const message of arbMessages(logs)) {
     if (message.kind === KIND_ETH_DEPOSIT) {
       found.push({
         kind: "eth",
@@ -187,8 +255,7 @@ export function findArbDeposits(logs: Log[]): ArbDepositMessage[] {
           chainId: arbitrum.id,
           messageNumber: message.messageIndex,
           from: message.sender,
-          to: getAddress(slice(body.data, 0, 20)),
-          value: hexToBigInt(slice(body.data, 20)),
+          ...ethCredit(message.data),
         }),
       });
     } else if (message.kind === KIND_RETRYABLE) {
@@ -199,7 +266,7 @@ export function findArbDeposits(logs: Log[]): ArbDepositMessage[] {
           messageNumber: message.messageIndex,
           from: message.sender,
           l1BaseFee: message.baseFeeL1,
-          data: body.data,
+          data: message.data,
         }),
       });
     }
@@ -217,8 +284,10 @@ export type ArbDepositPhase =
   /** The ticket could not be created, or expired unredeemed. */
   | "failed";
 
-async function receiptOf(l2: PublicClient, hash: Hex) {
-  return l2.getTransactionReceipt({ hash }).catch(() => undefined);
+async function ethPhase(l2: PublicClient, hash: Hex): Promise<ArbDepositPhase> {
+  const receipt = await destinationReceipt(l2, hash);
+  if (!receipt) return "pending";
+  return receipt.status === "success" ? "done" : "failed";
 }
 
 /** Whether one of the given redeems ran and succeeded. */
@@ -226,7 +295,8 @@ async function anyRedeemed(l2: PublicClient, logs: Log[]) {
   for (const log of logs) {
     const retryTxHash = log.topics[2] as Hex | undefined;
     if (!retryTxHash) continue;
-    if ((await receiptOf(l2, retryTxHash))?.status === "success") return true;
+    if ((await destinationReceipt(l2, retryTxHash))?.status === "success")
+      return true;
   }
   return false;
 }
@@ -235,7 +305,7 @@ async function retryablePhase(
   l2: PublicClient,
   ticketId: Hex,
 ): Promise<ArbDepositPhase> {
-  const creation = await receiptOf(l2, ticketId);
+  const creation = await destinationReceipt(l2, ticketId);
   if (!creation) return "pending";
   if (creation.status !== "success") return "failed";
   const scheduledIn = (logs: Log[]) =>
@@ -256,7 +326,11 @@ async function retryablePhase(
     })
     .then((timeout) => timeout >= head.timestamp)
     // NoTicketWithID: redeemed or expired.
-    .catch(() => false);
+    .catch((error) => {
+      if (extractRevertData(error)?.toLowerCase() === "0x80698456")
+        return false;
+      throw error;
+    });
   if (open) return "redeemable";
 
   // Gone: a later, manual redeem, or it expired. Look for the redeem over
@@ -299,9 +373,7 @@ export async function getArbDepositPhase(
       deposit.kind === "eth"
         ? {
             deposit,
-            phase: ((await receiptOf(l2, deposit.l2TxHash))
-              ? "done"
-              : "pending") as ArbDepositPhase,
+            phase: await ethPhase(l2, deposit.l2TxHash),
           }
         : { deposit, phase: await retryablePhase(l2, deposit.ticketId) },
     ),
@@ -335,20 +407,28 @@ export async function arbDepositStage(
       return {
         over: 0,
         end: "failed",
-        detail: words`The automatic redeem failed. Run \`bridges:claim\` on ${on} within 7 days`,
+        detail: phrase(
+          "The automatic redeem failed. Run `bridges:claim` on $chain within 7 days",
+          { chain: on },
+        ),
       };
     case "failed":
       return {
         over: 0,
         end: "failed",
-        detail: words`Its ticket on ${on} could not be created, or expired unredeemed`,
+        detail: findArbDeposits(logs).some((d) => d.kind === "retryable")
+          ? phrase(
+              "Its ticket on $chain could not be created, or expired unredeemed",
+              { chain: on },
+            )
+          : phrase("The deposit failed on $chain", { chain: on }),
       };
     default:
       return {
         over: 0,
         detail: findArbDeposits(logs).some((d) => d.kind === "retryable")
-          ? words`Waiting for its ticket on ${on}`
-          : words`On its way to ${on}`,
+          ? phrase("Waiting for its ticket on $chain", { chain: on })
+          : phrase("On its way to $chain", { chain: on }),
       };
   }
 }
@@ -368,7 +448,9 @@ export async function buildArbDepositClaim(
     const why: Record<ArbDepositPhase, string> = {
       pending: `it hasn't reached ${chainLabel(arbitrum.id)} yet; deposits arrive within minutes`,
       done: `it already arrived on ${chainLabel(arbitrum.id)}`,
-      failed: `its retryable ticket could not be created, or expired unredeemed after 7 days, so it can no longer be redeemed`,
+      failed: !findArbDeposits(logs).some((d) => d.kind === "retryable")
+        ? "the ETH deposit failed"
+        : `its retryable ticket could not be created, or expired unredeemed after 7 days, so it can no longer be redeemed`,
       redeemable: "",
     };
     throw new ErrorException(

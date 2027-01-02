@@ -1,0 +1,7 @@
+def module acl (
+  # Timestamp at which a scheduled AccessManager operation becomes executable (0 when unset, expired or already executed).
+  def @operationSchedule! [
+    manager!: address        # AccessManager address
+    operationId!: bytes32    # Operation id from @acl:operationId
+  ] uint48 $manager!::{getSchedule(bytes32)(uint48) $operationId!}
+)

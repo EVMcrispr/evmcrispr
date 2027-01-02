@@ -1,5 +1,5 @@
 import { decode, getCodec } from "@ensdomains/content-hash";
-import { defineHelper, HelperFunctionError } from "@evmcrispr/sdk";
+import { defineHelper, HelperFunctionError, text } from "@evmcrispr/sdk";
 import {
   BaseError,
   ContractFunctionRevertedError,
@@ -23,12 +23,13 @@ const universalResolverAbi = parseAbi([
   "function resolve(bytes name, bytes data) view returns (bytes, address)",
 ]);
 
-export default defineHelper<Ens>({
+export default defineHelper({
   name: "contenthash.of",
   batchable: false,
   description: "Read the decoded content hash of an ENS name (e.g. ipfs://…).",
   compileDescription:
-    "Mainnet only; reads the raw content hash bytes (compare against @ens:contenthash) rather than the decoded URI, and a missing record reads as empty bytes.",
+    "Mainnet only; reads the raw bytes (compare against @ens:contenthash), empty where there is no record, and refuses a record kept on a server.",
+  facesDiffer: "off-chain it is a URI, and on-chain its bytes",
   returnType: "string",
   args: [
     {
@@ -41,7 +42,7 @@ export default defineHelper<Ens>({
   // ENS v2 the resolver it names for a v1 name is its bridge
   // (ENSV1Resolver), which answers `resolve(name, data)` only: asking it
   // for `contenthash(node)` directly reverted for every v1 name.
-  async run(module, { name }, { node }) {
+  async run(module: Ens, { name: { value: name } }, { node }) {
     const call = encodeFunctionData({
       abi: contenthashAbi,
       functionName: "contenthash",
@@ -78,7 +79,7 @@ export default defineHelper<Ens>({
       throw new HelperFunctionError(node, `no content hash found for ${name}`);
     }
     const encoded = contenthash.slice(2);
-    return `${getCodec(encoded)}://${decode(encoded)}`;
+    return text(`${getCodec(encoded)}://${decode(encoded)}`);
   },
   // The face reads the raw multicodec bytes the resolver holds; the
   // decoded `codec://hash` form is an off-chain rendering. The plain
@@ -88,6 +89,7 @@ export default defineHelper<Ens>({
     const name = String(await ctx.interpreters.interpretNode(node.args[0]));
     return universalResolverRead(
       ctx,
+      "contenthash.of",
       name,
       encodeFunctionData({
         abi: contenthashAbi,
@@ -95,7 +97,7 @@ export default defineHelper<Ens>({
         args: [getNode(name)],
       }),
       EMPTY_DYNAMIC_RETURN,
-      "Bytes",
+      "bytes",
     );
   },
 });

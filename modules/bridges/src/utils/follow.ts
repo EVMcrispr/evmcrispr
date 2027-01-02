@@ -1,10 +1,14 @@
-import type { Reading, Stage, Words } from "@evmcrispr/sdk";
-import { stageTiming, words } from "@evmcrispr/sdk";
+import type { Reading, Stage } from "@evmcrispr/sdk";
+import { chainName, type Phrase, phrase, stageTiming } from "@evmcrispr/sdk";
 import type { Hex } from "viem";
 import type Bridges from "..";
 import type { BridgeAdapter, SentTransfer } from "../adapters/types";
-import { transferEvents } from "./detect";
-import { findSourceReceipt, type SourceTx } from "./receipts";
+import { transferLogs } from "./detect";
+import {
+  findSourceReceipt,
+  type SourceEvents,
+  type SourceTx,
+} from "./receipts";
 
 /** Mutable so tests can shorten it. */
 export const transferTiming = { every: stageTiming.every };
@@ -16,8 +20,14 @@ export function transferTitle(
   srcChainId: number,
   dstChainId: number,
   amount?: string,
-): Words {
-  return words`${verb} ${amount ? words`${amount} ` : ""}${words.chain(srcChainId)} → ${words.chain(dstChainId)} (${adapter.label ?? adapter.name})`;
+): Phrase {
+  return phrase("$verb $sum$srcChain → $dstChain ($bridge)", {
+    verb,
+    sum: amount ? phrase("$amount ", { amount }) : "",
+    srcChain: chainName(srcChainId),
+    dstChain: chainName(dstChainId),
+    bridge: adapter.label ?? adapter.name,
+  });
 }
 
 /** The transaction a confirmed send went out in. */
@@ -31,22 +41,14 @@ export function sentHash(receipt: unknown): Hex | undefined {
     : undefined;
 }
 
-/** Whether the transaction sends more than one transfer of the adapter: a
- *  transfer is found by its transaction, so they cannot be told apart. */
-export function holdsSeveral(adapter: BridgeAdapter, src: SourceTx): boolean {
-  const topics = new Set(
-    transferEvents(adapter, src.chainId).map(({ topic }) =>
-      topic.toLowerCase(),
-    ),
-  );
-  const seen = new Set<string>();
-  return src.logs.some((log) => {
-    const topic = log.topics?.[0]?.toLowerCase();
-    if (!topic || !topics.has(topic)) return false;
-    if (seen.has(topic)) return true;
-    seen.add(topic);
-    return false;
-  });
+/** Multiple transfers share one lookup key. Only an adapter that can
+ *  account for the entire group can resolve them by transaction hash. */
+export function ambiguousTransfer(
+  adapter: BridgeAdapter,
+  src: SourceEvents,
+): boolean {
+  const transfers = transferLogs(adapter, src);
+  return transfers.length > 1 && !adapter.groupsTransfers?.(src, transfers);
 }
 
 /** Where a transfer stands until it arrives or needs the user, read by the
@@ -73,16 +75,25 @@ export function transferReading(
       return async (): Promise<Stage> => {
         if (!hash)
           return {
-            detail: words`Sent. \`@bridges:status\` says where it stands`,
+            detail: phrase("Sent. `@bridges:status` says where it stands"),
             end: "done",
           };
         src ??= await findSourceReceipt(module, hash, srcChainId);
-        if (holdsSeveral(adapter, src))
+        // An individual send cannot take credit for a group outcome.
+        if (
+          known
+            ? ambiguousTransfer(adapter, src)
+            : transferLogs(adapter, src).length > 1
+        )
           return {
-            detail: words`Sent. Its transaction holds other transfers too, so it is not followed here`,
+            detail: phrase(
+              "Sent. Its transaction holds other transfers too, so it is not followed here",
+            ),
             end: "done",
           };
         const stage = await adapter.stage(module, src, sent);
+        // Negative progress tells readStages the node is behind the
+        // confirmed claim. Wait for it to catch up.
         return { ...stage, over: stage.over - over };
       };
     },

@@ -3,12 +3,14 @@ import { encodeOperator, opsCall } from "@evmcrispr/sdk/onchain";
 import type Receipts from "..";
 import { resolveBlock } from "../utils/blockContext";
 
-export default defineHelper<Receipts>({
+export default defineHelper({
   name: "block.number",
   batchable: false,
   description:
     "Number of a sealed block, addressed by number or tag (default: latest, so tags like finalized resolve to their current number).",
   compileDescription: "Reads the block being written, and takes no arguments.",
+  facesDiffer:
+    "off-chain it reads a block that is sealed, and on-chain the one being written",
   returnType: "number",
   args: [
     {
@@ -24,7 +26,9 @@ export default defineHelper<Receipts>({
       description: "Chain to look on (default: current chain)",
     },
   ],
-  async run(module, { block, chain }) {
+  async run(module: Receipts, { block, chain: chainArg }) {
+    const chain = chainArg?.toString();
+
     const sealed = await resolveBlock(module, block, chain);
     if (sealed.number === null) {
       throw new ErrorException(
@@ -36,6 +40,6 @@ export default defineHelper<Receipts>({
   compile: async (ctx, node) => {
     if (node.args.length > 0)
       throw new ErrorException("@block.number! takes no arguments");
-    return opsCall(ctx, encodeOperator("blockNumber"), "Uint");
+    return opsCall(ctx, encodeOperator("blockNumber"), "uint256");
   },
 });

@@ -3,7 +3,9 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
-  words,
+  phrase,
+  tokenAmount,
+  unwrap,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue, parseAmountOrMax } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
@@ -11,7 +13,7 @@ import { isAsyncRedeemVault } from "../erc7540";
 import { rejectNative } from "../utils/amounts";
 import { vaultShareBalance } from "../utils/smart";
 
-export default defineCommand<Vault>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "redeem",
   description:
@@ -42,7 +44,11 @@ export default defineCommand<Vault>({
     },
   ],
   completions: { shares: () => [fieldItem("max")] },
-  async run(module, { shares, vault }, { opts, report }) {
+  async run(
+    module: Vault,
+    { shares, vault: { value: vault } },
+    { opts, report },
+  ) {
     rejectNative(vault);
     if (await isAsyncRedeemVault(module, vault)) {
       throw new ErrorException(
@@ -51,14 +57,18 @@ export default defineCommand<Vault>({
     }
     const parsed = parseAmountOrMax(shares, module);
     const owner = await module.getSender();
-    const receiver = opts.to ?? owner;
+    const receiver = unwrap(opts.to) ?? owner;
     const amount =
       parsed === "max" ? await vaultShareBalance(module, vault, owner) : parsed;
     if (!isRuntimeValue(amount) && amount <= 0n) {
       throw new ErrorException("nothing to redeem");
     }
     return report
-      .task(words`Redeem ${words.amount(vault, amount)} from the vault`)
+      .task(
+        phrase("Redeem $amount from the vault", {
+          amount: tokenAmount(vault, amount),
+        }),
+      )
       .send(
         "redeem",
         encodeAction(

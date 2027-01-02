@@ -102,6 +102,46 @@ const hold = async (deployment: SafeDeployment) => {
 };
 
 describe("safe:new and @safe:address (isolated local chain)", () => {
+  for (const [part, label] of [
+    ["proxyFactory", "factory"],
+    ["singleton", "singleton"],
+    ["toL2Setup", "SafeToL2Setup"],
+    ["l2Singleton", "L2 singleton"],
+  ] as const)
+    it(`refuses an incomplete deployment missing the ${label}`, async () => {
+      await hold(CANONICAL_DEPLOYMENT);
+      const address = CANONICAL_DEPLOYMENT[part];
+      const code = await client.getCode({ address });
+      expect(code).toBeDefined();
+      await client.request({
+        method: "anvil_setCode",
+        params: [address, "0x"],
+      } as never);
+      try {
+        const interpreter = new Interpreter(tag.registry, {
+          account: owner,
+          chainId,
+          transports: { [chainId]: transport },
+        });
+        let sends = 0;
+        await expect(
+          interpreter.interpret(
+            `load safe\nsafe:new ${owner} --salt 12345`,
+            async (action) => {
+              sends++;
+              return submit(action as TransactionAction);
+            },
+          ),
+        ).rejects.toThrow(label);
+        expect(sends).toBe(0);
+      } finally {
+        await client.request({
+          method: "anvil_setCode",
+          params: [address, code],
+        } as never);
+      }
+    });
+
   for (const deployment of SAFE_DEPLOYMENTS) {
     const name = deployment === CANONICAL_DEPLOYMENT ? "canonical" : "CREATE2";
     for (const nonce of [0n, 42n]) {

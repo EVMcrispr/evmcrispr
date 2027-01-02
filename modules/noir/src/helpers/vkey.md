@@ -6,7 +6,7 @@ Compile Noir source and return its UltraHonk verification key as 0x-hex bytes, f
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 
-**Returns**: `string`
+**Returns**: `bytes`
 
 ## Syntax
 
@@ -22,6 +22,8 @@ Compile Noir source and return its UltraHonk verification key as 0x-hex bytes, f
 | `oracle:` | `string` | Proof transcript: `oracle:keccak` (default) or `oracle:poseidon` |
 
 <!-- HAND-WRITTEN -->
+
+`@hash($vk)` hashes the key bytes. To hash the hex characters including the `0x` prefix, use `@hash(@str($vk))`. Earlier versions returned text and hashed those characters by default.
 
 ## Examples
 

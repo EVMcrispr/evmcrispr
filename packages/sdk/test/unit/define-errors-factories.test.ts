@@ -1,7 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { DeclaredError } from "../../src/errors";
 import type { Module } from "../../src/Module";
-import type { Operand } from "../../src/onchain/types";
 import type {
   CommandExpressionNode,
   HelperFunctionNode,
@@ -10,6 +9,7 @@ import type {
 import { defineErrors } from "../../src/utils/declaredErrors";
 import { defineCommand } from "../../src/utils/defineCommand";
 import { defineHelper } from "../../src/utils/defineHelper";
+import { text } from "../../src/utils/value";
 
 const interpreters: NodesInterpreters = {
   interpretNode: async (n: any) => n?.value,
@@ -180,7 +180,7 @@ describe("defineHelper declared errors", () => {
         name: "holdings",
         args: [],
         errors: { Error: { description: "reserved" } },
-        run: async () => "ok",
+        run: async () => text("ok"),
       }),
     ).toThrow(/helper "@holdings".*Error/s);
   });
@@ -190,7 +190,7 @@ describe("defineHelper declared errors", () => {
       name: "holdings",
       args: [],
       errors: { ...ERRORS },
-      run: async () => "ok",
+      run: async () => text("ok"),
     });
 
     expect(fn.errors).toEqual({
@@ -217,7 +217,11 @@ describe("defineHelper declared errors", () => {
   });
 
   it("exposes an empty frozen block when nothing is declared", () => {
-    const fn = defineHelper({ name: "plain", args: [], run: async () => "ok" });
+    const fn = defineHelper({
+      name: "plain",
+      args: [],
+      run: async () => text("ok"),
+    });
     expect(fn.errors).toEqual({});
     expect(Object.isFrozen(fn.errors)).toBe(true);
   });
@@ -253,20 +257,19 @@ describe("defineHelper declared errors", () => {
           interpreters: context.interpreters,
           fail: typeof context.fail,
         });
-        return "ok";
+        return text("ok");
       },
     });
 
     const node = helperNode("ctx");
-    expect(await fn(module, node, interpreters)).toBe("ok");
+    expect(await fn(module, node, interpreters)).toEqual(text("ok"));
     expect(seen.node).toBe(node);
     expect(seen.interpreters).toBe(interpreters);
     expect(seen.fail).toBe("function");
   });
 
   it("gives a compile-only helper no fail channel", () => {
-    const compile = async (...args: unknown[]) =>
-      ({ kind: "const", cat: "Uint", value: String(args.length) }) as Operand;
+    const compile = async (...args: unknown[]) => text(String(args.length));
     const fn = defineHelper({
       name: "onchainonly",
       args: [],

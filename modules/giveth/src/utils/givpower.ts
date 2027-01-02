@@ -96,6 +96,8 @@ export async function totalLockedBalance(
   return value ? BigInt(value) : 0n;
 }
 
+export const MAX_LOCK_ROUNDS = 26;
+
 /** GIV still locked for `account` at the chain's current time: the sum of
  *  the per-round `roundBalances[r].unlockableTokenAmount` entries for rounds
  *  that haven't finished (r ≥ currentRound, locks end at most 26 rounds
@@ -116,7 +118,7 @@ export async function stillLockedBalance(
     functionName: "currentRound",
   });
   const values = await Promise.all(
-    Array.from({ length: 27 }, (_, i) =>
+    Array.from({ length: MAX_LOCK_ROUNDS + 1 }, (_, i) =>
       roundLockedAmount(module, deployment, account, currentRound + BigInt(i)),
     ),
   );

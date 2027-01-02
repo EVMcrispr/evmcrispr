@@ -1,15 +1,26 @@
 import type { TransactionAction } from "@evmcrispr/sdk";
-import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
+import {
+  applyTransactionOptions,
+  defineCommand,
+  ErrorException,
+  phrase,
+  tokenAmount,
+  transactionFeeOpts,
+  transactionValue,
+  unwrap,
+  wholeBytes,
+} from "@evmcrispr/sdk";
 
 import {
   isRuntimeValue,
-  type RuntimeValue,
+  type Live,
   smartRawAction,
 } from "@evmcrispr/sdk/onchain";
 import { zeroAddress } from "viem";
 import type Std from "..";
+import { fromOpt, nonceOpt } from "../utils/transaction-options";
 
-export default defineCommand<Std>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "send",
   description:
@@ -38,85 +49,44 @@ export default defineCommand<Std>({
       type: "number",
       description: "Native value to send (in wei)",
     },
-    {
-      name: "from",
-      type: "address",
-      description:
-        "Deprecated: run the command inside `switch --as <address> ( … )`. Sender address (requires simulation or connected wallet)",
-      deprecated: "Wrap the command in `switch --as <address> ( … )` instead.",
-    },
-    { name: "gas", type: "number", description: "Gas limit" },
-    {
-      name: "max-fee-per-gas",
-      type: "number",
-      description: "Max fee per gas (EIP-1559)",
-    },
-    {
-      name: "max-priority-fee-per-gas",
-      type: "number",
-      description: "Max priority fee per gas (EIP-1559)",
-    },
-    {
-      name: "nonce",
-      type: "number",
-      description: "Transaction nonce override",
-    },
+    fromOpt,
+    ...transactionFeeOpts,
+    nonceOpt,
   ],
-  async run(_module, { to }, { opts, report }) {
-    const data = opts.data as `0x${string}` | RuntimeValue | undefined;
+  async run(_module: Std, { to: toArg }, { opts, report }) {
+    const to = unwrap(toArg);
 
-    if (!to && !data) {
+    const data = unwrap(opts.data) as `0x${string}` | Live | undefined;
+
+    if (typeof data === "string") wholeBytes(data);
+    if (!to && (!data || data === "0x")) {
       throw new ErrorException(
         "send requires <to> or --data (use the `deploy` command for contract creation with address binding)",
       );
     }
 
-    if (!to && (isRuntimeValue(opts.value) || isRuntimeValue(data)))
+    const value = transactionValue(opts.value);
+    const live = isRuntimeValue(value) || isRuntimeValue(data);
+    if (!to && live)
       throw new ErrorException(
         "plain CREATE deployments cannot be smart-batched",
       );
-    const symbolic =
-      isRuntimeValue(to) || isRuntimeValue(opts.value) || isRuntimeValue(data);
-    const action: TransactionAction = symbolic
-      ? smartRawAction(
-          to,
-          data ?? "0x",
-          isRuntimeValue(opts.value) ? opts.value : BigInt(opts.value ?? 0),
-        )
-      : {};
-    if (to && !symbolic) action.to = to;
-    if (!symbolic && data && data !== "0x") action.data = data as `0x${string}`;
 
-    if (!symbolic && opts.value !== undefined) {
-      action.value = BigInt(opts.value);
-    }
-    if (opts.from) {
-      action.from = opts.from;
-    }
-    if (opts.gas !== undefined) {
-      action.gas = BigInt(opts.gas);
-    }
-    if (opts["max-fee-per-gas"] !== undefined) {
-      action.maxFeePerGas = BigInt(opts["max-fee-per-gas"]);
-    }
-    if (opts["max-priority-fee-per-gas"] !== undefined) {
-      action.maxPriorityFeePerGas = BigInt(opts["max-priority-fee-per-gas"]);
-    }
-    if (opts.nonce !== undefined) {
-      action.nonce = Number(opts.nonce);
-    }
+    const action: TransactionAction =
+      isRuntimeValue(to) || live
+        ? smartRawAction(to!, data ?? "0x", value ?? 0n)
+        : {
+            ...(to ? { to } : {}),
+            ...(data && data !== "0x" ? { data } : {}),
+            ...(value !== undefined ? { value } : {}),
+          };
+    applyTransactionOptions(action, opts);
 
-    const sent =
-      opts.value === undefined
-        ? "data"
-        : words.amount(
-            zeroAddress,
-            isRuntimeValue(opts.value) ? opts.value : BigInt(opts.value),
-          );
+    const sent = value === undefined ? "data" : tokenAmount(zeroAddress, value);
     return report
       .task(
         to
-          ? words`Send ${sent} to ${words.or(to, "an account")}`
+          ? phrase("Send $sent to $account", { sent, account: to })
           : "Deploy a contract",
       )
       .send("send", action, { noun: "transfer" });

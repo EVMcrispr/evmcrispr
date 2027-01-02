@@ -56,6 +56,27 @@ for (const using of ["ethereumjs", "rpc"] as const)
       });
     beforeEach(() => serviceState.reset());
 
+    it("proposing an execution on another Safe keeps the inner transaction queued until it runs", async () => {
+      const inner = await deploySafe([A, B], 2n, 9001n);
+      const outer = await deploySafe([B], 1n, 9020n);
+      const result = await simulate(
+        flow(inner, [
+          `switch --as ${B}`,
+          `safe:confirm ${inner} $hash --allow-change-threshold-to 1`,
+          `safe:propose ${outer} (`,
+          `  safe:execute ${inner} $hash --allow-change-threshold-to 1`,
+          ")",
+          `sim:expect @bool(@safe:nonce(${inner}) == 0)`,
+          `sim:expect @bool(@lang:len(@safe:queue(${inner})) == 1)`,
+          `set $outerHash @lang:at(@safe:queue(${outer}) 0)`,
+          `safe:execute ${outer} $outerHash`,
+          `sim:expect @bool(@safe:nonce(${inner}) == 1)`,
+          `sim:expect @bool(@lang:len(@safe:queue(${inner})) == 0)`,
+        ]),
+      );
+      expect(result.error).toBeUndefined();
+    }, 240000);
+
     it("runs the whole flow, each owner confirming in turn", async () => {
       const safe = await deploySafe([A, B], 2n, 9001n);
       const result = await simulate(

@@ -26,7 +26,7 @@ Count the elements of an array that satisfy the predicate.
 ```evml
 load lang [@count]
 
-def @isBig "$n: number -> bool" @bool($n > 2)
+def @isBig [n: number] bool @bool($n > 2)
 
 # 2
 print @count([1 2 3 4] @isBig)
@@ -52,12 +52,12 @@ set $vault 0x44fA8E6f47987339850636F88629646662444217
 set $token 0x6B175474E89094C44Da98b954EedeAC495271d0F
 
 # At least two caps are 100 or more
-def @ge100! "$x: number -> bool" @bool!($x >= 100)
-assert @count!($vault::!{caps()(uint256[])} @ge100!) >= 2
+def @ge100! [x!: number] bool @bool!($x! >= 100)
+assert @lang:count!($vault::!{caps()(uint256[])} @ge100!) >= 2
 
 # At least three holders have a balance of 1000 or more
-def @funded! "$who: address -> bool" @bool!($token::!{balanceOf(address)(uint256) $who} >= 1000)
-assert @count!($vault::!{holders()(address[])} @funded!) >= 3
+def @funded! [who!: address] bool @bool!($token::!{balanceOf(address)(uint256) $who!} >= 1000)
+assert @lang:count!($vault::!{holders()(address[])} @funded!) >= 3
 ```
 
 ### Notes

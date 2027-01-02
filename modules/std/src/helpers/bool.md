@@ -42,8 +42,19 @@ set $h @bool($x > 0 and $x < 100)
 
 ## Types
 
-The rules are the same as on-chain, and close to those of Solidity:
+`@bool`, `@bool!` and `assert` use the same equality rules.
 
+- Lists compare by length, order and value at every depth.
+  `@bool([1 [2 3]] == [1 [2 3]])` returns true.
+  A live array can be checked against a list, as in
+  `@bool!($pool::!{values()(uint256[])} == [3 5])`.
+  Two live arrays can mix fixed and dynamic lengths at any depth.
+  For example, `uint256[2][]` can equal `uint256[][]` when each row
+  has the same two values. Integer widths and signedness can differ.
+  Other element types must match.
+- Signed and unsigned numbers compare by value. Signed five equals
+  unsigned five. Every negative number is less than every unsigned number.
+  For a live integer `$x`, `@bool!($x >= 0.5)` means `@bool!($x >= 1)`.
 - Both sides of a comparison are of one kind. `"2" == 2`, `true == 1` and an
   address beside a number are errors.
 - A condition is a boolean: write `$x > 0`, not `$x`, also beside `and`, `or`

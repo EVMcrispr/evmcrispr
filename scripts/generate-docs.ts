@@ -1,4 +1,7 @@
 #!/usr/bin/env bun
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { sortModuleNames } from "../packages/modules/src/order";
 /**
  * Documentation generator for EVMcrispr.
  *
@@ -14,9 +17,7 @@
  * Also generates:
  *   llms-full.txt  — all reference docs concatenated
  */
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { sortModuleNames } from "../packages/modules/src/order";
+import { namesIn, readEvmlFile } from "../packages/sdk/scripts/evml-files";
 import type { NormalizedDeclaredErrors } from "../packages/sdk/src/types/declaredErrors";
 import {
   loadDeclaredErrors,
@@ -133,14 +134,6 @@ interface HelperMeta {
 
 // ── Parse metadata directly from source .ts files ────────────────────
 
-function getNames(dir: string): string[] {
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((f) => f.endsWith(".ts") && !f.startsWith("_"))
-    .map((f) => f.replace(/\.ts$/, ""))
-    .sort();
-}
-
 async function parseModuleSource(modDir: string): Promise<{
   commands: CommandMeta[];
   helpers: HelperMeta[];
@@ -149,13 +142,56 @@ async function parseModuleSource(modDir: string): Promise<{
   const helpersDir = join(modDir, "src/helpers");
 
   const commands = await Promise.all(
-    getNames(commandsDir).map((name) => extractCommandMeta(modDir, name)),
+    namesIn(commandsDir).map(({ name, evml }) =>
+      evml ? evmlCommandMeta(modDir, name) : extractCommandMeta(modDir, name),
+    ),
   );
   const helpers = await Promise.all(
-    getNames(helpersDir).map((name) => extractHelperMeta(modDir, name)),
+    namesIn(helpersDir).map(({ name, evml }) =>
+      evml ? evmlHelperMeta(modDir, name) : extractHelperMeta(modDir, name),
+    ),
   );
 
   return { commands, helpers };
+}
+
+async function evmlCommandMeta(
+  modDir: string,
+  name: string,
+): Promise<CommandMeta> {
+  const file = await readEvmlFile(join(modDir, "src"), "commands", name);
+  const [{ description, argDefs, optDefs }] = file.definitions;
+  return {
+    name,
+    ...(argDefs.some((arg) => arg.runtime) ? { smartKind: "runtime" } : {}),
+    smartReason: null,
+    description,
+    argDefs,
+    optDefs,
+    experimental: false,
+    errors: undefined,
+  };
+}
+
+async function evmlHelperMeta(
+  modDir: string,
+  name: string,
+): Promise<HelperMeta> {
+  const file = await readEvmlFile(join(modDir, "src"), "helpers", name);
+  const [first] = file.definitions;
+  const plain = file.definitions.find((d) => d.name === name) ?? first;
+  return {
+    name,
+    // `def @x!` gives `@x` too.
+    declaredName: name,
+    description: plain.description,
+    compileDescription: "",
+    returnType: plain.returnType ?? "any",
+    hasArgs: plain.argDefs.length > 0,
+    argDefs: plain.argDefs,
+    experimental: false,
+    errors: undefined,
+  };
 }
 
 async function extractCommandMeta(
@@ -204,8 +240,8 @@ async function extractHelperMeta(
     // `!` face name (`@min!`). Two-faced helpers keep the bare name and
     // document the `!` face in an "On-chain face" section.
     const faces = stripComments(stripped);
-    // One declared read is both faces.
-    const isRead = defMatch[0].startsWith("defineReadHelper");
+    // One declared read, or one value, is both faces.
+    const isRead = /^define(Read|Value)Helper\b/.test(defMatch[0]);
     const hasRun = isRead || /(?<!\.)\brun\s*[:(]/.test(faces);
     const hasCompile = isRead || /(?<!\.)\bcompile\s*[:(]/.test(faces);
     if (hasCompile && !hasRun) declaredName += "!";
@@ -382,10 +418,20 @@ function resolveExportedSource(
   if (!importMatch) return undefined;
   const { dirname } = require("node:path");
   const fileDir = filePath ? dirname(filePath) : join(modDir, "src");
-  const candidates = [
-    resolve(fileDir, `${importMatch[1]}.ts`),
-    resolve(fileDir, importMatch[1], "index.ts"),
-  ];
+  // Shared command options can also come through the SDK's public entry.
+  let base = resolve(fileDir, importMatch[1]);
+  if (importMatch[1] === "@evmcrispr/sdk") {
+    const sdk = join(ROOT, "packages/sdk/src");
+    const entry = readFileSync(join(sdk, "index.ts"), "utf8");
+    const source = entry.match(
+      new RegExp(
+        `export\\s*\\{[^}]*\\b${constName}\\b[^}]*\\}\\s*from\\s*"([^"]+)"`,
+      ),
+    );
+    if (!source) return undefined;
+    base = resolve(sdk, source[1]);
+  }
+  const candidates = [`${base}.ts`, join(base, "index.ts")];
   for (const candidate of candidates) {
     if (!existsSync(candidate)) continue;
     const imported = readFileSync(candidate, "utf-8");

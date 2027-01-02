@@ -8,6 +8,6 @@ export default defineHelper<Receipts>({
   returnType: "number",
   args: [],
   compile: async (ctx) => {
-    return opsCall(ctx, encodeOperator("gasPrice"), "Uint");
+    return opsCall(ctx, encodeOperator("gasPrice"), "uint256");
   },
 });

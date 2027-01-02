@@ -2,14 +2,15 @@ import {
   checkedInteger,
   checkedRange,
   ErrorException,
-  type Node,
+  type HelperFunctionNode,
 } from "@evmcrispr/sdk";
-import type { CompileCtx, InputParam } from "@evmcrispr/sdk/onchain";
-import { rawParam, toWord } from "@evmcrispr/sdk/onchain";
+import type { CompileCtx, Scalar } from "@evmcrispr/sdk/onchain";
+import { liveRead, rawParam, toWord } from "@evmcrispr/sdk/onchain";
 import type { ArgSpec } from "@evmcrispr/sdk/onchain/compiler";
 import { buildCall, callParam } from "@evmcrispr/sdk/onchain/compiler";
 import { type AbiFunction, parseAbiItem } from "viem";
 import { indexParam } from "./genericCollections";
+import { byteSource } from "./onchain";
 
 export function byteIndex(value: unknown): number {
   const integer = checkedInteger(value).value;
@@ -27,21 +28,22 @@ export function decodeStringSlice(value: Uint8Array): string {
     );
   }
 }
-export async function byteRangeParam(
+
+export async function byteRange(
   ctx: CompileCtx,
-  source: InputParam,
-  start: Node,
-  end: Node | undefined,
-  strings: boolean,
-  single: boolean,
-): Promise<InputParam> {
-  const name = single
-    ? strings
-      ? "stringAt"
-      : "byteAt"
-    : strings
-      ? "stringSlice"
-      : "sliceRange";
+  node: HelperFunctionNode,
+  helper: `${"str" | "bytes"}.${"slice" | "at"}!`,
+): Promise<Scalar> {
+  const [input, start, end] = node.args;
+  const source = await byteSource(ctx, helper, input);
+  const single = helper.endsWith(".at!");
+  const strings = helper.startsWith("str.");
+  const name = {
+    "str.at!": "stringAt",
+    "str.slice!": "stringSlice",
+    "bytes.at!": "byteAt",
+    "bytes.slice!": "sliceRange",
+  }[helper];
   // One runtime-sized live (the source) among words: the `read` host
   // with literal offsets, the source spliced last.
   const specs: ArgSpec[] = [
@@ -58,9 +60,10 @@ export async function byteRangeParam(
   const fn = parseAbiItem(
     `function ${name}${types} pure returns (bytes)`,
   ) as AbiFunction;
-  return callParam(
+  const param = callParam(
     ctx,
     rawParam(toWord(BigInt(ctx.operators))),
     buildCall(ctx, fn, specs),
   );
+  return liveRead(param, strings ? "string" : "bytes");
 }

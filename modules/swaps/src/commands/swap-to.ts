@@ -1,8 +1,8 @@
-import { defineCommand } from "@evmcrispr/sdk";
+import { defineCommand, unwrap } from "@evmcrispr/sdk";
 import type Swaps from "..";
 import { runSwap } from "../utils/swap";
 
-export default defineCommand<Swaps>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "swap-to",
   primaryCall: -1,
@@ -29,12 +29,14 @@ export default defineCommand<Swaps>({
     {
       name: "max",
       runtime: true,
+      snapshot: true,
       type: "number",
       description: "Maximum input in base units (overrides --slippage)",
     },
     {
       name: "slippage",
       type: "number",
+      fractional: true,
       description: "Maximum slippage vs. the quote, in percent (default 0.5)",
     },
     {
@@ -53,12 +55,14 @@ export default defineCommand<Swaps>({
       name: "to",
       type: "address",
       runtime: true,
+      snapshot: true,
       description:
         "Recipient of the output (defaults to the connected account)",
     },
     {
       name: "deadline",
       runtime: true,
+      snapshot: true,
       type: "number",
       description:
         "Unix timestamp after which the swap reverts (default: 20 minutes after the latest block)",
@@ -70,14 +74,14 @@ export default defineCommand<Swaps>({
     },
   ],
   async run(
-    module,
-    { amountOut, tokenOut, tokenIn },
+    module: Swaps,
+    { amountOut, tokenOut: { value: tokenOut }, tokenIn: { value: tokenIn } },
     { opts, interpreters, report },
   ) {
     return runSwap(
       module,
       { kind: "exactOut", amount: amountOut, tokenIn, tokenOut },
-      opts,
+      { ...opts, to: unwrap(opts.to) },
       interpreters,
       report,
     );

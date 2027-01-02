@@ -3,7 +3,7 @@ import { defineCommand, ErrorException, passOn } from "@evmcrispr/sdk";
 import type AragonOSx from "..";
 import { loadDao } from "../dao";
 
-export default defineCommand<AragonOSx>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -26,7 +26,13 @@ export default defineCommand<AragonOSx>({
       description: "Commands to execute in DAO context",
     },
   ],
-  async run(module, { dao: daoAddressOrName, block }, { interpreters }) {
+  async run(
+    module: AragonOSx,
+    { dao: daoAddressOrNameArg, block },
+    { interpreters },
+  ) {
+    const daoAddressOrName = String(daoAddressOrNameArg);
+
     const { interpretNode } = interpreters;
 
     if (module.currentDAO) {

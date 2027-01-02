@@ -1,10 +1,17 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  encodeAction,
+  phrase,
+  tokenSymbol,
+  unwrap,
+} from "@evmcrispr/sdk";
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type Superfluid from "..";
 import { FLOW_SCHEDULER } from "../addresses";
 import { requireCore, requirePeripheral } from "../utils/protocol";
 import { resolveSmartSuperToken } from "../utils/supertoken";
 
-export default defineCommand<Superfluid>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "unschedule-flow",
   description:
@@ -24,7 +31,14 @@ export default defineCommand<Superfluid>({
       description: "Scheduled receiver",
     },
   ],
-  async run(module, { token, receiver }, { report }) {
+  async run(
+    module: Superfluid,
+    { token: tokenArg, receiver: receiverArg },
+    { report },
+  ) {
+    const token = isRuntimeValue(tokenArg) ? tokenArg : String(tokenArg);
+    const receiver = unwrap(receiverArg);
+
     const chainId = await requireCore(module);
     const scheduler = requirePeripheral(
       FLOW_SCHEDULER,
@@ -34,7 +48,10 @@ export default defineCommand<Superfluid>({
     const superToken = await resolveSmartSuperToken(module, token);
     return report
       .task(
-        words`Delete the scheduled stream of ${words.token(superToken)} to ${words.or(receiver, "an account")}`,
+        phrase("Delete the scheduled stream of $superToken to $account", {
+          superToken: tokenSymbol(superToken),
+          account: receiver,
+        }),
       )
       .send(
         "delete the schedule",

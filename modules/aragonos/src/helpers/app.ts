@@ -1,8 +1,14 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import {
+  defineHelper,
+  ErrorException,
+  address as evmlAddress,
+  Num,
+} from "@evmcrispr/sdk";
+import { isAddress } from "viem";
 import type AragonOS from "..";
 import { countApps, getKernel, resolveApp } from "../dao";
 
-export default defineHelper<AragonOS>({
+export default defineHelper({
   name: "app",
   description:
     "Resolve an app name to its proxy address within the connected DAO.",
@@ -20,7 +26,10 @@ export default defineHelper<AragonOS>({
       description: "Instance index when multiple apps share a name (0 = first)",
     },
   ],
-  async run(module, { appName, index: rawIndex }) {
+  async run(
+    module: AragonOS,
+    { appName: { value: appName }, index: rawIndex },
+  ) {
     const dao = module.currentDAO;
 
     if (!dao) {
@@ -29,12 +38,17 @@ export default defineHelper<AragonOS>({
       );
     }
 
-    const index = rawIndex === undefined ? 0 : Number(rawIndex);
-    if (!Number.isInteger(index) || index < 0) {
+    const exact = Num(rawIndex ?? 0);
+    const index = exact.toNumber();
+    if (!exact.isInteger() || !Number.isSafeInteger(index) || index < 0) {
       throw new ErrorException(
-        `@app() index must be a non-negative integer, got ${rawIndex}`,
+        `@app() index must be a non-negative safe integer, got ${exact.isInteger() ? exact.toBigInt() : exact.toFractionString()}`,
       );
     }
+    if (index !== 0 && isAddress(appName))
+      throw new ErrorException(
+        "@app() cannot select another index by address. Specify an app name",
+      );
 
     const app = resolveApp(dao, appName, index);
     if (!app) {
@@ -52,6 +66,6 @@ export default defineHelper<AragonOS>({
       );
     }
 
-    return app.address;
+    return evmlAddress(app.address);
   },
 });

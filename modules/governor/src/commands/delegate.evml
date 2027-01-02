@@ -1,0 +1,10 @@
+def module governor (
+  # Delegate the votes of @token:symbol($token) to $delegatee.
+  # Moves the voting power that the connected account holds in an ERC20Votes/ERC721Votes token.
+  def delegate [
+    token!: address           # Votes token address
+    to delegatee!: address    # Account receiving the voting power
+  ] (
+    exec $token! "delegate(address)" $delegatee!
+  )
+)

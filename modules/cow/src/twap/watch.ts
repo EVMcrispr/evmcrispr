@@ -1,17 +1,11 @@
-import type {
-  EntryHandle,
-  Eta,
-  Step,
-  WatchContext,
-  Words,
-} from "@evmcrispr/sdk";
-import { words } from "@evmcrispr/sdk";
+import type { EntryHandle, Eta, Step, WatchContext } from "@evmcrispr/sdk";
+import { type Phrase, phrase } from "@evmcrispr/sdk";
 import type { PublicClient } from "viem";
 import { formatUnits } from "viem";
 import { decodeSchedule } from "./cow";
 import type { ObservationBlock } from "./evidence";
 import { twapSnapshot } from "./status";
-import type { TwapReference, TwapStatus } from "./types";
+import type { TwapReference, TwapSchedule, TwapStatus } from "./types";
 
 /** Mutable so tests can shorten the interval. */
 export const twapWatchTiming = { every: 60_000 };
@@ -26,7 +20,10 @@ const REGISTRATION_GRACE = 5;
  *  interval). */
 const EVIDENCE_POLLS = 5;
 
+type Timing = Pick<TwapSchedule, "t" | "span">;
+
 interface Reading {
+  timing?: Timing;
   status: TwapStatus;
   /** Each part's state, linking settled ones to their order on CoW
    *  Explorer. Empty when the order is too long to read in one page. */
@@ -62,7 +59,8 @@ async function readTwap(
   ref: TwapReference,
   signal: AbortSignal,
 ): Promise<Reading | null> {
-  const parts = Number(decodeSchedule(ref.params).n);
+  const timing = decodeSchedule(ref.params);
+  const parts = Number(timing.n);
   const page =
     parts <= MAX_PAGE ? { offset: 0, limit: Math.max(parts, 1) } : undefined;
   const block = (await client.getBlock()) as ObservationBlock;
@@ -76,7 +74,7 @@ async function readTwap(
   const steps = page
     ? [...items].sort((a, b) => a.index - b.index).map(partStep)
     : [];
-  return { status, steps };
+  return { status, steps, timing };
 }
 
 const utc = (seconds: string) =>
@@ -93,11 +91,13 @@ const utc = (seconds: string) =>
 export const twapCountdown = (
   s: TwapStatus,
   steps: Step[] = [],
+  timing?: Timing,
 ): Eta | null => {
   if (!s.start || !s.end || s.totalParts <= 0) return null;
   const start = Number(s.start);
   const end = Number(s.end);
-  const interval = (end - start) / s.totalParts;
+  const interval = timing ? Number(timing.t) : (end - start) / s.totalParts;
+  const window = timing?.span ? Number(timing.span) : interval;
   if (s.schedule === "scheduled")
     return {
       label: "First segment starts in",
@@ -109,13 +109,12 @@ export const twapCountdown = (
   const index = s.submission.partIndex;
   if (index === null) return null;
   const from = start + index * interval;
-  const until = index + 1 < s.totalParts ? from + interval : end;
   if (steps[index]?.state === "active")
     return {
       label: "Segment closes in",
       due: "Segment closing now",
       from,
-      until,
+      until: from + window,
       step: index,
     };
   return index + 1 < s.totalParts
@@ -123,7 +122,7 @@ export const twapCountdown = (
         label: "Next segment starts in",
         due: "Next segment opening now",
         from,
-        until,
+        until: from + interval,
         step: index,
       }
     : null;
@@ -175,7 +174,7 @@ export async function watchTwap(
     /** A second line of the entry. */
     notes?: TwapNote[];
     /** Says the notes when the entry is not going to be seen. */
-    note?: (text: Words) => void;
+    note?: (text: Phrase) => void;
   } = {},
 ): Promise<void> {
   const notes = options.notes ?? [];
@@ -187,7 +186,8 @@ export async function watchTwap(
         .map((note) => note.text),
     ].join("\n\n");
   if (outcome.kind === "unknown" || outcome.kind === "not-sent")
-    for (const note of notes) options.note?.(words`TWAP: ${note.text}.`);
+    for (const note of notes)
+      options.note?.(phrase("TWAP: $text.", { text: note.text }));
   // Opened `showWhenConfirmed`: it shows only once the registration is
   // confirmed, after the transaction that carries it. Otherwise that
   // transaction's entry already says why, and this one ends unseen.
@@ -296,7 +296,7 @@ export async function watchTwap(
               : executed,
         s.filledParts,
       );
-      const eta = s.registered ? twapCountdown(s, steps) : null;
+      const eta = s.registered ? twapCountdown(s, steps, reading.timing) : null;
       entry.update(unknown ? { detail, eta } : { detail, ...parts, eta });
       return "continue";
     },

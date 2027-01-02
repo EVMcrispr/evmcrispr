@@ -4,6 +4,8 @@ import { evml, Interpreter } from "@evmcrispr/test-utils/evml";
 import { HttpResponse, http } from "@evmcrispr/test-utils/msw/server";
 import { gnosis } from "viem/chains";
 import { anvilUrl } from "../../../../../scripts/anvil-config";
+import type Sim from "../../../src";
+import { ForkManager } from "../../../src/lib/forks";
 import { server } from "../../setup";
 
 const ANVIL_RPC = anvilUrl();
@@ -11,6 +13,7 @@ const AUTH = "someuser/someproject/somekey";
 
 const vnetRequests: any[] = [];
 const environmentRequests: any[] = [];
+let response: object | undefined;
 
 server.use(
   http.post(
@@ -18,6 +21,7 @@ server.use(
     async ({ request }) => {
       const body = (await request.json()) as any;
       vnetRequests.push(body);
+      if (response) return HttpResponse.json(response);
       return HttpResponse.json({
         id: `vnet-${vnetRequests.length}`,
         rpcs: [{ name: "Admin RPC", url: ANVIL_RPC }],
@@ -29,6 +33,7 @@ server.use(
     async ({ request }) => {
       const body = (await request.json()) as any;
       environmentRequests.push(body);
+      if (response) return HttpResponse.json(response);
       return HttpResponse.json({
         id: "env-1",
         active_instance: {
@@ -58,8 +63,44 @@ function createRunner() {
 
 describe("Sim > commands > fork > tenderly multichain", () => {
   beforeEach(() => {
+    response = undefined;
     vnetRequests.length = 0;
     environmentRequests.length = 0;
+  });
+
+  it("preserves genesis in both requests", async () => {
+    for (const mode of ["tenderly", "tenderly-multichain"]) {
+      const { evm } = createRunner();
+      await evm.interpret(`load sim
+sim:fork --using ${mode} --auth-token ${AUTH} --block-number 0 (
+  print ok
+)`);
+    }
+    expect(vnetRequests[0].fork_config.block_number).to.equal(0);
+    expect(environmentRequests[0].network_configs[0].block_number).to.equal(
+      "0",
+    );
+  });
+
+  it("stops when the requested network or its RPC is missing", async () => {
+    const auth = { user: "test", project: "test", accessKey: "test" };
+    for (const mode of ["tenderly", "tenderly-multichain"] as const) {
+      const manager = new ForkManager({ context: {} } as Sim, mode, { auth });
+      response =
+        mode === "tenderly"
+          ? { id: "vnet" }
+          : {
+              id: "env",
+              active_instance: {
+                vnets: [{ network_id: 1, rpcs: [{ url: ANVIL_RPC }] }],
+              },
+            };
+      const failure = await manager.init(100).then(
+        () => "",
+        (e: Error) => e.message,
+      );
+      expect(failure).to.include("no RPC");
+    }
   });
 
   it("creates ONE multichain environment with every literal switch target attached", async () => {

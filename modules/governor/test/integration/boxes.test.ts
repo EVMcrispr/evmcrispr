@@ -1,7 +1,14 @@
 import "../setup";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { stageTiming } from "@evmcrispr/sdk";
-import { progressOf, type Reads, runBoxes } from "@evmcrispr/test-utils/evml";
+import {
+  evml,
+  pairLogs,
+  progressOf,
+  type Reads,
+  receiptFixture,
+  runBoxes,
+} from "@evmcrispr/test-utils/evml";
 import { GNO, SOME_ADDRESS } from "../fixtures";
 
 const GOVERNOR = "0x2222222222222222222222222222222222222222";
@@ -43,11 +50,30 @@ const governor = (reads: Reads): Reads => ({
 describe("Governor > boxes", () => {
   const timing = { ...stageTiming };
   beforeAll(() => {
+    evml.use(receiptFixture);
     stageTiming.every = 5;
   });
   afterAll(() => {
     Object.assign(stageTiming, timing);
   });
+
+  for (const command of [
+    `execute ${GOVERNOR} "Test"`,
+    `timelock-execute ${TIMELOCK}`,
+  ]) {
+    it(`keeps both inner receipt checks in ${command}`, async () => {
+      const script = `load governor
+load checked
+governor:${command} (
+  checked:pair
+)`;
+      const run = (failed?: bigint) =>
+        runBoxes(script, { logs: pairLogs(failed), reads: governor({}) });
+      await run();
+      await expect(run(1n)).rejects.toThrow("ExecutionFailure");
+      await expect(run(2n)).rejects.toThrow("ExecutionFailure");
+    });
+  }
 
   it("follows a proposal from its creation until it can be queued", async () => {
     const { last, details, entries } = await runBoxes(PROPOSE, {
@@ -203,5 +229,22 @@ governor:propose ${GOVERNOR} "Schedule it" (
       reads: governor({ "state(uint256) view returns (uint8)": 7 }),
     });
     expect(last).toMatchObject({ state: "done", detail: "Executed" });
+  });
+
+  it("names the token of the votes, also in a batch, and lists its address", async () => {
+    const line = `governor:delegate ${GNO} to ${SOME_ADDRESS}`;
+    for (const script of [line, `batch (\n  ${line}\n)`]) {
+      const { last } = await runBoxes(`load governor\n${script}`, {
+        reads: { "symbol() view returns (string)": "UNI" },
+      });
+      expect(last).toMatchObject({
+        title: `Delegate the votes of UNI to ${SOME_ADDRESS}`,
+        fields: [["token", GNO]],
+      });
+    }
+    const { last } = await runBoxes(`load governor\n${line}`, {
+      reads: { "symbol() view returns (string)": undefined },
+    });
+    expect(last.title).toBe(`Delegate the votes of ${GNO} to ${SOME_ADDRESS}`);
   });
 });

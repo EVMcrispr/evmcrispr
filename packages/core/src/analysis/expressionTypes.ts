@@ -1,7 +1,8 @@
 import type { CallExpressionNode, Node } from "@evmcrispr/sdk";
 import { NodeType } from "@evmcrispr/sdk";
-import type { Category } from "@evmcrispr/sdk/host";
+import type { OperatorKind } from "@evmcrispr/sdk/host";
 import { categoryOf, comparisonIssue } from "@evmcrispr/sdk/host";
+import { literalString } from "../literals";
 
 /**
  * The type rules of the expressions, before a script runs.
@@ -11,7 +12,7 @@ import { categoryOf, comparisonIssue } from "@evmcrispr/sdk/host";
  * expression is refused only when every value it could have is refused when it
  * runs: the rule itself is the evaluator's own.
  */
-export type Kinds = readonly Category[] | undefined;
+export type Kinds = readonly OperatorKind[] | undefined;
 
 export interface TypeIssue {
   from: Node;
@@ -50,8 +51,9 @@ export function kindsOfCall(call: CallExpressionNode): Kinds {
   if (/^u?int\d*$/.test(type)) return NUMBER;
   if (type === "bool") return ["Bool"];
   if (type === "address") return ["Address"];
-  if (type === "string") return call.bang ? ["String"] : TEXT;
-  return /^bytes\d*$/.test(type) ? TEXT : undefined;
+  if (type === "string") return ["String"];
+  if (type === "bytes32") return ["Bytes32"];
+  return /^bytes\d*$/.test(type) ? ["Bytes"] : undefined;
 }
 
 export function kindsOfLiteral(node: Node): Kinds {
@@ -60,10 +62,14 @@ export function kindsOfLiteral(node: Node): Kinds {
       return NUMBER;
     case NodeType.BoolLiteral:
       return ["Bool"];
-    case NodeType.AddressLiteral:
     case NodeType.BytesLiteral:
+    case NodeType.AddressLiteral:
     case NodeType.StringLiteral: {
-      const kind = categoryOf(node.value);
+      const kind = categoryOf(
+        node.type === NodeType.StringLiteral
+          ? literalString(node.value)
+          : node.value,
+      );
       return kind ? [kind] : undefined;
     }
     default:
@@ -71,7 +77,7 @@ export function kindsOfLiteral(node: Node): Kinds {
   }
 }
 
-const every = (kinds: Kinds, test: (kind: Category) => boolean): boolean =>
+const every = (kinds: Kinds, test: (kind: OperatorKind) => boolean): boolean =>
   !!kinds?.length && kinds.every(test);
 
 /** Why `node` cannot be a condition, or undefined when it could be one. */
@@ -106,6 +112,7 @@ export const isOperatorToken = (node: Node | undefined): string | undefined =>
   node?.type === NodeType.Bareword ? String(node.value) : undefined;
 
 interface Part {
+  literal?: Node;
   kinds: Kinds;
   from: Node;
   to: Node;
@@ -140,9 +147,9 @@ export function booleanIssues(
       const to = nodes[at];
       if (next() !== ")") throw new Unreadable();
       at++;
-      return { kinds: inner.kinds, from, to };
+      return { ...inner, from, to };
     }
-    return { kinds: kindsOf(from), from, to: from };
+    return { kinds: kindsOf(from), from, to: from, literal: from };
   };
 
   const comparison = (): Part => {
@@ -151,7 +158,9 @@ export function booleanIssues(
       at++;
       const right = operand();
       const reasons = (left.kinds ?? []).flatMap((l) =>
-        (right.kinds ?? []).map((r) => comparisonIssue(op, l, r)),
+        (right.kinds ?? []).map((r) =>
+          comparisonIssue(op, l, r, left.literal, right.literal),
+        ),
       );
       const [message] = reasons;
       if (message && reasons.every(Boolean))

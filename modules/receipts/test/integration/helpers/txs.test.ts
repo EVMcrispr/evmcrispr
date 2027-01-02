@@ -25,12 +25,26 @@ describeHelper(
         },
       },
       {
+        name: "should honor an explicit zero limit",
+        input: `@receipts:txs(${WXDAI} gnosis 0)`,
+        validate: (result) => {
+          expect(result).to.deep.equal([]);
+        },
+      },
+      {
         name: "should honor the limit argument",
         input: `@receipts:txs(${WXDAI} gnosis 3)`,
         validate: (result) => {
           expect(Array.isArray(result)).to.be.true;
           expect(result.length).to.be.lessThanOrEqual(3);
         },
+      },
+    ],
+    errorCases: [
+      {
+        name: "should reject a negative limit",
+        input: `@receipts:txs(${WXDAI} gnosis -1)`,
+        error: "limit",
       },
     ],
     docCases: [

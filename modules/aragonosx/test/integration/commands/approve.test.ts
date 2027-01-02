@@ -25,6 +25,11 @@ describeCommand("approve", {
   ],
   errorCases: [
     {
+      name: "never selects a proposal by rounding a fractional id",
+      script: `aragonosx:approve multisig @num(3 + 1 / 1e20)\n)`,
+      error: "proposalId",
+    },
+    {
       name: "rejects approving a token-voting proposal",
       script: `aragonosx:approve token-voting 5\n)`,
       error: "doesn't support approvals",

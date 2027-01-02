@@ -9,6 +9,7 @@ import {
   isExperimentalEnabled,
   transformExperimentalMd,
 } from "../../src/utils/experimental";
+import { text } from "../../src/utils/value";
 
 const savedEnv = process.env.VITE_PUBLIC_EXPERIMENTAL;
 const setEnv = (value: string | undefined) => {
@@ -52,12 +53,12 @@ describe("defineCommand experimental gating", () => {
   });
 
   it("refuses to run while disabled, runs when enabled", async () => {
-    await expect(cmd.run(null as any, cmdNode(), interpreters)).rejects.toThrow(
-      ExperimentalDisabledError,
-    );
+    await expect(
+      cmd.run({ types: {} } as any, cmdNode(), interpreters),
+    ).rejects.toThrow(ExperimentalDisabledError);
     setEnv("true");
     await expect(
-      cmd.run(null as any, cmdNode(), interpreters),
+      cmd.run({ types: {} } as any, cmdNode(), interpreters),
     ).resolves.toBeUndefined();
   });
 
@@ -84,7 +85,7 @@ describe("defineHelper experimental gating", () => {
     name: "exph",
     experimental: true,
     args: [],
-    run: async () => "ok",
+    run: async () => text("ok"),
   });
 
   it("refuses to run while disabled, runs when enabled", async () => {
@@ -93,9 +94,9 @@ describe("defineHelper experimental gating", () => {
       ExperimentalDisabledError,
     );
     setEnv("true");
-    await expect(helper({ types: {} } as any, h, interpreters)).resolves.toBe(
-      "ok",
-    );
+    await expect(
+      helper({ types: {} } as any, h, interpreters),
+    ).resolves.toEqual(text("ok"));
   });
 });
 

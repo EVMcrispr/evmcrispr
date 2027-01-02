@@ -94,13 +94,11 @@ describeParity("@lang", {
       name: "reverse of a live array",
       run: `@reverse(${RESERVES})`,
       compile: `@reverse!(${RESERVES})`,
-      decodeAs: "address[]",
     },
     {
       name: "slice of a live array",
       run: `@slice(${RESERVES} 0 2)`,
       compile: `@slice!(${RESERVES} 0 2)`,
-      decodeAs: "address[]",
     },
 
     // ---- the taxonomy -----------------------------------------------------
@@ -123,7 +121,6 @@ describeParity("@lang", {
       // on-chain leaves both because no duplicate is adjacent.
       run: `@unique(@concat(${RESERVES} ${RESERVES}))`,
       compile: `@unique!(@concat!(${RESERVES} ${RESERVES}))`,
-      decodeAs: "address[]",
       helper: "unique",
     },
 
@@ -141,7 +138,6 @@ describeParity("@lang", {
       name: "sort of a live int256[] orders by value, not by raw word",
       run: `@sort(${SIGNED_CALL})`,
       compile: `@sort!(${SIGNED_CALL})`,
-      decodeAs: "int256[]",
     },
     {
       name: "includes finds a negative element given as a number",
@@ -152,7 +148,6 @@ describeParity("@lang", {
       name: "sort of a live uint256[] agrees with the on-chain sort",
       run: `@sort(${WORDS})`,
       compile: `@sort!(${WORDS})`,
-      decodeAs: "uint256[]",
     },
     {
       // `@num` is what makes this bite: it yields a Num while the elements are

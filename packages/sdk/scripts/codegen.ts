@@ -10,6 +10,13 @@
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  type EvmlFile,
+  type EvmlMeta,
+  type Kind,
+  namesIn,
+  readEvmlFile,
+} from "./evml-files";
 
 const srcDir = process.argv[2] || "./src";
 const commandsDir = join(srcDir, "commands");
@@ -24,12 +31,21 @@ function getNames(dir: string): string[] {
     .sort();
 }
 
+/** Reads what a module has written in EVML, by name. */
+async function readEvml(kind: Kind): Promise<Map<string, EvmlFile>> {
+  const files = new Map<string, EvmlFile>();
+  for (const { name, evml } of namesIn(join(srcDir, kind)))
+    if (evml) files.set(name, await readEvmlFile(srcDir, kind, name));
+  return files;
+}
+
 interface ArgDefMeta {
   name: string;
   type: string | string[];
   optional?: boolean;
   rest?: boolean;
   namedOnly?: boolean;
+  fractional?: boolean;
   description?: string;
 }
 
@@ -55,6 +71,8 @@ interface HelperMeta {
   batchableFalse: boolean;
   /** Whether the config declares `switchesChain: true`. */
   switchesChain: boolean;
+  /** Whether the config declares `countsOwnArgs: true`. */
+  countsOwnArgs: boolean;
 }
 
 /**
@@ -156,6 +174,7 @@ function extractArgDefs(content: string): ArgDefMeta[] {
     if (/optional:\s*true/.test(obj)) arg.optional = true;
     if (/rest:\s*true/.test(obj)) arg.rest = true;
     if (/namedOnly:\s*true/.test(obj)) arg.namedOnly = true;
+    if (/fractional:\s*true/.test(obj)) arg.fractional = true;
     const argDesc = extractStringProp(obj, "description");
     if (argDesc) arg.description = argDesc;
     result.push(arg);
@@ -191,6 +210,7 @@ function extractHelperMeta(dir: string, name: string): HelperMeta {
       hasCompile: false,
       batchableFalse: false,
       switchesChain: false,
+      countsOwnArgs: false,
     };
   const raw = readFileSync(filePath, "utf-8");
   // Anchor extraction at the define call: `name:`/`description:` matches
@@ -210,8 +230,8 @@ function extractHelperMeta(dir: string, name: string): HelperMeta {
   // `(?<!\.)` keeps method calls in face bodies (e.g. `client.run(...)`)
   // from registering as face declarations.
   const faces = stripComments(topLevel);
-  // One declared read is both faces.
-  const isRead = content.startsWith("defineReadHelper");
+  // One declared read, or one value, is both faces.
+  const isRead = /^define(Read|Value)Helper\b/.test(content);
   const hasRun = isRead || /(?<!\.)\brun\s*[:(]/.test(faces);
   const hasCompile = isRead || /(?<!\.)\bcompile\s*[:(]/.test(faces);
   return {
@@ -226,6 +246,7 @@ function extractHelperMeta(dir: string, name: string): HelperMeta {
     hasCompile,
     batchableFalse: /\bbatchable:\s*false/.test(topLevel),
     switchesChain: /\bswitchesChain:\s*true/.test(topLevel),
+    countsOwnArgs: /\bcountsOwnArgs:\s*true/.test(topLevel),
   };
 }
 
@@ -245,8 +266,17 @@ function extractCommandMeta(
   };
 }
 
-const commandNames = getNames(commandsDir);
-const helperNames = getNames(helpersDir);
+let evmlCommands = new Map<string, EvmlFile>();
+let evmlHelpers = new Map<string, EvmlFile>();
+try {
+  evmlCommands = await readEvml("commands");
+  evmlHelpers = await readEvml("helpers");
+} catch (error) {
+  console.error(`codegen: ${(error as Error).message}`);
+  process.exit(1);
+}
+const commandNames = [...getNames(commandsDir), ...evmlCommands.keys()].sort();
+const helperNames = [...getNames(helpersDir), ...evmlHelpers.keys()].sort();
 const eventNames = getNames(eventsDir);
 const hasConfigs = existsSync(join(srcDir, "configs.ts"));
 const hasChains = existsSync(join(srcDir, "chains.ts"));
@@ -263,12 +293,79 @@ if (eventNames.length > 0) imports.push("EventImportMap");
 if (imports.length > 0) {
   lines.push(`import type { ${imports.join(", ")} } from "@evmcrispr/sdk";`);
 }
+const makers = [
+  ...(evmlCommands.size > 0 ? ["evmlCommand"] : []),
+  ...(evmlHelpers.size > 0 ? ["evmlHelper"] : []),
+];
+if (makers.length > 0)
+  lines.push(`import { ${makers.join(", ")} } from "@evmcrispr/sdk";`);
+
+/** What is written in EVML, before the maps that name it. */
+let made = 0;
+const make = (maker: string, fields: Record<string, unknown>): string => {
+  const constant = `evml${made++}`;
+  lines.push(`const ${constant} = ${maker}(${literal(fields)});`);
+  return `load: async () => ({ default: ${constant} })`;
+};
+
+/** An object as it is written in the file, without what it does not say. */
+const literal = (fields: Record<string, unknown>): string =>
+  `{ ${Object.entries(fields)
+    .filter(([, value]) => value !== undefined)
+    .map(([key, value]) => `${key}: ${JSON.stringify(value)}`)
+    .join(", ")} }`;
 
 lines.push("");
+
+const evmlCommandEntries = new Map<string, string>();
+for (const [name, { source, definitions }] of evmlCommands) {
+  const [{ description, argDefs, optDefs }] = definitions;
+  const load = make("evmlCommand", { source, description, argDefs, optDefs });
+  evmlCommandEntries.set(
+    name,
+    `  ${JSON.stringify(name)}: { ${load}, description: ${JSON.stringify(description)} },`,
+  );
+}
+
+const evmlHelperEntries = new Map<string, string[]>();
+for (const [name, { source, definitions }] of evmlHelpers) {
+  const live = definitions.find((d) => d.name === `${name}!`);
+  // `def @x!` gives `@x` too.
+  const plain = definitions.find((d) => d.name === name) ?? live;
+  if (!plain) continue;
+  const { description, argDefs, reads } = plain;
+  const alone = reads ? { batchable: false } : {};
+  const load = make("evmlHelper", {
+    name,
+    source,
+    description,
+    argDefs,
+    ...alone,
+  });
+  const entry = (key: string, of: EvmlMeta, more: object) =>
+    `  ${JSON.stringify(key)}: { ${load}, ${literal({
+      returnType: of.returnType,
+      hasArgs: of.argDefs.length > 0,
+      argDefs: of.argDefs.map(({ runtime: _, ...def }) => def),
+      description: of.description,
+      evml: true,
+      ...more,
+    }).slice(2)},`;
+  evmlHelperEntries.set(name, [
+    entry(name, plain, alone),
+    ...(live ? [entry(`${name}!`, live, { onchain: true })] : []),
+  ]);
+}
+if (made) lines.push("");
 
 if (commandNames.length > 0) {
   lines.push("export const commands: CommandImportMap = {");
   for (const name of commandNames) {
+    const evml = evmlCommandEntries.get(name);
+    if (evml) {
+      lines.push(evml);
+      continue;
+    }
     const meta = extractCommandMeta(commandsDir, name);
     const parts: string[] = [`load: () => import("./commands/${name}")`];
     if (meta.description)
@@ -286,6 +383,11 @@ lines.push("");
 if (helperNames.length > 0) {
   lines.push("export const helpers: HelperImportMap = {");
   for (const name of helperNames) {
+    const evml = evmlHelperEntries.get(name);
+    if (evml) {
+      lines.push(...evml);
+      continue;
+    }
     const meta = extractHelperMeta(helpersDir, name);
     const parts: string[] = [];
     if (meta.returnType)
@@ -301,6 +403,7 @@ if (helperNames.length > 0) {
           if (a.optional) props.push("optional: true");
           if (a.rest) props.push("rest: true");
           if (a.namedOnly) props.push("namedOnly: true");
+          if (a.fractional) props.push("fractional: true");
           if (a.description)
             props.push(`description: ${JSON.stringify(a.description)}`);
           return `{ ${props.join(", ")} }`;
@@ -344,6 +447,7 @@ if (helperNames.length > 0) {
     if (meta.hasCompile) {
       const compileParts = [...parts, ...descProp(meta.compileDescription)];
       if (meta.switchesChain) compileParts.push("switchesChain: true");
+      if (meta.countsOwnArgs) compileParts.push("countsOwnArgs: true");
       lines.push(
         `  ${JSON.stringify(`${key}!`)}: { ${load}, ${compileParts.join(", ")}, onchain: true },`,
       );

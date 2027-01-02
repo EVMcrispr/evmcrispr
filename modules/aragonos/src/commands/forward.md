@@ -41,7 +41,8 @@ aragonos:connect 0x1fc7e8d8e4bbbef77a4d035aec189373b52125a8 (
 
 ## Notes
 
-- Multiple forwarders create a chain: the action is forwarded through each in order
+- Give at least one forwarder. The first receives the transaction and the last calls the targets.
+- Only the first forwarder can charge a fee. The sender cannot pay a later forwarder's fee through a call script.
 - `--context` attaches a human-readable description to the forwarded action
 - `--check-forwarder` validates that each app can actually forward
 

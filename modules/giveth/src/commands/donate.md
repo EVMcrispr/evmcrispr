@@ -75,6 +75,15 @@ For recurring donations, use
 [giveth:donate-recurring](donate-recurring.md), which streams to the
 project's anchor contract and records the stream in Giveth's database.
 
+The command checks each project's recipient on the selected chain before
+sign-in. Two slugs for the same project, conflicting recipients and the
+zero address all stop the donation.
+
+`--tip` rounds the percentage to the nearest 0.01 percentage point, with
+ties rounded up, then rounds the tip down to whole base units. If you
+decline a separate tip after the donation confirms, the command still
+records the donation and reports the tip failure.
+
 ## See Also
 
 - [@giveth:project](../helpers/project.md)

@@ -59,6 +59,35 @@ test("a run is a card that survives a reload", async ({ page }) => {
   );
 });
 
+test("a run keeps its end when the page is reloaded the moment it says Done", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await setScript(page, "# Card\nprint hello-from-run");
+  await page.evaluate(() => {
+    const look = new MutationObserver(() => {
+      const cards = document.querySelectorAll('[id^="run-"]');
+      if (/Done/.test(cards[cards.length - 1]?.textContent ?? "")) {
+        look.disconnect();
+        sessionStorage.setItem("reloaded", "1");
+        location.reload();
+      }
+    });
+    look.observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+  });
+  await execute(page).click();
+  await page.waitForFunction(() => sessionStorage.getItem("reloaded") === "1");
+  await page.waitForLoadState("load");
+  await page.getByRole("tab", { name: "Spaces" }).click();
+  await page.getByRole("button", { name: /previous entr/ }).click();
+  await expect(card(page)).toContainText("hello-from-run");
+  await expect(card(page)).toContainText("Done");
+});
+
 test("a second tab shows the run and refuses to start one; closing the first interrupts it", async ({
   context,
 }) => {

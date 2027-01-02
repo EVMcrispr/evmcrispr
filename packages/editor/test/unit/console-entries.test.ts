@@ -297,6 +297,31 @@ describe("parseConsole", () => {
     expect(parseConsole(structuredClone(s), "x").entries.l).toEqual(note);
   });
 
+  it("what a transaction does keeps its values, within their limits", () => {
+    const says = snap({
+      state: "done",
+      describes: true,
+      fields: [
+        ["fee", "300"],
+        ["data", "0".repeat(CONSOLE_LIMITS.line * 2)],
+      ],
+      steps: [{ state: "done", title: "$a == 1", code: true }],
+    });
+    const s = reduceConsole(emptyConsole, { kind: "entry", entry: says });
+    const kept = s.entries.b1;
+    expect(kept.fields?.[0]).toEqual(["fee", "300"]);
+    expect(kept.fields?.[1][1].length).toBeLessThan(CONSOLE_LIMITS.line + 50);
+    expect(consoleSize(s)).toBeGreaterThan(CONSOLE_LIMITS.line);
+    const back = parseConsole(structuredClone(s), "x").entries.b1;
+    expect(back.fields).toEqual(kept.fields);
+    expect(back.steps).toEqual(kept.steps);
+    expect(back.describes).toBe(true);
+    // Its values are what it has to show, so it is a box and no line.
+    expect(isLine({ ...kept, detail: undefined, steps: undefined })).toBe(
+      false,
+    );
+  });
+
   it("only known fields are kept", () => {
     const state = raw();
     state.extra = 1;
@@ -338,6 +363,12 @@ describe("parseConsole", () => {
         s.entries.b1.history = Array.from({ length: 150 }, () =>
           "h".repeat(CONSOLE_LIMITS.line),
         );
+      },
+      (s) => {
+        s.entries.b1.fields = [["a", "b", "c"]];
+      },
+      (s) => {
+        s.entries.b1.fields = [["a", 1]];
       },
       (s) => {
         s.entries.b1.id = "other";

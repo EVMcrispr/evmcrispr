@@ -1,10 +1,18 @@
-import type { Node, Param } from "@evmcrispr/sdk";
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import type { Node } from "@evmcrispr/sdk";
+import {
+  defineHelper,
+  ErrorException,
+  isTagged,
+  valueKey,
+} from "@evmcrispr/sdk";
 import type { CompileCtx, InputParam } from "@evmcrispr/sdk/onchain";
 import {
   compileOperand,
   constBigInt,
   hashParamOf,
+  isRuntimeValue,
+  kindOf,
+  liveRead,
 } from "@evmcrispr/sdk/onchain";
 import {
   stringDigest,
@@ -25,26 +33,28 @@ async function keyWord(
   node: Node,
 ): Promise<bigint | InputParam> {
   const o = await compileOperand(ctx, node);
-  if (o.kind === "call") {
+  if (isRuntimeValue(o)) {
     // Live keys take the digest path: string/bytes values hash on-chain
     // to the same digest their build-time literals fold to; word values
     // pass through as themselves.
-    if (o.cat === "String" || o.cat === "Bytes") {
+    if (kindOf(o) === "String" || kindOf(o) === "Bytes") {
       return hashParamOf(ctx, o.param);
     }
     return o.param;
   }
-  return o.cat === "String"
-    ? BigInt(stringDigest(o.value as string))
+  return isTagged(o) && o.kind === "Text"
+    ? BigInt(stringDigest(o.value))
     : constBigInt(o);
 }
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "lookup",
   description:
     "Look up an entry by name in a record (`[a:1 b:2]` or `[name value]` pairs).",
   compileDescription:
     "The record is a `@zip!`/`@enumerate!` word-pair payload, string names travel as keccak digests, and a missing name reverts.",
+  facesDiffer:
+    "off-chain it is the value with its type, and on-chain a number of 256 bits",
   returnType: "any",
   args: [
     {
@@ -54,21 +64,17 @@ export default defineHelper<Lang>({
     },
     {
       name: "name",
-      type: "string",
-      description: "Entry name to look up",
+      type: ["string", "number", "address", "bytes"],
+      description: "Entry key to look up by kind and value",
     },
   ],
-  async run(_, { record, name }) {
-    const key = String(name);
-    const entry = (record as [string, Param][]).find(
-      ([entryName]) => String(entryName) === key,
-    );
+  async run(_: Lang, { record, name }) {
+    const key = valueKey(name);
+    const entry = record.find(([entryName]) => valueKey(entryName) === key);
     if (!entry) {
-      const known = (record as [string, Param][])
-        .map(([entryName]) => String(entryName))
-        .join(", ");
+      const known = record.map(([entryName]) => String(entryName)).join(", ");
       throw new ErrorException(
-        `@lookup: no entry named "${key}"${known ? ` — record has: ${known}` : " — record is empty"}`,
+        `@lookup: no entry named "${name}"${known ? ` — record has: ${known}` : " — record is empty"}`,
       );
     }
     return entry[1];
@@ -90,10 +96,6 @@ export default defineHelper<Lang>({
     const keysLane = unzipParam(ctx, payload, 0n);
     const valuesLane = unzipParam(ctx, payload, 1n);
     const index = wordIndexOfParam(ctx, keysLane, key);
-    return {
-      kind: "call",
-      param: wordAtParam(ctx, valuesLane, index),
-      cat: "Uint",
-    };
+    return liveRead(wordAtParam(ctx, valuesLane, index), "uint256");
   },
 });

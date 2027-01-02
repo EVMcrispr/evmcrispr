@@ -4,7 +4,8 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
-  words,
+  phrase,
+  tokenAmount,
 } from "@evmcrispr/sdk";
 import { getSmartCompileContext, isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import type Giveth from "..";
@@ -12,7 +13,7 @@ import { parseAmountOrMax } from "../utils/amounts";
 import { lockableBalance, requireGivpower } from "../utils/givpower";
 import { recordVirtual } from "../utils/ledger";
 
-export default defineCommand<Giveth>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "unstake",
   description:
@@ -29,7 +30,7 @@ export default defineCommand<Giveth>({
   completions: {
     amount: () => [fieldItem("max")],
   },
-  async run(module, { amount }, { interpreters, report }) {
+  async run(module: Giveth, { amount }, { interpreters, report }) {
     const parsed = parseAmountOrMax(amount);
     if (parsed === "max" && getSmartCompileContext(module))
       throw new ErrorException(
@@ -55,7 +56,7 @@ export default defineCommand<Giveth>({
     }
     const send = (actions: Action | Action[]) =>
       report
-        .task(words`Unstake ${words.amount(giv, unstaked)}`)
+        .task(phrase("Unstake $amount", { amount: tokenAmount(giv, unstaked) }))
         .send("unstake", actions, { noun: "unstake" });
 
     if (!isRuntimeValue(unstaked))

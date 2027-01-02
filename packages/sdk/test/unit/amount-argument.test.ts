@@ -3,12 +3,23 @@ import type { Module } from "../../src/Module";
 import { approvalsFor, skipsApproval } from "../../src/onchain/approvals";
 import { parseAmount, parseAmountOrMax } from "../../src/onchain/smart-amounts";
 import { Num } from "../../src/utils/Num";
+import { text } from "../../src/utils/value";
 
 describe("an amount argument", () => {
   it("is base units, or everything there is where `max` is taken", () => {
     expect(parseAmount("100")).toBe(100n);
     expect(parseAmountOrMax("1000")).toBe(1000n);
     expect(parseAmountOrMax("max")).toBe("max");
+  });
+
+  it("fits one uint256 before requesting a quote or approval", () => {
+    const overflow = 1n << 256n;
+    for (const parse of [parseAmount, parseAmountOrMax]) {
+      expect(parse(Num.fromBigInt(overflow - 1n))).toBe(overflow - 1n);
+      expect(() => parse(overflow.toString())).toThrow(
+        "<amount> must fit in a uint256",
+      );
+    }
   });
 
   it("says what it takes, by the name it was given", () => {
@@ -51,7 +62,11 @@ describe("the approvals a command adds", () => {
   });
 });
 
-it("drops decimals that hardly count, and refuses the rest", () => {
+it("cuts the decimals of a number, and refuses a text with any", () => {
   expect(parseAmount(Num("1000000.1"))).toBe(1000000n);
-  expect(() => parseAmount(Num("2.5"))).toThrow("@token:amount(<token> 2.5)");
+  expect(parseAmount(Num("2.5"))).toBe(2n);
+  expect(() => parseAmount("2.5")).toThrow("must be a whole number, got 2.5");
+  expect(parseAmount(text("25"))).toBe(25n);
+  for (const parse of [parseAmount, parseAmountOrMax])
+    expect(() => parse(text("2.5"))).toThrow("must be a whole number, got 2.5");
 });

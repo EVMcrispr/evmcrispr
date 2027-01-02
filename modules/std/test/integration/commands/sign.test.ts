@@ -63,7 +63,7 @@ describe("Std > commands > sign > with wallet", () => {
       if (isWalletAction(action) && action.method === "personal_sign") {
         return walletClient.signMessage({
           account,
-          message: action.params[0],
+          message: { raw: action.params[0] },
         });
       }
       throw new Error("Unexpected action type");
@@ -91,7 +91,7 @@ set $ok @sigValid(@me "hello world" $sig)`;
       if (isWalletAction(action) && action.method === "personal_sign") {
         return walletClient.signMessage({
           account,
-          message: action.params[0],
+          message: { raw: action.params[0] },
         });
       }
       throw new Error("Unexpected action type");
@@ -185,7 +185,11 @@ describe("Std > commands > sign > its box", () => {
       transports: getTransports(),
       onEntry: boxListener((box) => boxes.push(box)),
     });
-    await evm.interpret(script, async () => "0xsigned");
+    await evm.interpret(
+      script,
+      async () =>
+        `0x1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111`,
+    );
     return boxes.map((box) => [box.title, box.state, box.detail]);
   };
 
@@ -226,7 +230,7 @@ describe("Std > commands > sign > under switch --as", () => {
     const asked: Action[] = [];
     await evm.interpret(script, async (action) => {
       asked.push(action);
-      return "0xsigned";
+      return `0x1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111`;
     });
     return asked.filter(isWalletAction);
   };
@@ -237,7 +241,11 @@ describe("Std > commands > sign > under switch --as", () => {
       undefined,
     );
     expect(asked).to.eql([
-      { type: "wallet", method: "personal_sign", params: ["hello", WHO] },
+      {
+        type: "wallet",
+        method: "personal_sign",
+        params: ["0x68656c6c6f", WHO],
+      },
     ]);
   });
 
@@ -270,7 +278,7 @@ describe("Std > commands > sign > under switch --as", () => {
         `switch --as ${WHO} (\n  sign $sig "hello"\n)`,
         async (action) => {
           asked.push(action);
-          return "0xsigned";
+          return `0x1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111`;
         },
       );
     } catch (err) {

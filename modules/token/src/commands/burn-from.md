@@ -2,7 +2,7 @@
 title: "token:burn-from"
 ---
 
-Burn tokens from another account, consuming the sender allowance (ERC20Burnable burnFrom function).
+Burn `amount` of `account`. Consumes the allowance of the sender (ERC20Burnable burnFrom function).
 
 Supports runtime fields inside smart blocks. Use explicit `@helper!` expressions or captured outputs; other fields are evaluated at build time.
 

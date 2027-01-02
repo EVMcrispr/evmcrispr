@@ -3,7 +3,7 @@ import { defineHelper, Num } from "@evmcrispr/sdk";
 import type Semaphore from "..";
 import { hashSignal, parseSignalValue } from "../utils/proof";
 
-export default defineHelper<Semaphore>({
+export default defineHelper({
   name: "nullifier",
   description:
     "The nullifier a stored identity produces for a scope (poseidon of the hashed scope and the identity secret), what the contract records on validateProof; useful to check whether a signal was already sent.",
@@ -18,7 +18,7 @@ export default defineHelper<Semaphore>({
         "Identity commitment (default: the only identity of this session)",
     },
   ],
-  async run(module, { scope, commitment }) {
+  async run(module: Semaphore, { scope, commitment }) {
     const identity = module.requireIdentity(
       commitment !== undefined
         ? parseFieldInput(commitment, "commitment")

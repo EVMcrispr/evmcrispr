@@ -1,9 +1,9 @@
-import { defineHelper, HelperFunctionError } from "@evmcrispr/sdk";
+import { bytes, defineHelper, HelperFunctionError } from "@evmcrispr/sdk";
 import { labelhash as _labelhash } from "viem";
 import { normalize } from "viem/ens";
 import type Ens from "..";
 
-export default defineHelper<Ens>({
+export default defineHelper({
   name: "labelhash",
   description: "Compute the ENS labelhash of a single label.",
   returnType: "bytes32",
@@ -14,7 +14,7 @@ export default defineHelper<Ens>({
       description: "Single ENS label (e.g. `vitalik`, no dots)",
     },
   ],
-  async run(_, { label }, { node }) {
+  async run(_: Ens, { label: { value: label } }, { node }) {
     if (label.includes(".")) {
       throw new HelperFunctionError(
         node,
@@ -22,7 +22,7 @@ export default defineHelper<Ens>({
       );
     }
     try {
-      return _labelhash(normalize(label));
+      return bytes(_labelhash(normalize(label)));
     } catch (_e) {
       throw new HelperFunctionError(
         node,

@@ -1,6 +1,6 @@
-import type { Address, Nullable } from "@evmcrispr/sdk";
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
-import type { PublicClient } from "viem";
+import type { Nullable } from "@evmcrispr/sdk";
+import { address, defineHelper, ErrorException } from "@evmcrispr/sdk";
+import type { Address, PublicClient } from "viem";
 import type AragonOS from "..";
 import { getAragonEnsResolver, resolveName } from "../utils";
 
@@ -16,7 +16,7 @@ export const _aragonEns = async (
   return name;
 };
 
-export default defineHelper<AragonOS>({
+export default defineHelper({
   name: "aragonEns",
   batchable: false,
   description: "Resolve an Aragon ENS name to its address.",
@@ -34,7 +34,8 @@ export default defineHelper<AragonOS>({
       optional: true,
     },
   ],
-  async run(module, { ensName }) {
+  async run(module: AragonOS, { ensName: { value }, extra }) {
+    const ensName = extra === undefined ? value : `${value}.${extra.value}`;
     const customENSResolver = module.getConfigBinding("ensResolver");
     const name = await _aragonEns(
       ensName,
@@ -46,6 +47,6 @@ export default defineHelper<AragonOS>({
       throw new ErrorException(`ENS ${ensName} couldn't be resolved.`);
     }
 
-    return name;
+    return address(name);
   },
 });

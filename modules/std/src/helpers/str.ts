@@ -1,9 +1,17 @@
-import { defineHelper, fieldItem, isHexString } from "@evmcrispr/sdk";
+import {
+  defineHelper,
+  ErrorInvalid,
+  text as evmlText,
+  fieldItem,
+  isHexString,
+  isString,
+} from "@evmcrispr/sdk";
 import { fromHex } from "viem";
 import type Std from "..";
 
-export default defineHelper<Std>({
+export default defineHelper({
   name: "str",
+  inTitles: true,
   description:
     "Convert a value to its string representation, or decode hex bytes as UTF-8.",
   returnType: "string",
@@ -17,12 +25,17 @@ export default defineHelper<Std>({
     },
   ],
   completions: { encoding: () => ["utf8"].map(fieldItem) },
-  async run(_, { value, encoding }) {
+  async run(_: Std, { value, encoding: encodingArg }) {
+    const encoding = encodingArg?.value;
+
+    const text = String(value);
     if (encoding === "utf8") {
-      const hex =
-        typeof value === "string" && isHexString(value) ? value : String(value);
-      return fromHex(hex as `0x${string}`, "string");
+      if (!isString(value) || !isHexString(text) || text.length % 2 !== 0)
+        throw new ErrorInvalid(
+          "@str with utf8 expects whole hex bytes starting with 0x",
+        );
+      return evmlText(fromHex(text as `0x${string}`, "string"));
     }
-    return String(value);
+    return evmlText(text);
   },
 });

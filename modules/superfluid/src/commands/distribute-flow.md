@@ -40,4 +40,8 @@ superfluid:distribute-flow 1000e18/mo xDAIx to $rewards
 
 <!-- HAND-WRITTEN -->
 
+Rates are rounded down to whole wei per second. Use an explicit `0`
+to stop the distribution. A nonzero rate smaller than one wei per
+second is rejected.
+
 ## See Also

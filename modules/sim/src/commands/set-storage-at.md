@@ -31,6 +31,9 @@ sim:fork --using anvil (
 
 <!-- HAND-WRITTEN -->
 
+The slot is exactly 32 bytes. A value of 1 to 32 bytes is accepted and
+left-padded with zeroes to a full word. Use `0x00` to clear the slot.
+
 ## See Also
 
 - [set-code](set-code.md) — override contract bytecode

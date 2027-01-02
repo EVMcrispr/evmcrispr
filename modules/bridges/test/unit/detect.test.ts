@@ -4,7 +4,7 @@ import { arbitrum, base, mainnet, optimism } from "viem/chains";
 import { ADAPTERS } from "../../src/adapters/registry";
 import { CCTP_MESSAGE_TRANSMITTER_V2 } from "../../src/addresses";
 import { detectAdapter } from "../../src/utils/detect";
-import { holdsSeveral } from "../../src/utils/follow";
+import { ambiguousTransfer } from "../../src/utils/follow";
 import { MESSAGE_SENT_TOPIC } from "../fixtures/cctp-transfer";
 
 /** `MessagePassed` and `L2ToL1Tx`, as real withdrawals log them. */
@@ -50,10 +50,33 @@ describe("Bridges > the bridge a transaction used", () => {
     ).toBe("CCTPv2");
   });
 
+  it("asks for the adapter when one transaction uses two bridges", () => {
+    expect(() =>
+      detected(
+        base.id,
+        [MESSAGE_PASSED, MESSAGE_PASSER],
+        [MESSAGE_SENT_TOPIC, CCTP_MESSAGE_TRANSMITTER_V2],
+      ),
+    ).toThrow("several bridges");
+  });
+
+  it("ignores another contract emitting the same event", () => {
+    expect(
+      ambiguousTransfer(
+        ADAPTERS.nativebridge,
+        src(
+          base.id,
+          [MESSAGE_PASSED, MESSAGE_PASSER],
+          [MESSAGE_PASSED, ARB_SYS],
+        ),
+      ),
+    ).toBe(false);
+  });
+
   it("is not followed when a transaction starts two withdrawals", () => {
     const native = ADAPTERS.nativebridge;
     const one: [string, Address] = [MESSAGE_PASSED, MESSAGE_PASSER];
-    expect(holdsSeveral(native, src(base.id, one))).toBe(false);
-    expect(holdsSeveral(native, src(base.id, one, one))).toBe(true);
+    expect(ambiguousTransfer(native, src(base.id, one))).toBe(false);
+    expect(ambiguousTransfer(native, src(base.id, one, one))).toBe(true);
   });
 });

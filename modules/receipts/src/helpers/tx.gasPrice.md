@@ -22,7 +22,7 @@ Gas price of the executing transaction, in wei.
 load receipts
 
 # Refuse to execute when gas is expensive
-assert @tx.gasPrice! <= 50e9 "gas too pricey"
+assert @receipts:tx.gasPrice! <= 50e9 "gas too pricey"
 ```
 
 ## See Also

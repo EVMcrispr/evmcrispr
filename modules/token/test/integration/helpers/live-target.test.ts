@@ -1,5 +1,6 @@
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import "../../setup";
-import { test } from "bun:test";
+import { expect as check, test } from "bun:test";
 import { encodeResolve } from "@evmcrispr/sdk/onchain";
 import { expect, getPublicClient } from "@evmcrispr/test-utils";
 import {
@@ -13,6 +14,7 @@ import {
   encodeAbiParameters,
   getAddress,
   type Hex,
+  zeroAddress,
 } from "viem";
 
 // A contract that is only known when the assertion runs: the address a
@@ -30,7 +32,8 @@ async function resolved(
 ) {
   const client = getPublicClient();
   await installAssertionsCore(client);
-  await installConstantMock(client, contract, returns);
+  if (contract !== zeroAddress)
+    await installConstantMock(client, contract, returns);
   await installConstantMock(
     client,
     REGISTRY,
@@ -38,8 +41,9 @@ async function resolved(
   );
   const { operand, ctx } = await compileExpression(expression, {
     module: "token",
+    preamble: expression.includes("@math:") ? "load math" : "",
   });
-  if (operand.kind !== "call") throw new Error("expected a live operand");
+  if (!isRuntimeValue(operand)) throw new Error("expected a live operand");
   const { data } = await client.call({
     to: ctx.core,
     data: encodeResolve(operand.param),
@@ -51,6 +55,42 @@ const uint = (value: bigint) =>
   encodeAbiParameters([{ type: "uint256" }], [value]);
 
 const TOKEN = getAddress("0x00000000000000000000000000000000000d0501");
+
+for (const [expression, type, expected] of [
+  [`@token:decimals!(${LIVE})`, "uint256", 18n],
+  [`@token:symbol!(${LIVE})`, "string", "XDAI"],
+  [`@token:amount!(${LIVE} 2.5)`, "uint256", 25n * 10n ** 17n],
+  [`@balance!(${LIVE} ${REGISTRY})`, "uint256", 123n],
+  [`@balance!(${LIVE} ${TOKEN}::!{owner()(address)})`, "uint256", 123n],
+] as const) {
+  test(`a live zero token reads native currency for ${expression}`, async () => {
+    const client = getPublicClient();
+    await client.request({
+      method: "anvil_setBalance" as never,
+      params: [REGISTRY, "0x7b"] as never,
+    });
+    await installConstantMock(
+      client,
+      TOKEN,
+      encodeAbiParameters([{ type: "address" }], [REGISTRY]),
+    );
+    expect(await resolved(expression, type, zeroAddress, "0x")).to.equal(
+      expected,
+    );
+  });
+}
+
+test("a live non-native token keeps its entire symbol", async () => {
+  const symbol = "An ERC-20 symbol longer than one word";
+  expect(
+    await resolved(
+      `@token:symbol!(${LIVE})`,
+      "string",
+      TOKEN,
+      encodeAbiParameters([{ type: "string" }], [symbol]),
+    ),
+  ).to.equal(symbol);
+});
 
 test("token reads resolve against the address a call returns", async () => {
   // Every read of the mock answers 6: its decimals, its supply, an allowance.
@@ -72,4 +112,40 @@ test("token reads resolve against the address a call returns", async () => {
       expression,
     ).to.equal(want);
   }
+});
+
+test("@decimals! refuses an address disguised as a symbol", async () => {
+  await check(
+    compileExpression(`@token:decimals!(@str(${ACCOUNT}))`, {
+      module: "token",
+    }),
+  ).rejects.toThrow("address");
+});
+
+test("scaled live amounts divide once, including native currency", async () => {
+  const source = getAddress("0x00000000000000000000000000000000000d0502");
+  const amount = `@math:pow!(${source}::!{amount()(uint256)} 1 1e18)`;
+  for (const n of [1_234567890123456789n, 10n ** 70n]) {
+    await installConstantMock(getPublicClient(), source, uint(n));
+    for (const [target, expected] of [
+      [LIVE, n / 10n ** 12n],
+      ["XDAI", n],
+    ] as const) {
+      expect(
+        await resolved(
+          `@token:amount!(${target} ${amount})`,
+          "uint256",
+          TOKEN,
+          uint(6n),
+        ),
+      ).to.equal(expected);
+    }
+  }
+});
+test("amount uses only the first decimals word and rejects impossible scales", async () => {
+  const expr = `@token:amount!(${LIVE} 2)`;
+  expect(
+    await resolved(expr, "uint256", TOKEN, `${uint(6n)}${uint(99n).slice(2)}`),
+  ).to.equal(2_000_000n);
+  await check(resolved(expr, "uint256", TOKEN, uint(78n))).rejects.toThrow();
 });

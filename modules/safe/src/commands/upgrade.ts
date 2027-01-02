@@ -2,29 +2,26 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
-import {
-  getAddress,
-  isAddressEqual,
-  keccak256,
-  sliceHex,
-  stringToHex,
-  zeroAddress,
-} from "viem";
+import { type Address, isAddressEqual, parseAbi, zeroAddress } from "viem";
 import type Safe from "..";
 import {
+  FALLBACK_HANDLER_STORAGE_SLOT,
   KNOWN_FALLBACK_HANDLERS,
   KNOWN_L2_SINGLETONS,
   safeDeployment,
 } from "../addresses";
-import { assertSafeVersion } from "../utils";
+import { assertSafeVersion, getSlotAddress } from "../utils";
+import { requireSafeCode } from "../utils/deployment";
 
-const FALLBACK_HANDLER_SLOT = keccak256(
-  stringToHex("fallback_manager.handler.address"),
-);
+const migrationAbi = parseAbi([
+  "function SAFE_SINGLETON() view returns (address)",
+  "function SAFE_L2_SINGLETON() view returns (address)",
+  "function SAFE_FALLBACK_HANDLER() view returns (address)",
+]);
 
-export default defineCommand<Safe>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -48,7 +45,7 @@ export default defineCommand<Safe>({
         "Keep the current fallback handler even when it is an official one",
     },
   ],
-  async run(module, _, { opts, report }) {
+  async run(module: Safe, _, { opts, report }) {
     if (!module.currentSafe)
       throw new ErrorException(
         "safe:upgrade can only be used inside a safe:propose, safe:propose-offline or safe:execute block",
@@ -57,22 +54,15 @@ export default defineCommand<Safe>({
     const client = await module.getClient();
     const version = await assertSafeVersion(client, safe);
     if (version.startsWith("1.5.")) {
-      report.note(words`Safe ${safe} is already on v${version}`);
+      report.note(
+        phrase("Safe $safe is already on v$version", { safe, version }),
+      );
       return;
     }
     const deployment = await safeDeployment(client);
-    const read = async (slot: `0x${string}`) =>
-      getAddress(
-        sliceHex(
-          (await client.getStorageAt({ address: safe, slot })) ??
-            `0x${"0".repeat(64)}`,
-          12,
-          32,
-        ),
-      );
     const [singleton, handler] = await Promise.all([
-      read(`0x${"0".repeat(64)}`),
-      read(FALLBACK_HANDLER_SLOT),
+      getSlotAddress(client, safe, "0x0"),
+      getSlotAddress(client, safe, FALLBACK_HANDLER_STORAGE_SLOT),
     ]);
     const l2 =
       opts.l2 ?? KNOWN_L2_SINGLETONS.some((a) => isAddressEqual(a, singleton));
@@ -82,19 +72,57 @@ export default defineCommand<Safe>({
       !opts["keep-fallback-handler"] &&
       (isAddressEqual(handler, zeroAddress) ||
         KNOWN_FALLBACK_HANDLERS.some((a) => isAddressEqual(a, handler)));
+    const newSingleton = l2 ? deployment.l2Singleton : deployment.singleton;
+    await requireSafeCode(client, {
+      SafeMigration: deployment.migration,
+      [l2 ? "L2 singleton" : "singleton"]: newSingleton,
+      ...(resetHandler && { "fallback handler": deployment.fallbackHandler }),
+    });
+    // SafeMigration takes no arguments. Its constructor fixed the targets
+    // that the selected method will write to this Safe.
+    const checkTarget = async (
+      functionName: (typeof migrationAbi)[number]["name"],
+      expected: Address,
+    ) => {
+      const actual = await client.readContract({
+        address: deployment.migration,
+        abi: migrationAbi,
+        functionName,
+      });
+      if (!isAddressEqual(actual, expected))
+        throw new ErrorException(
+          `SafeMigration ${deployment.migration} sets ${functionName} to ${actual}, expected ${expected}.`,
+        );
+    };
+    await Promise.all([
+      checkTarget(l2 ? "SAFE_L2_SINGLETON" : "SAFE_SINGLETON", newSingleton),
+      resetHandler &&
+        checkTarget("SAFE_FALLBACK_HANDLER", deployment.fallbackHandler),
+    ]);
     const method = `${l2 ? "migrateL2" : "migrate"}${resetHandler ? "WithFallbackHandler" : "Singleton"}`;
-    const keptHandler = words`${handler} (kept)`;
-    const newHandler = words`${handler} → ${deployment.fallbackHandler}
-  Note: the v1.5.0 fallback handler drops the legacy EIP-1271 check, so Safes below v1.5.0 that this Safe owns can no longer use its off-chain signatures (on-chain confirmations still work).`;
+    const keptHandler = phrase("$handler (kept)", { handler });
+    const newHandler = phrase(
+      "$handler → $fallbackHandler\n  Note: the v1.5.0 fallback handler drops the legacy EIP-1271 check, so Safes below v1.5.0 that this Safe owns can no longer use its off-chain signatures (on-chain confirmations still work).",
+      { handler, fallbackHandler: deployment.fallbackHandler },
+    );
     report.note(
-      words`Upgrading Safe ${safe} from v${version} to v1.5.0 through SafeMigration ${deployment.migration} (${method}):
-  singleton:        ${singleton} → ${l2 ? deployment.l2Singleton : deployment.singleton}
-  fallback handler: ${resetHandler ? newHandler : keptHandler}`,
+      phrase(
+        "Upgrading Safe $safe from v$version to v1.5.0 through SafeMigration $migration ($method):\n  singleton:        $singleton → $newSingleton\n  fallback handler: $newHandler",
+        {
+          safe,
+          version,
+          migration: deployment.migration,
+          method,
+          singleton,
+          newSingleton,
+          newHandler: resetHandler ? newHandler : keptHandler,
+        },
+      ),
     );
     // Later commands in the block (safe:set-guard --module) check the
     // version on chain, which still reads the old one until the block runs.
     module.markUpgraded();
-    return report.task(words`Upgrade Safe ${safe} to v1.5.0`).send(
+    return report.task(phrase("Upgrade Safe $safe to v1.5.0", { safe })).send(
       "upgrade the Safe to v1.5.0",
       {
         ...encodeAction(deployment.migration, `${method}()`, []),

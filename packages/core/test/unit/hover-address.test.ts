@@ -5,13 +5,15 @@ import { BindingsManager, BindingsSpace } from "@evmcrispr/sdk";
 import { clearContractVerificationCache } from "@evmcrispr/sdk/host";
 import { expect } from "@evmcrispr/test-utils";
 import type { Address, PublicClient } from "viem";
-import { keccak256, parseEther, toHex } from "viem";
+import { custom, keccak256, parseEther, toHex } from "viem";
 import * as viemChains from "viem/chains";
+import { createEvml } from "../../src";
 import { getHoverInfo } from "../../src/hover";
 import {
   clearAddressHoverCache,
   getAddressHoverInfo,
 } from "../../src/hover/address";
+import { helperCacheKey } from "../../src/interpreter";
 
 const EOA: Address = "0x000000000000000000000000000000000000aaaa";
 const VERIFIED_CONTRACT: Address = "0x0000000000000000000000000000000000001234";
@@ -39,8 +41,15 @@ function makeClient(opts: MockOpts): PublicClient {
     getBalance: async () => opts.balance ?? 0n,
     getTransactionCount: async () => opts.txCount ?? 0,
     getEnsName: async () => opts.ensName ?? null,
-    getStorageAt: async ({ slot }: { slot: `0x${string}` }) => {
+    getStorageAt: async ({
+      address,
+      slot,
+    }: {
+      address: Address;
+      slot: `0x${string}`;
+    }) => {
       if (
+        address.toLowerCase() === PROXY_CONTRACT &&
         opts.implementation &&
         slot.toLowerCase() === EIP1967_SLOT.toLowerCase()
       ) {
@@ -69,6 +78,26 @@ describe("Core > hover > getAddressHoverInfo", () => {
   afterEach(() => {
     clearAddressHoverCache();
     clearContractVerificationCache();
+  });
+
+  it("uses the chain at the hovered command inside and after a switched block", async () => {
+    const transport = custom({
+      request: async ({ method }: { method: string }) =>
+        method === "eth_getCode" || method === "eth_call" ? "0x" : "0x0",
+    });
+    const workspace = createEvml().workspace({
+      chainId: 10,
+      transports: { 10: transport, 100: transport },
+    });
+    const script = `switch gnosis (\n  print ${EOA}\n)\nprint ${EOA}`;
+    await workspace.prewarm(script);
+    for (const [line, chain] of [
+      [2, 100],
+      [4, 10],
+    ]) {
+      const hover = await workspace.getHoverInfo(script, { line, col: 11 });
+      expect(hover?.contents.join(" ")).to.include(`chainId ${chain})`);
+    }
   });
 
   describe("EOAs", () => {
@@ -247,7 +276,9 @@ describe("Core > hover > getAddressHoverInfo", () => {
       const resolved: Address = "0x000000000000000000000000000000000000aaaa";
       const chainId = viemChains.mainnet.id;
       cache.setBinding(
-        `helper:${chainId}:ens:vitalik.eth`,
+        helperCacheKey("ens", ["vitalik.eth"], chainId, undefined, undefined, [
+          true,
+        ]),
         resolved,
         BindingsSpace.CACHE,
       );
@@ -399,4 +430,13 @@ describe("Core > hover > getAddressHoverInfo", () => {
       expect(codeCalls).to.equal(1);
     });
   });
+});
+
+it("does not reuse a checksummed hover for an invalid mixed-case literal", async () => {
+  const valid = "0xded166f3222bef8621b6cbce21b6ef95bed16442";
+  const typo = "0xDed166f3222bEf8621B6CBce21b6Ef95BeD16442";
+  expect(await getAddressHoverInfo(valid, undefined, undefined)).not.to.equal(
+    null,
+  );
+  expect(await getAddressHoverInfo(typo, undefined, undefined)).to.equal(null);
 });

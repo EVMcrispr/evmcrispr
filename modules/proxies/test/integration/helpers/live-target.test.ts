@@ -1,3 +1,4 @@
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import "../../setup";
 import { test } from "bun:test";
 import { encodeResolve } from "@evmcrispr/sdk/onchain";
@@ -38,7 +39,7 @@ async function resolved(
   const { operand, ctx } = await compileExpression(expression, {
     module: "proxies",
   });
-  if (operand.kind !== "call") throw new Error("expected a live operand");
+  if (!isRuntimeValue(operand)) throw new Error("expected a live operand");
   const { data } = await client.call({
     to: ctx.core,
     data: encodeResolve(operand.param),
@@ -61,6 +62,34 @@ test("the implementation is read from the proxy a call returns", async () => {
       address(logic),
     ),
   ).to.equal(getAddress(logic));
+});
+
+test("a beacon proxy is read through its beacon", async () => {
+  const client = getPublicClient();
+  const beacon = getAddress("0x00000000000000000000000000000000000d0a04");
+  const logic = getAddress("0x00000000000000000000000000000000000d0a05");
+  await installConstantMock(client, beacon, address(logic));
+  // Answers the beacon to beacon(), and refuses implementation() and the rest:
+  // if (calldata[0:4] == 0x59659e90) return beacon; revert
+  const code: Hex = `0x5f3560e01c6359659e9014601157${"5f5ffd5b"}73${beacon.slice(2)}5f5260205ff3`;
+  for (const proxy of [PROXY, LIVE]) {
+    await installAssertionsCore(client);
+    await installConstantMock(client, REGISTRY, address(PROXY));
+    await client.request({
+      method: "anvil_setCode",
+      params: [PROXY, code],
+    } as never);
+    const { operand, ctx } = await compileExpression(
+      `@proxies:implementation!(${proxy})`,
+      { module: "proxies" },
+    );
+    if (!isRuntimeValue(operand)) throw new Error("expected a live operand");
+    const { data } = await client.call({
+      to: ctx.core,
+      data: encodeResolve(operand.param),
+    });
+    expect(data, proxy).to.equal(address(logic));
+  }
 });
 
 test("admin and beacon are read from the proxy a call returns", async () => {

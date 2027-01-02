@@ -42,21 +42,18 @@ test("an on-chain face refuses arguments its definition does not have", async ()
 });
 
 test("both faces refuse an amount the vault cannot take", async () => {
-  for (const amount of ["-1", "1.5"])
-    for (const face of ["convertToAssets", "convertToAssets!"]) {
-      const error = await (face.endsWith("!")
-        ? compiled(`${face}(${VAULT} ${amount})`)
-        : preparingExpression(
-            `@vault:${face}(${VAULT} ${amount})`,
-            getPublicClient(),
-            "vault",
-          ).then(([interpret]) => interpret())
-      ).then(
+  const run = (expression: string) =>
+    preparingExpression(expression, getPublicClient(), "vault")
+      .then(([interpret]) => interpret())
+      .then(
         () => "accepted",
         (err: Error) => err.message,
       );
-      expect(error, `${face} ${amount}`).to.include(
-        "error when encoding convertToAssets call",
-      );
-    }
+  const face = (amount: string) => `convertToAssets(${VAULT} ${amount})`;
+  const negative = "error when encoding convertToAssets call";
+  expect(await run(`@vault:${face("-1")}`)).to.include(negative);
+  expect(
+    await compiled(`convertToAssets!(${VAULT} -1)`).catch((e) => e.message),
+  ).to.include(negative);
+  expect(await run(`@vault:${face("1.5")}`)).to.include("takes a whole number");
 });

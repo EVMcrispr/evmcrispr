@@ -1,4 +1,13 @@
 import type { Action, ActionOutcome } from "@evmcrispr/sdk";
+import {
+  checkReceiptEvents,
+  isBatchedAction,
+  isSmartBatchAction,
+  isTransactionAction,
+} from "@evmcrispr/sdk";
+import { isTxHash, plannedActions } from "@evmcrispr/sdk/host";
+import { getAddress, isAddress } from "viem";
+import { planOf } from "../plans";
 
 type Carrier =
   | { kind: "actions"; actions: Action[] }
@@ -124,16 +133,16 @@ export class OutcomeRegistry {
     this.#one(action, new Set()).then((o) => this.#resolve(deferred, o));
   }
 
-  /** True when `action`'s carrier chain ends somewhere other than back at
-   *  `action` itself (a cycle would never settle). */
+  /** #one waits for every branch. A branch returning to this action
+   *  needs its direct outcome even when another branch can finish.
+   *  Shared ancestors and cycles further up use their own outcomes. */
   #carried(action: Action): boolean {
     const walk = (current: Action, seen: Set<Action>): boolean => {
       const carrier = this.#carriers.get(current);
-      if (!carrier) return current !== action;
+      if (!carrier || seen.has(current)) return current !== action;
       if (carrier.kind === "promise") return true;
-      if (seen.has(current)) return false;
       seen.add(current);
-      return carrier.actions.some((a) => walk(a, seen));
+      return carrier.actions.every((a) => walk(a, seen));
     };
     return this.#carriers.has(action) && walk(action, new Set());
   }
@@ -162,4 +171,111 @@ export class OutcomeRegistry {
   #changed(): void {
     for (const listener of this.#listeners) listener();
   }
+}
+
+/** The calls of a smart block end as the transaction that sends them. One
+ *  that waits for a condition may not have run, and only the chain knows. */
+export function linkPlan(outcomes: OutcomeRegistry, action: Action): void {
+  const plan = planOf(action);
+  if (!plan) return;
+  const planned = plannedActions(plan);
+  const of = (conditional: boolean) =>
+    planned.flatMap((one) =>
+      one.conditional === conditional ? [one.action] : [],
+    );
+  outcomes.link(of(false), [action]);
+  if (of(true).length)
+    outcomes.carry(
+      of(true),
+      outcomes.outcomeOf([action]).then((outcome) =>
+        outcome.kind === "confirmed"
+          ? {
+              kind: "unknown",
+              reason: "Sent. It ran only if its condition held",
+            }
+          : outcome,
+      ),
+    );
+}
+
+export const blockOf = (receipt: unknown): bigint | undefined => {
+  const { blockNumber } = (receipt ?? {}) as { blockNumber?: unknown };
+  if (typeof blockNumber === "bigint" && blockNumber >= 0n) return blockNumber;
+  if (typeof blockNumber === "string" && /^0x[0-9a-f]+$/i.test(blockNumber))
+    return BigInt(blockNumber);
+  if (
+    typeof blockNumber === "number" &&
+    Number.isSafeInteger(blockNumber) &&
+    blockNumber >= 0
+  )
+    return BigInt(blockNumber);
+};
+
+/** Hashes of the constituent receipts of a multi-transaction wallet batch. */
+export function receiptHashes(receipt: unknown): `0x${string}`[] | undefined {
+  const { transactionHashes: hashes, transactionHash } = (receipt ?? {}) as {
+    transactionHashes?: unknown;
+    transactionHash?: unknown;
+  };
+  if (transactionHash !== undefined && !isTxHash(transactionHash))
+    throw new Error("Invalid transaction hash in the host's receipt");
+  if (hashes === undefined) return;
+  if (
+    !Array.isArray(hashes) ||
+    !hashes.length ||
+    !hashes.every(isTxHash) ||
+    (transactionHash !== undefined &&
+      transactionHash.toLowerCase() !== hashes.at(-1)?.toLowerCase())
+  )
+    throw new Error("Invalid transaction hashes in the batch receipt");
+  if (new Set(hashes.map((h) => h.toLowerCase())).size !== hashes.length)
+    throw new Error("Wallet returned duplicate transaction receipts");
+  return hashes;
+}
+
+/** Wallet adapters can return JSON-RPC quantities instead of viem's
+ * formatted receipt. A missing status still means unknown. */
+export function receiptStatus(status: unknown) {
+  switch (status) {
+    case "0x0":
+    case 0:
+    case 0n:
+    case "reverted":
+      return "reverted";
+    case "0x1":
+    case 1:
+    case 1n:
+    case "success":
+      return "success";
+  }
+}
+
+/** The outer transaction can succeed while an inner call fails. Apply the
+ * command's required event check to receipts from any host. */
+export function checkReceiptOutcome(action: Action, receipt: unknown): void {
+  if (isBatchedAction(action)) {
+    for (const inner of action.actions) checkReceiptOutcome(inner, receipt);
+    return;
+  }
+  if (isSmartBatchAction(action)) {
+    for (const step of action.plan.steps)
+      if (step.kind === "transaction")
+        checkReceiptOutcome(step.action, receipt);
+    return;
+  }
+  if (!isTransactionAction(action)) return;
+  const expected = action.expectedContractAddress;
+  if (expected) {
+    const actual = (receipt as { contractAddress?: unknown } | undefined)
+      ?.contractAddress;
+    if (typeof actual !== "string" || !isAddress(actual, { strict: false }))
+      throw new Error(
+        `Deployment receipt is missing the contract address. Expected ${expected}`,
+      );
+    if (actual.toLowerCase() !== expected.toLowerCase())
+      throw new Error(
+        `Contract deployed at ${getAddress(actual)}, expected ${expected}. Check the deployment nonce before continuing.`,
+      );
+  }
+  if (action.receiptCheck) checkReceiptEvents(action.receiptCheck, receipt);
 }

@@ -1,26 +1,22 @@
 import type {
-  Address,
   ArgDef,
   CommandExpressionNode,
   HelperArgDefEntry,
   HelperFunctionNode,
-  ICommand,
   Node,
 } from "@evmcrispr/sdk";
 import {
   BindingsManager,
   BindingsSpace,
+  isTagged,
   NodeType,
   parseConfigVarName,
 } from "@evmcrispr/sdk";
-import type {
-  ModuleBinding,
-  NoNullableBinding,
-  Position,
-} from "@evmcrispr/sdk/host";
-import { resolveArgDefIndex, resolveCommand } from "@evmcrispr/sdk/host";
-import type { PublicClient } from "viem";
+import type { Position } from "@evmcrispr/sdk/host";
+import { resolveArgDefIndex } from "@evmcrispr/sdk/host";
+import type { Address, PublicClient } from "viem";
 import { isAddress } from "viem";
+import { type FoundCommand, lookupAt } from "../definitions";
 import type { EvmlAST } from "../EvmlAST";
 import { collectLineDeclaredErrors } from "../errors/declarations";
 import {
@@ -34,7 +30,7 @@ import {
 } from "../errors/editor";
 import { createInterpreter, type InterpretCtx } from "../interpreter";
 import { parseScript } from "../parsers/script";
-import { collectScriptImports, type VariableHistory } from "../scriptWalk";
+import type { VariableHistory } from "../scriptWalk";
 import { getAddressHoverInfo } from "./address";
 import { getTokenAtCol } from "./tokens";
 import type { HoverInfo, HoverRef } from "./types";
@@ -50,6 +46,7 @@ export type { HoverInfo, HoverRef } from "./types";
 
 export interface HoverContext {
   moduleCache: BindingsManager;
+  helperCache?: BindingsManager;
   /** USER bindings produced by the latest `EvmlWorkspace.prewarm(script)` call.
    *  Holds the *final* value of each variable (after every `set` in the
    *  script). Used as a fallback when no `variableHistory` is supplied. */
@@ -79,7 +76,7 @@ function addressCard(
 }
 
 /**
- * Build a USER-only `BindingsManager` snapshot reflecting each variable's
+ * Keep module and import bindings for helper lookups, with each variable's
  * value as of the largest history entry with `line <= position.line`.
  *
  * Falls back to `scriptBindings` when no history is available so direct
@@ -91,7 +88,11 @@ function bindingsAsOf(
   line: number,
 ): BindingsManager | undefined {
   if (!history) return scriptBindings;
-  const snapshot = new BindingsManager();
+  const snapshot = new BindingsManager(
+    scriptBindings?.getAllBindings({
+      spaceFilters: [MODULE, BindingsSpace.IMPORT],
+    }),
+  );
   for (const [name, entries] of history) {
     let chosen: { line: number; value: unknown } | undefined;
     for (const entry of entries) {
@@ -99,57 +100,20 @@ function bindingsAsOf(
       else break;
     }
     if (chosen !== undefined) {
-      snapshot.setBinding(
-        name,
-        chosen.value as any,
-        USER,
-        false,
-        undefined,
-        true,
-      );
+      if (isAstNode(chosen.value))
+        snapshot.setUnresolved(name, chosen.value as Node);
+      else
+        snapshot.setBinding(
+          name,
+          chosen.value as any,
+          USER,
+          false,
+          undefined,
+          true,
+        );
     }
   }
   return snapshot;
-}
-
-// ---------------------------------------------------------------------------
-// Module cache lookups
-// ---------------------------------------------------------------------------
-
-function _getAllModules(moduleCache: BindingsManager) {
-  return moduleCache.getAllBindings({
-    spaceFilters: [MODULE],
-    ignoreNullValues: true,
-  }) as NoNullableBinding<ModuleBinding>[];
-}
-
-async function resolveCommandFromCache(
-  commandName: string,
-  moduleName: string | undefined,
-  moduleCache: BindingsManager,
-  imports: Map<string, { module: string; name: string }>,
-): Promise<{ command: ICommand; resolvedModule: string } | null> {
-  // Same resolution order as the runtime: qualified module → the script's
-  // import list → std prelude. No cross-module search.
-  let owner = moduleName;
-  let localName = commandName;
-  if (!owner) {
-    const imported = imports.get(commandName);
-    if (imported) {
-      owner = imported.module;
-      localName = imported.name;
-    } else {
-      owner = "std";
-    }
-  }
-
-  const moduleData = moduleCache.getBindingValue(owner, MODULE);
-  const entry = moduleData?.commands[localName];
-  if (!entry) return null;
-  return {
-    command: await resolveCommand(entry),
-    resolvedModule: owner,
-  };
 }
 
 /** Split a spelled helper token (`ens:addr` or `addr`) into module + name. */
@@ -162,51 +126,65 @@ function splitHelperToken(spelled: string): {
   return { module: m[1], name: m[2] };
 }
 
-/** Resolve a spelled helper name the way the runtime does: qualified module
- *  → the script's import list → std prelude. */
-function findHelperInCache(
-  spelled: string,
-  moduleCache: BindingsManager,
-  imports: Map<string, { module: string; name: string }>,
-): {
-  argDefs?: HelperArgDefEntry[];
-  returnType?: string | string[];
-  description?: string;
-  moduleName: string;
-  localName: string;
-} | null {
-  const { module, name } = splitHelperToken(spelled);
-  let owner = module ?? "std";
-  let localName = name;
-  if (!module) {
-    const imported = imports.get(`@${name}`);
-    if (imported) {
-      owner = imported.module;
-      localName = imported.name;
-    }
-  }
-  const mod = moduleCache.getBindingValue(owner, BindingsSpace.MODULE);
-  if (!mod?.helpers[localName]) return null;
-  return {
-    argDefs: mod.helperArgDefs?.[localName],
-    returnType: mod.helperReturnTypes?.[localName],
-    description: mod.helperDescriptions?.[localName],
-    moduleName: owner,
-    localName,
-  };
-}
-
 // ---------------------------------------------------------------------------
 // Markdown formatters
 // ---------------------------------------------------------------------------
 
+/** A text of the author of a definition, as it is: nothing in it is a link or
+ *  a format. The joiner is what a viewer that looks for links in the finished
+ *  text needs. */
+const plain = (text: string): string =>
+  text
+    .replace(/:\/\/|www\.|@/gi, (found) => `${found[0]}\u2060${found.slice(1)}`)
+    .replace(/[!-/:-@[-`{-~]/g, "\\$&")
+    .replace(/\n/g, "  \n");
+
+/** A piece of a script as code, which no backtick in it ends. */
+const code = (text: string): string => {
+  const runs = text.match(/`+/g) ?? [];
+  if (!runs.length) return `\`${text}\``;
+  const fence = "`".repeat(Math.max(...runs.map((run) => run.length)) + 1);
+  return `${fence} ${text} ${fence}`;
+};
+
+/** What the script, or the module it names, says of a definition. */
+function definitionTexts(
+  description: string | undefined,
+  params: readonly { written?: string; description?: string }[],
+  moduleName: string | undefined,
+): string {
+  const parts = params
+    .filter((p) => p.description)
+    .map(
+      (p) =>
+        `- \`${p.written?.split(":")[0]}\` ${plain(p.description as string)}`,
+    );
+  const texts = [
+    ...(description ? [plain(description)] : []),
+    ...(parts.length ? [parts.join("\n")] : []),
+  ];
+  if (texts.length && moduleName)
+    texts.push(`From the module \`${moduleName}\``);
+  return texts.map((text) => `\n\n${text}`).join("");
+}
+
 function formatCommandHover(
   commandName: string,
   moduleName: string | undefined,
-  command: ICommand,
+  { command, synthetic }: FoundCommand,
 ): string {
   const prefix = moduleName && moduleName !== "std" ? `${moduleName}:` : "";
   const parts: string[] = [];
+  if (synthetic) {
+    const params = [...command.argDefs, ...command.optDefs];
+    for (const p of params)
+      parts.push(
+        ("optional" in p && p.optional) || p.written?.startsWith("--")
+          ? `[${p.written}]`
+          : `${p.written}`,
+      );
+    return `\`\`\`\n${[`${prefix}${commandName}`, ...parts].join(" ")}\n\`\`\`${definitionTexts(command.description, params, moduleName)}`;
+  }
 
   for (const a of command.argDefs) {
     const typeLabel = Array.isArray(a.type) ? a.type.join(" | ") : a.type;
@@ -250,6 +228,7 @@ function formatHelperHover(
   const params = argDefs
     ? argDefs
         .map((a) => {
+          if (a.written) return a.written;
           const suffix = a.rest ? "..." : "";
           const opt = a.optional ? "?" : "";
           const typeLabel = Array.isArray(a.type) ? a.type.join(" | ") : a.type;
@@ -277,15 +256,19 @@ function formatHelperHover(
  *  panel style. */
 function formatDefHover(
   kind: "Option" | "Parameter",
-  name: string,
-  type: string | string[],
+  def: {
+    name: string;
+    type: string | string[];
+    description?: string;
+    written?: string;
+  },
   ownerLabel: string,
-  description: string | undefined,
 ): string {
-  const typeLabel = Array.isArray(type) ? type.join(" | ") : type;
-  let result = `**${kind}** \`${name}: ${typeLabel}\` of \`${ownerLabel}\``;
-  if (description) {
-    result += `\n\n${description}`;
+  const type = Array.isArray(def.type) ? def.type.join(" | ") : def.type;
+  const name = kind === "Option" ? `--${def.name}` : def.name;
+  let result = `**${kind}** ${code(def.written ?? `${name}: ${type}`)} of \`${ownerLabel}\``;
+  if (def.description) {
+    result += `\n\n${def.written ? plain(def.description) : def.description}`;
   }
   return result;
 }
@@ -322,11 +305,9 @@ async function findCommandArgDefAtPosition(
   );
   if (argIndex === -1) return null;
 
-  const resolved = await resolveCommandFromCache(
+  const resolved = await lookupAt(script, position.line, moduleCache).command(
     commandNode.name,
     commandNode.module,
-    moduleCache,
-    collectScriptImports(script),
   );
   if (!resolved?.command.argDefs) return null;
 
@@ -436,48 +417,50 @@ export async function getHoverInfo(
   // --- helper: @name / @module:name ---
   if (token.kind === "helper") {
     const spelled = token.value.slice(1);
-    const info = findHelperInCache(
-      spelled,
-      moduleCache,
-      collectScriptImports(script),
+    const { module: owner, name: ownName } = splitHelperToken(spelled);
+    const info = lookupAt(script, position.line, moduleCache).helper(
+      ownName,
+      owner,
     );
     if (!info) return null;
 
     // An on-chain face (`@name!`) compiles into an assertion transaction:
     // its off-chain declaration table says nothing about what the compiled
     // code can raise, so it gets no Errors section.
-    const helperErrors = spelled.endsWith("!")
-      ? undefined
-      : await editorSchemas(moduleCache).getHelperErrors(
-          info.moduleName,
-          info.localName,
-        );
+    const helperErrors =
+      spelled.endsWith("!") || info.synthetic || !info.moduleName
+        ? undefined
+        : await editorSchemas(moduleCache).getHelperErrors(
+            info.moduleName,
+            info.localName,
+          );
 
-    const baseContents = formatHelperHover(
+    const card = formatHelperHover(
       spelled,
       info.argDefs,
-      info.returnType,
-      info.description,
+      info.result ?? info.returnType,
+      info.synthetic ? undefined : info.description,
       formatDeclaredErrorsSection(helperErrors),
     );
+    const baseContents = info.synthetic
+      ? card +
+        definitionTexts(info.description, info.argDefs ?? [], info.moduleName)
+      : card;
 
     const returnsAddress = Array.isArray(info.returnType)
       ? info.returnType.includes("address")
       : info.returnType === "address";
 
-    const { name: helperName } = splitHelperToken(spelled);
-    const ref: HoverRef = {
-      kind: "helper",
-      name: helperName,
-      module: info.moduleName,
-    };
+    const ref: HoverRef | undefined = info.synthetic
+      ? undefined
+      : { kind: "helper", name: ownName, module: info.moduleName };
 
     if (returnsAddress && ctx.chainId != null) {
       let ast: EvmlAST;
       try {
         ast = parseScript(script).ast;
       } catch {
-        return { contents: [baseContents], ref };
+        return { contents: [baseContents], ...(ref ? { ref } : {}) };
       }
 
       const { module, name } = splitHelperToken(spelled);
@@ -493,12 +476,15 @@ export async function getHoverInfo(
           positionBindings,
         );
         if (addressCard && addressCard.length > 0) {
-          return { contents: [baseContents, ...addressCard], ref };
+          return {
+            contents: [baseContents, ...addressCard],
+            ...(ref ? { ref } : {}),
+          };
         }
       }
     }
 
-    return { contents: [baseContents], ref };
+    return { contents: [baseContents], ...(ref ? { ref } : {}) };
   }
 
   // --- variable: $name ---
@@ -519,6 +505,7 @@ export async function getHoverInfo(
           `**Config** \`${token.value}: ${type}\``,
           def.description,
         ];
+        if (def.sensitive) return { contents: sections };
         if (current != null) {
           sections.push(
             `Current: ${formatVariableValue(current, scriptLines) ?? String(current)}`,
@@ -536,10 +523,11 @@ export async function getHoverInfo(
     // (matches what `set` writes and what the unified interpreter reads).
     // Use the position-aware snapshot when available so a redefinition like
     // `set $x 1; set $x 2` shows `1` on line 1 and `2` on line 2.
-    const value = (positionBindings ?? ctx.scriptBindings)?.getBindingValue(
+    const binding = (positionBindings ?? ctx.scriptBindings)?.getBinding(
       token.value,
       USER,
     );
+    const value = binding?.value ?? binding?.syntax;
     const formatted = formatVariableValue(value, scriptLines);
 
     // Commands like `contracts:deploy`, `new-dao`, `new-token`, `install`, `sign`
@@ -572,16 +560,19 @@ export async function getHoverInfo(
       sections.push(
         formatDefHover(
           "Parameter",
-          argCtx.argDef.name,
-          argCtx.argDef.type,
+          argCtx.argDef,
           commandLabel(argCtx.commandNode),
-          argCtx.argDef.description,
         ),
       );
     }
 
-    if (typeof value === "string" && isAddress(value) && ctx.chainId != null) {
-      const info = await addressCard(value as Address, ctx);
+    if (
+      isTagged(value) &&
+      value.kind === "Address" &&
+      isAddress(value.value) &&
+      ctx.chainId != null
+    ) {
+      const info = await addressCard(value.value, ctx);
       if (info && info.contents.length > 0) {
         sections.push(...info.contents);
       }
@@ -602,11 +593,9 @@ export async function getHoverInfo(
     const commandNode = ast.getCommandAtLine(position.line);
     if (!commandNode) return null;
 
-    const resolved = await resolveCommandFromCache(
+    const resolved = await lookupAt(script, position.line, moduleCache).command(
       commandNode.name,
       commandNode.module,
-      moduleCache,
-      collectScriptImports(script),
     );
     if (!resolved) return null;
 
@@ -615,15 +604,7 @@ export async function getHoverInfo(
     if (!optDef) return null;
 
     return {
-      contents: [
-        formatDefHover(
-          "Option",
-          `--${optDef.name}`,
-          optDef.type,
-          commandLabel(commandNode),
-          optDef.description,
-        ),
-      ],
+      contents: [formatDefHover("Option", optDef, commandLabel(commandNode))],
     };
   }
 
@@ -655,23 +636,14 @@ export async function getHoverInfo(
         const spelled = helperNode.module
           ? `${helperNode.module}:${helperNode.name}`
           : helperNode.name;
-        const info = findHelperInCache(
-          spelled,
-          moduleCache,
-          collectScriptImports(script),
+        const info = lookupAt(script, position.line, moduleCache).helper(
+          helperNode.name,
+          helperNode.module,
         );
         const def = info?.argDefs?.find((d) => d.name === token.value);
         if (def) {
           return {
-            contents: [
-              formatDefHover(
-                "Parameter",
-                def.name,
-                def.type,
-                `@${spelled}`,
-                def.description,
-              ),
-            ],
+            contents: [formatDefHover("Parameter", def, `@${spelled}`)],
           };
         }
         return null;
@@ -723,27 +695,41 @@ export async function getHoverInfo(
   }
 
   if (isOnCommandName(commandNode, position.col)) {
-    const resolved = await resolveCommandFromCache(
+    const resolved = await lookupAt(script, position.line, moduleCache).command(
       commandNode.name,
       commandNode.module,
-      moduleCache,
-      collectScriptImports(script),
     );
     if (!resolved) return null;
     return {
       contents: [
-        formatCommandHover(
-          commandNode.name,
-          commandNode.module,
-          resolved.command,
-        ),
+        formatCommandHover(commandNode.name, commandNode.module, resolved),
       ],
-      ref: {
-        kind: "command",
-        name: commandNode.name,
-        module: resolved.resolvedModule,
-      },
+      ...(resolved.synthetic
+        ? {}
+        : {
+            ref: {
+              kind: "command" as const,
+              name: commandNode.name,
+              module: resolved.moduleName,
+            },
+          }),
     };
+  }
+
+  // --- the name of a command where it is defined ---
+  const [defined] = commandNode.args;
+  if (
+    commandNode.name === "def" &&
+    defined?.type === NodeType.Bareword &&
+    defined.value === token.value &&
+    isInside(defined, position.line, position.col)
+  ) {
+    const own = await lookupAt(script, position.line, moduleCache).command(
+      token.value,
+      undefined,
+    );
+    if (own && !own.moduleName)
+      return { contents: [formatCommandHover(token.value, undefined, own)] };
   }
 
   return null;
@@ -772,6 +758,7 @@ function formatVariableValue(
     return rendered == null ? null : truncate(rendered);
   }
 
+  if (isTagged(value)) return truncate(value.value);
   if (typeof value === "string") {
     return truncate(value);
   }
@@ -977,12 +964,16 @@ async function tryRenderAddressFromCache(
     bindings,
     chainId: ctx.chainId,
     client: undefined,
-    helperCache: ctx.moduleCache,
+    helperCache: ctx.helperCache ?? ctx.moduleCache,
     onError: "undefined",
     resolveHelper: async () => undefined,
   };
   const { interpretNode } = createInterpreter(interpretCtx);
-  const cached = await interpretNode(node);
+  const resolved = await interpretNode(node);
+  const cached =
+    isTagged(resolved) && resolved.kind === "Address"
+      ? resolved.value
+      : resolved;
   if (typeof cached !== "string" || !isAddress(cached)) return null;
 
   const info = await addressCard(cached as Address, ctx);

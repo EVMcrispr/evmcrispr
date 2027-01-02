@@ -16,10 +16,11 @@
  * call target goes in raw too, since the core checks targets itself.
  */
 import type { AbiParameter, Address } from "viem";
+import { ErrorException } from "../errors";
 import { headWords, isDynamicParam } from "./construct";
-import { encodeNav } from "./core";
+import { encodeNav, encodePick } from "./core";
 import { type InputParam, staticCallParam } from "./erc8211";
-import { recordUnchecked, wordRange } from "./unchecked-words";
+import { recordUnchecked, recordUncut, wordRange } from "./unchecked-words";
 
 /**
  * The value at head word `word` of a return tuple, as a `nav` path and its
@@ -83,8 +84,9 @@ function leafOf(
 /**
  * The read of a one-word value checked for its declared type: `nav` over
  * `base` (whose resolved bytes encode `retTypes`) along `path`. `raw`
- * reads the same word without the check; it is recorded for
- * {@link uncheckedWord} when the type's valid words are one interval.
+ * reads the same word without the check, and may be `base` itself; it is
+ * recorded for {@link uncheckedWord} when the type's valid words are one
+ * interval.
  */
 export function checkedWordParam(
   core: Address,
@@ -95,19 +97,55 @@ export function checkedWordParam(
   raw: InputParam,
 ): InputParam {
   const param = staticCallParam(core, encodeNav(base, retTypes, path));
-  registerUnchecked(param, raw, type);
+  registerUnchecked(param, raw, type, raw === base ? cut(core, base) : raw);
+  return param;
+}
+
+const cut = (core: Address, read: InputParam): InputParam =>
+  staticCallParam(core, encodePick(read, 0n));
+
+/**
+ * The first word of what `read` answers, and nothing else. Whoever declares a
+ * `uint256` cannot know that the contract answers with one word, and the core
+ * puts an answer into calldata whole: the words after the first would become
+ * the arguments that follow it. `read` itself stays on record for who looks at
+ * its first word only.
+ */
+export function firstWordParam(
+  ctx: { core: Address },
+  read: InputParam,
+): InputParam {
+  const param = cut(ctx.core, read);
+  recordUncut(param, read);
   return param;
 }
 
 /** Record `raw` as the unchecked read behind the checked `param`, when the
- *  valid words of `type` are one interval. */
+ *  valid words of `type` are one interval. `word` is `raw` cut to one word. */
 export function registerUnchecked(
   param: InputParam,
   raw: InputParam,
   type: string,
+  word: InputParam = raw,
 ): void {
   const max = wordRange(type)?.max;
-  if (max !== undefined) recordUnchecked(param, raw, max);
+  if (max !== undefined) recordUnchecked(param, raw, max, word);
 }
 
-export { uncheckedWord, wordRange } from "./unchecked-words";
+export { firstWordOf, uncheckedWord, wordRange } from "./unchecked-words";
+
+/** The ABI owns the result. A word selector indexes the flattened return. */
+export function selectedOutput(
+  outputs: readonly AbiParameter[],
+  word?: bigint,
+): AbiParameter {
+  if (word === undefined && outputs.length === 1) {
+    const output = outputs[0];
+    if (output.type === "tuple" || output.type.endsWith("]"))
+      throw new ErrorException(`expected a scalar return, got ${output.type}`);
+    return output;
+  }
+  const leaf = wordLeaf(outputs, word ?? 0n);
+  if (!leaf) throw new ErrorException("expected a declared ABI return word");
+  return { type: leaf.type };
+}

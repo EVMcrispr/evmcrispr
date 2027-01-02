@@ -55,7 +55,20 @@
         "@evmcrispr/module-std#types"
       ]
     },
+    "@evmcrispr/module-std#type-check": {
+      "dependsOn": [
+        "codegen",
+        "^types",
+        "@evmcrispr/core#types",
+        "@evmcrispr/module-std#types",
+        "@evmcrispr/module-math#types",
+        "@evmcrispr/module-sim#types",
+        "@evmcrispr/module-token#types",
+        "@evmcrispr/module-vault#types"
+      ]
+    },
     "//#generate-docs": {
+      "dependsOn": ["^codegen"],
       "env": ["VITE_PUBLIC_EXPERIMENTAL"],
       "outputs": [
         "apps/evmcrispr-website/src/content/docs/reference/**",
@@ -82,6 +95,20 @@
     },
     "evmcrispr-terminal#type-check": {
       "dependsOn": ["^types"]
+    },
+    "evmcrispr#build": {
+      "dependsOn": ["codegen", "types"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "../../modules/*/README.md",
+        "../../modules/*/src/{commands,helpers}/*.md"
+      ],
+      "outputs": [
+        "dist/**",
+        "!dist/**/*.d.ts",
+        "!dist/**/*.d.ts.map",
+        "docs/**"
+      ]
     },
     "evmcrispr-api#build": {
       "env": ["VITE_PUBLIC_EXPERIMENTAL"],

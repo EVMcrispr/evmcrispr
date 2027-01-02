@@ -1,9 +1,9 @@
-import { defineCommand, encodeAction, fieldItem } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, fieldItem, unwrap } from "@evmcrispr/sdk";
 import type Vault from "..";
 import { requireOperatorSupport } from "../erc7540";
 import { rejectNative } from "../utils/amounts";
 
-export default defineCommand<Vault>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "set-operator",
   description:
@@ -30,7 +30,13 @@ export default defineCommand<Vault>({
     },
   ],
   completions: { approved: () => [fieldItem("false")] },
-  async run(module, { operator, vault, approved = true }, { report }) {
+  async run(
+    module: Vault,
+    { operator: operatorArg, vault: { value: vault }, approved = true },
+    { report },
+  ) {
+    const operator = unwrap(operatorArg);
+
     rejectNative(vault);
     await requireOperatorSupport(module, vault);
     return report

@@ -70,6 +70,12 @@ Giveth accepts at most 20 boosted projects, percentages use 2 decimals, and
 the account needs staked GIV for the boost to carry weight (see
 [giveth:stake](stake.md)).
 
+Both `--with` and `--by` round to the nearest 0.01 percentage point, with
+ties rounded away from zero. A value that rounds to zero is rejected.
+When redistributing the remaining points, projects with the largest
+fractional remainders get the spare points first. Ties follow the order
+of your existing allocation.
+
 ## See Also
 
 - [@giveth:boostedBy](../helpers/boostedBy.md)

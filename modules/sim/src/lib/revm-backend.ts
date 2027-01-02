@@ -12,10 +12,12 @@ import { custom, getAddress, keccak256, numberToHex } from "viem";
 import {
   checkTxGas,
   createBatchFetcher,
+  estimateForkGas,
   type ForkBlock,
+  type ForkCall,
   fetchForkBlock,
+  forkBlocks,
   rawTransactionAction,
-  resolveLatestBlockNumber,
   rpcFetch,
   rulesOverTime,
   type SimBackend,
@@ -82,15 +84,14 @@ export async function createRevmBackend(
   const revm = await loadRevm();
   const fetchMany = createBatchFetcher(upstreamRpcUrl, signal);
 
-  const baseBlockNumber = opts.blockNumber
-    ? BigInt(opts.blockNumber)
-    : await resolveLatestBlockNumber(upstreamRpcUrl, signal);
   const forkBlock = await fetchForkBlock(
     upstreamRpcUrl,
-    baseBlockNumber,
+    opts.blockNumber !== undefined ? BigInt(opts.blockNumber) : "latest",
     signal,
   );
+  const baseBlockNumber = forkBlock.number;
   const { timestamp: baseTimestamp, baseFee } = forkBlock;
+  const blocks = forkBlocks(forkBlock, upstreamRpcUrl, signal);
 
   const fork = new revm.RevmFork(
     BigInt(chainId),
@@ -110,11 +111,12 @@ export async function createRevmBackend(
     ) as Envelope;
     if (set.kind === "error") throw new ErrorException(set.message);
   }
-  let { rules } = forkBlock;
+  let { rules, defaultGas } = forkBlock;
   const setRules = (to: Pick<ForkBlock, "rules" | "defaultGas">) => {
     const set = JSON.parse(fork.setRules(to.rules, to.defaultGas)) as Envelope;
     if (set.kind === "error") throw new ErrorException(set.message);
     rules = to.rules;
+    defaultGas = to.defaultGas;
   };
   setRules(forkBlock);
   const rulesAt = rulesOverTime(upstreamRpcUrl, forkBlock, signal);
@@ -161,7 +163,9 @@ export async function createRevmBackend(
         params: [address, slot, blockTag],
       })),
     ]);
+    // What another read brought meanwhile stays: the run may have changed it.
     accounts.forEach((address, i) => {
+      if (seededAccounts.has(address.toLowerCase())) return;
       const [balance, nonce, code] = results.slice(i * 3, i * 3 + 3);
       assertOk(
         JSON.parse(fork.insertAccount(address, balance, BigInt(nonce), code)),
@@ -169,6 +173,8 @@ export async function createRevmBackend(
       seededAccounts.add(address.toLowerCase());
     });
     slots.forEach(({ address, slot }, i) => {
+      if (seededSlots.has(slotKey(address, slot)) || cached(address, slot))
+        return;
       assertOk(
         JSON.parse(
           fork.insertStorage(address, slot, results[accounts.length * 3 + i]),
@@ -231,20 +237,17 @@ export async function createRevmBackend(
 
   /**
    * Run until nothing is cold: each pass reports what it missed, which is
-   * fetched, and the pass runs again. For a transaction (`listed`), the
-   * first pass that misses also asks the node for everything the
-   * transaction reads; the list joins the fetch of whichever pass comes
-   * after it arrives, so a transaction deep in cold state replays a few
-   * times instead of once per level it discovers. A transaction that misses
-   * nothing never asks, and a list that comes too late is dropped: once
-   * the transaction has run, the cache holds its writes.
+   * fetched, and the pass runs again. For a transaction or a call (`reads`),
+   * the first pass that misses also asks the node for everything it reads;
+   * the list joins the fetch of whichever pass comes after it arrives, so
+   * one deep in cold state replays a few times instead of once per level it
+   * discovers. One that misses nothing never asks, and a list that comes too
+   * late is dropped: once a transaction has run, the cache holds its writes.
    */
   async function execWithReplay(
     run: () => string,
-    listed?: Record<string, unknown>,
+    reads?: Reads,
   ): Promise<Envelope> {
-    let asked = false;
-    let arrived: ListEntry[] | undefined;
     for (let i = 0; i < MAX_REPLAY_ITERATIONS; i++) {
       if (signal?.aborted) throw new ErrorException("Execution cancelled");
       const env: Envelope = JSON.parse(run());
@@ -252,12 +255,7 @@ export async function createRevmBackend(
         assertOk(env);
         return env;
       }
-      if (listed && !asked) {
-        asked = true;
-        void askAccessList(listed).then((list) => {
-          arrived = list;
-        });
-      }
+      reads?.ask();
       // A pass's accounts and slots are fetched together, in batches;
       // anything else (a block hash) on its own.
       const accounts: `0x${string}`[] = [];
@@ -278,9 +276,9 @@ export async function createRevmBackend(
           slots.push(miss);
         } else other.push(miss);
       }
+      const arrived = reads?.take();
       if (arrived) {
         const extra = missingFrom(arrived);
-        arrived = [];
         const have = new Set(accounts.map((a) => a.toLowerCase()));
         const haveSlots = new Set(slots.map((m) => slotKey(m.address, m.slot)));
         for (const a of extra.accounts) if (!have.has(a)) accounts.push(a);
@@ -366,6 +364,50 @@ export async function createRevmBackend(
     }
   }
 
+  /** The list of what `call` reads: asked for once, and taken once. */
+  interface Reads {
+    ask(): void;
+    take(): ListEntry[] | undefined;
+  }
+  function readsOf(call: {
+    from: string;
+    to?: string;
+    data?: string;
+    value?: string;
+  }): Reads {
+    let asked = false;
+    let arrived: ListEntry[] | undefined;
+    const reads: Reads = {
+      ask() {
+        if (asked) return;
+        asked = true;
+        void askAccessList({
+          from: call.from,
+          ...(call.to ? { to: call.to } : {}),
+          ...(call.data ? { data: call.data } : {}),
+          ...(call.value ? { value: call.value } : {}),
+        }).then((list) => {
+          arrived = list;
+        });
+      },
+      take() {
+        const list = arrived;
+        arrived = undefined;
+        return list;
+      },
+    };
+    // A contract the fork has not seen has cold state: no pass is needed to
+    // know it, and the list comes while the contract itself is fetched.
+    if (
+      call.to &&
+      call.data &&
+      call.data !== "0x" &&
+      !seededAccounts.has(call.to.toLowerCase())
+    )
+      reads.ask();
+    return reads;
+  }
+
   /** What of a list is not in the fork yet: its accounts never seeded, its
    *  slots neither fetched nor cached. A cached slot may be the run's own
    *  write, which upstream must not overwrite. Asked between passes, when
@@ -401,7 +443,8 @@ export async function createRevmBackend(
       return;
     }
     if (method.endsWith("_mine") || method === "evm_increaseBlocks") {
-      fork.mine(BigInt(params[0] as string));
+      fork.mine(BigInt((params[0] as string | undefined) ?? "0x1"));
+      blocks.remember(fork.blockNumber(), now);
       return;
     }
     if (method.endsWith("_setBalance")) {
@@ -443,6 +486,14 @@ export async function createRevmBackend(
     checkTxGas(rules, action.gas);
 
     const from = action.from ?? `0x${"0".repeat(40)}`;
+    const value =
+      action.value !== undefined ? numberToHex(action.value) : undefined;
+    const reads = readsOf({
+      from,
+      to: action.to,
+      data: action.data,
+      value: action.value ? value : undefined,
+    });
     await prefetchAccounts([from as `0x${string}`, action.to]);
     // Checked here, so both backends refuse a fee the same way.
     const fees = chargedFees(action, baseFee);
@@ -450,19 +501,14 @@ export async function createRevmBackend(
       from,
       to: action.to,
       data: action.data,
-      value: action.value !== undefined ? numberToHex(action.value) : undefined,
+      value,
       gas: action.gas !== undefined ? numberToHex(action.gas) : undefined,
       nonce: action.nonce !== undefined ? numberToHex(action.nonce) : undefined,
       maxFeePerGas: fees && numberToHex(fees.maxFeePerGas),
       maxPriorityFeePerGas: fees && numberToHex(fees.maxPriorityFeePerGas),
     });
 
-    const env = await execWithReplay(() => fork.transact(tx), {
-      from,
-      ...(action.to ? { to: action.to } : {}),
-      ...(action.data ? { data: action.data } : {}),
-      ...(action.value ? { value: numberToHex(action.value) } : {}),
-    });
+    const env = await execWithReplay(() => fork.transact(tx), reads);
     if (env.kind === "revert") {
       // The decoded on-chain reason is self-descriptive; the generic prefix
       // is only a fallback for reverts that carry no data.
@@ -488,7 +534,7 @@ export async function createRevmBackend(
     return {
       status: "success",
       blockNumber: fork.blockNumber(),
-      transactionHash: syntheticTxHash(action, txCounter++),
+      transactionHash: syntheticTxHash(action, chainId, txCounter++),
       contractAddress: env.contractAddress ?? undefined,
       gasUsed: BigInt(env.gasUsed),
       logs: env.logs.map((log, logIndex) => ({ ...log, logIndex })),
@@ -500,30 +546,32 @@ export async function createRevmBackend(
     };
   }
 
-  async function handleEthCall(params: any[]): Promise<string> {
-    const callObj = params[0] ?? {};
+  async function readCall(callObj: ForkCall, estimating = false) {
+    const from = callObj.from ?? `0x${"0".repeat(40)}`;
+    const reads = readsOf({ ...callObj, from });
     await prefetchAccounts([callObj.from, callObj.to]);
     const tx = JSON.stringify({
-      from: callObj.from ?? `0x${"0".repeat(40)}`,
+      from,
       to: callObj.to,
       data: callObj.data,
       value: callObj.value,
       gas: callObj.gas,
     });
-    const env = await execWithReplay(() => fork.call(tx));
+    const env = await execWithReplay(() => fork.call(tx), reads);
     if (env.kind === "revert") {
       const reason = describeRevertData(env.revertData);
       throw new RevertError(reason ?? "execution reverted", env.revertData);
     }
     if (env.kind === "halt") {
-      throw new Error(`execution halted: ${env.reason}`);
+      const message = `execution halted: ${env.reason}`;
+      throw estimating ? new RevertError(message) : new Error(message);
     }
     if (env.kind !== "success") {
       throw new ErrorException(
         `unexpected revm result: ${JSON.stringify(env)}`,
       );
     }
-    return env.returnData;
+    return env;
   }
 
   async function readValue(run: () => string): Promise<`0x${string}`> {
@@ -541,7 +589,18 @@ export async function createRevmBackend(
       const p = params ?? [];
       switch (method) {
         case "eth_call":
-          return await handleEthCall(p);
+          return (await readCall(p[0] ?? {})).returnData;
+        case "eth_estimateGas":
+          return estimateForkGas(
+            BigInt(p[0]?.gas ?? defaultGas),
+            async (gas) => {
+              const result = await readCall(
+                { ...p[0], gas: numberToHex(gas) },
+                true,
+              );
+              return BigInt(result.gasUsed);
+            },
+          );
         case "eth_getBalance":
           return await readValue(() => fork.getBalance(p[0]));
         case "eth_getCode":
@@ -551,21 +610,16 @@ export async function createRevmBackend(
           // eth_getStorageAt returns a full 32-byte word.
           return `0x${BigInt(value).toString(16).padStart(64, "0")}`;
         }
+        case "eth_blobBaseFee":
+          return numberToHex(forkBlock.blobBaseFee);
+        case "eth_getBlockByNumber":
+          return blocks.read(p, fork.blockNumber(), now);
         case "eth_blockNumber":
           return numberToHex(fork.blockNumber());
         case "eth_chainId":
           return numberToHex(chainId);
         case "eth_getTransactionCount":
-          // Pin to the fork block: upstream may have advanced past it, and
-          // CREATE-address predictions must match the nonce the fork's state
-          // was seeded with. Deliberately frozen (in-fork txs don't show up) —
-          // callers layer their own offset for queued deployments.
-          return await rpcFetch(
-            upstreamRpcUrl,
-            method,
-            [p[0], blockTag],
-            signal,
-          );
+          return await readValue(() => fork.getNonce(p[0]));
         default:
           return await rpcFetch(upstreamRpcUrl, method, p, signal);
       }

@@ -19,7 +19,7 @@ import {
   defineCommand,
   defineModule,
   encodeAction,
-  words,
+  phrase, tokenAmount,
 } from "@evmcrispr/sdk";
 
 const burn = defineCommand({
@@ -31,7 +31,7 @@ const burn = defineCommand({
   ],
   async run(_module, { amount, token }, { report }) {
     return report
-      .task(words`Burn ${words.amount(token, amount)}`)
+      .task(phrase("Burn $amount", { amount: tokenAmount(token, amount) }))
       .send("burn", encodeAction(token, "burn(uint256)", [amount]), {
         noun: "burn",
       });

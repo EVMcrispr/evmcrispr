@@ -51,6 +51,10 @@ general smart contract interaction. Scripts run in a web terminal
 
 - Commands: `modules/<mod>/src/commands/<name>.ts` using `defineCommand`
 - Helpers: `modules/<mod>/src/helpers/<name>.ts` using `defineHelper`
+- Either can be written in EVML instead, `<name>.evml` in the same folder (see
+  `modules/acl`): one `def module` with one definition, whose comment is its
+  description and the title of its box. For plain calls and reads only; what
+  waits, asks a service or chooses between contracts stays in TypeScript
 - Events: `modules/<mod>/src/events/<name>.ts` using `defineEvent`. An event
   suggests assertions after a simulation (`simulate({ suggest: true })`); its
   `suggest` returns a candidate only when the companion view it reads through
@@ -103,6 +107,18 @@ general smart contract interaction. Scripts run in a web terminal
     reverted"), `leaves` what stays on chain if a later one fails.
   - `plan` declares the steps when the first one starts before the last is
     known. `listed: true` draws them as a list (what is saved on Giveth).
+  - In the [proposed task design](docs/superpowers/specs/2027-01-01-execution-state-design.md#protocol-calculations),
+    pass `read(...)` expressions and task-owned references directly to
+    `task.compute`. Keep `task.work` for immediate work. A deferred
+    calculation must be deterministic. Use only resolved inputs and fixed
+    constants. Return data only. Local mock signatures are fine. Keep
+    wallet requests, RPC, service calls, logging, shared state changes and
+    the construction of task steps outside the calculation.
+    Use `when` to select a value. In the proposed API, `task.when` selects
+    effects and `task.forEach` repeats them. Their callbacks declare steps.
+    Never perform immediate work while declaring them. Group internal
+    iterations under the user-facing step they advance. Show a count when
+    useful and identify a failed item in that step's detail.
   - A reading of `wait` or `until` says where it stands as a `Stage`: the
     steps that are `over`, the `eta` of the next one, how much of what it
     needs it has (`amount`), its `end`. Read through the `client` it is
@@ -114,19 +130,26 @@ general smart contract interaction. Scripts run in a web terminal
   - A shared helper that makes actions for several commands says what each
     does with `described(action, does, { noun, leaves })`
     (`buildApprovalActions`).
+- What the real world sees and no fork undoes (a write to a service, a
+  transaction signed with the command's own key) comes right after
+  `requireLive(module, "Writing to X")`. A read the state after the earlier
+  actions cannot answer is a `ProjectionError`, never an empty answer: the
+  run stops there even when the code that read it catches everything.
 - A command returns a task, nothing, or `passOn(actions)`: the actions of
   its block (`batch`, `if`, `loop`) or ones that send nothing. A bare
   `Action[]` does not compile, so nothing is sent without a title.
-- A text is a literal or is written with `` words`…` ``, which cleans every
-  value put in it and reads it only when it is shown:
-  `words.amount(token, value)`, `words.token(address)`, `words.chain(id)`,
-  `words.or(value, "an account")` for what only the chain knows in a smart
-  batch, `words.link(label, url)`. A computed string does not compile:
-  titles, notes, step titles, link labels and a reading's `detail` (a
-  literal only in a reading written in the call; a function that gives a
-  `Stage` says it with `words`); `noun` and `leaves` are literals. A part
-  put in another text is also `words`: a plain one loses the spaces and
-  marks around it.
+- **There is one kind of text**, the same in the comment above a `def` in EVML
+  and in TypeScript: written whole, with `$names` where values go. Without
+  values it is a literal, with them
+  `phrase("Bridge $amount to $chain", { amount: tokenAmount(token, n), chain: chainName(id) })`.
+  Every value is cleaned, and read only when it is shown. How a value looks is
+  said by the value (`tokenAmount`, `tokenSymbol`, `chainName`, `webLink`, a
+  list, another `phrase`; in EVML its type: `uint256 of $token`, `chain`). What
+  only the chain knows in a smart batch is said by its name (`$newOwner` is "a
+  new owner"), so names are picked to read well; a title in EVML, whose names are
+  its parameters, may say `@orElse($who "an account")`. A computed string, a missing value, a value the text does not name and
+  a helper in the text do not compile; `noun` and `leaves` are literals. Two
+  cases are two whole texts. Helpers in a text are for EVML titles only.
 - `report.entry`, a box the command draws and ends by itself, is for the
   TWAP and `sim:fork` only (`scripts/test/report-entry.test.ts`).
 - An assertion the run checks by itself (not in a batch) has a line in the
@@ -140,6 +163,14 @@ general smart contract interaction. Scripts run in a web terminal
   `onLog(line)` is the entries as text, for hosts that only print.
 - A box's title and detail carry addresses and hashes whole: the console
   shortens them and adds the copy button.
+- A script is read by two parsers that give the same tree: the one of the EVML
+  reference implementation, in WebAssembly
+  (`packages/core/src/parsers/reference/_wasm.ts`, built by the reference's
+  `build-wasm.sh`, never edited), and the TypeScript one, which reads the
+  commands the first does not accept and writes their errors. A change of the
+  grammar goes in both; `test/unit/evml/reference-parser.test.ts` compares them
+  (`EVML_FUZZ_MS=60000` for longer), and `bun packages/core/bench/parser.ts`
+  measures them.
 - `_generated.ts` files are auto-generated by codegen — never edit directly
 - Codegen script: `packages/sdk/scripts/codegen.ts`
 - ArgDef types: `address`, `number`, `string`, `bytes`, `bytes32`, `bool`,
@@ -153,9 +184,11 @@ general smart contract interaction. Scripts run in a web terminal
 - Helpers return values: a number as a `Num` and a boolean as a boolean,
   never as text (the SDK refuses it).
 - `@num` is exact and rounds nothing; `@calc` is Solidity's whole numbers.
-  When a number goes into a contract call, `Num.toBigInt()` drops decimals
-  that hardly count (1000000.1) and refuses the rest (2.5), by the value
-  alone and never by where it came from.
+  When a number goes into a contract call, `Num.toBigInt()` cuts its
+  decimals. A number WRITTEN with decimals (`2.5`, `@num(2.5)`) where a
+  whole one is needed is refused from the text, before the script runs
+  (`packages/core/src/analysis/writtenDecimals.ts`): an argument or option
+  of type `number` is whole unless it is declared `fractional: true`.
 - Expressions are typed like Solidity, the same with and without `!`: what
   compares with what is decided in `packages/sdk/src/onchain/composition.ts`,
   a condition is a boolean (`asCondition`), and text is converted only by
@@ -177,16 +210,34 @@ after a migration, an upgrade or a rotation cannot satisfy.
   by hand. `readTarget(ctx, "<name>!", node, resolve?)` gives the contract as
   a `ReadTarget` (an address, or a parameter resolved on-chain; `resolve`
   keeps a symbol or default lookup for the fixed case).
-  `callReadOperand(ctx, target, abiFn, args, cat, pickWord?)` takes that
+  `callReadOperand(ctx, target, abiFn, args, pickWord?)` takes that
   target and argument NODES, so a live argument needs nothing more than
   passing `node.args[i]`; pass `{ value }` only for something computed at
   composition time. `targetCallParam(ctx, target, data)` is for a helper
-  that already has complete calldata, and `isLiveArg(node)` tells the two
+  that already has complete calldata, and `isLiveArg(ctx, node)` tells the two
   cases apart when they need different code. A fixed target with fixed
   arguments still compiles to the same direct staticcall as before.
+- **A contract can answer with more words than it declares**, and the core puts
+  an answer into calldata whole. `callReadOperand` and `coreCall` cut it to its
+  first word; a one-word read built by hand goes through
+  `firstWordParam(ctx, read)`.
 - **One function of one contract:** declare it with `defineReadHelper`
   (`@evmcrispr/sdk/onchain`), whose `read` gives both faces, live arguments
   included. See `modules/vault/src/helpers/claimableDeposit.ts`.
+- **A value made of a few reads:** declare it with `defineValueHelper`, whose
+  `value` is written once and gives both faces: `orElse(read(vault, abi,
+  "share"), vault)`. It has `read`, `add`, `sub`,
+  `div`, `pow`, `mulDiv`, `gt`, `eq`, `ne`, `when` and `orElse`;
+  what decides what is read (a market, a listing) is ordinary code around them,
+  and its arguments go in `fixed`. `plainOnly` is what only the plain face can
+  do, `show` the name it
+  says for a value. `orStop` raises a plain error when the live read
+  already gives zero for a missing value. Pass `"revert"` as its fourth
+  argument when the condition must also hold on-chain.
+  `chain` is for contracts that are on one chain only. An operation is added when a helper needs it; a loop, or a face that
+  reads something else than the other, writes its `compile` by hand, where
+  `compileValue` still takes such a value (`@proxies:implementation!`). See
+  `modules/superfluid/src/helpers/netFlow.ts`.
 - **What may stay fixed:** an argument that decides WHAT is compiled, not a
   value that is read. The ABI or system a name selects (`@acl:hasRole!`'s
   role), a signature or type list, a rounding mode or algorithm, a page
@@ -195,6 +246,10 @@ after a migration, an upgrade or a rotation cannot satisfy.
   and a protocol's own singleton taken from the module's address book. Each
   such argument says so: in the helper's `.md` on-chain section, and in the
   error a live value gets.
+- **Two forms, one meaning:** `def @x!` gives `@x` too, so a helper whose two
+  forms can both succeed with a different answer says how in `facesDiffer`,
+  and a definition that uses it gives no `@x`. One that fails off-chain where
+  the other reads zero or empty is not marked: its `compileDescription` says so.
 - **Tests:** a live target is a new calldata geometry, so one test must
   EXECUTE it. The pattern is `test/integration/helpers/live-target.test.ts`
   in vault, acl, governor, token, safe, superfluid and proxies: a constant
@@ -203,15 +258,12 @@ after a migration, an upgrade or a rotation cannot satisfy.
   fork. Decoder-level tests alone do not show that the constructed read
   returns the right word.
 - **Carry `pickWord` across a rewrite.** A face over a multi-value return
-  picks one word; converting `directReadOperand(..., cat, 0n)` to
-  `callReadOperand` without its last argument compiles, type-checks, and
-  returns the whole pair (it happened to `@acl:pendingDefaultAdmin!`; one
-  existing test caught it).
-- **Known gaps** (values still fixed, to close or to justify): the leaf of
-  `@crypto:merkle.verify!` (the fold lays its seed out as a literal), the
-  token of the `@lending:*!` faces (the adapter picks the market from it
-  off-chain), the group of `@semaphore:verify!`, and a fractional live
-  amount in `@token:amount!` (a live amount is whole tokens).
+  specifies its word as the last argument to `callReadOperand`. Preserve
+  explicit selections, including `0n` as in `@acl:pendingDefaultAdmin!`.
+- **Live inputs** include sorted Merkle leaves, Semaphore group IDs,
+  lending tokens and scaled unsigned token amounts. Keep proof JSON,
+  the adapter and the rate side fixed. CompoundV3 `maxBorrow` still
+  needs a plain collateral loop. See `docs/evml/value-migration.md`.
 - **Fixtures move with the contracts:** after `sync-assertions-bytecode.ts`,
   also run `sync-smart-dependency-hashes.ts`, or every smart-batch test
   fails with "unrecognized smart-batch bytecode".

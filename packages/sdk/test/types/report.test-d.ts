@@ -3,7 +3,8 @@
 import { defineCommand } from "../../src/utils/defineCommand";
 import { defineHelper } from "../../src/utils/defineHelper";
 import { passOn } from "../../src/utils/passOn";
-import { words } from "../../src/utils/words";
+import { phrase } from "../../src/utils/phrase";
+import { text } from "../../src/utils/value";
 
 export const command = defineCommand({
   name: "noisy",
@@ -11,10 +12,10 @@ export const command = defineCommand({
   args: [],
   async run(_module, { name }: { name?: string }, { report }) {
     report.note("Already done");
-    report.warn(words`${name} is gone`);
+    report.warn(phrase("$name is gone", { name }));
     report.exact("Signed message", String(name));
     report.busy("Compiling", { done: 1 });
-    report.busy(words`Compiling ${name}`);
+    report.busy(phrase("Compiling $name", { name }));
     report.busy(null);
     if (report.simulation) return;
     // @ts-expect-error nothing cleaned it
@@ -36,7 +37,7 @@ export const helper = defineHelper({
     void report.task;
     // @ts-expect-error a helper has no boxes
     void report.entry;
-    return "done";
+    return text("done");
   },
 });
 const action = { to: "0x000000000000000000000000000000000000dEaD" } as const;

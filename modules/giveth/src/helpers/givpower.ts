@@ -3,7 +3,7 @@ import type Giveth from "..";
 import { givpowerAbi } from "../abis";
 import { requireGivpower } from "../utils/givpower";
 
-export default defineHelper<Giveth>({
+export default defineHelper({
   name: "givpower",
   batchable: false,
   description:
@@ -17,7 +17,9 @@ export default defineHelper<Giveth>({
       description: "Account to inspect (defaults to the connected account)",
     },
   ],
-  async run(module, { account }) {
+  async run(module: Giveth, { account: accountArg }) {
+    const account = accountArg?.value;
+
     const { deployment } = await requireGivpower(module);
     const owner = account ?? (await module.getConnectedAccount(true));
     const client = await module.getClient();

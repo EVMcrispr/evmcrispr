@@ -1,3 +1,4 @@
+import { isAbiResponse, matchesContractRecord } from "@evmcrispr/sdk/host";
 import {
   ADDRESS,
   type ApiContext,
@@ -66,26 +67,42 @@ function number(value: unknown): number | undefined {
     : undefined;
 }
 
+// Both explorers use HTTP 200 and status "0" for missing records AND
+// upstream failures. Only a stated absence is a conclusive lookup.
+function explorerMiss(answer: Value) {
+  const details = string(answer.result) || string(answer.message);
+  if (
+    answer.status === "0" &&
+    /^(?:missing|not found|(?:contract(?: source code)?|abi) (?:not found|not verified)|no (?:records?|data) found)\.?$/i.test(
+      details.trim(),
+    )
+  )
+    return details;
+  throw new Error(details || "invalid explorer response");
+}
+
 export function readVerified(
   provider: Provider,
   status: number,
   answer: unknown,
+  expected?: { chain: string; address: string },
 ): Lookup {
-  if (status === 429 || status >= 500) throw new Error(`status ${status}`);
+  if (provider === "sourcify" && status === 404) return { kind: "unverified" };
+  if (status !== 200) throw new Error(`status ${status}`);
   const value = object(answer);
   if (provider === "sourcify") {
-    if (status === 404) return { kind: "unverified" };
-    if (status !== 200)
-      return {
-        kind: "miss",
-        details: `status ${status}: ${string(value.message) || "no answer"}`,
-      };
-    if (value.match == null) return { kind: "unverified" };
+    if (
+      expected &&
+      !matchesContractRecord(value, expected.chain, expected.address)
+    )
+      throw new Error("unexpected contract in source response");
+    if (value.match === null) return { kind: "unverified" };
+    if (value.match !== "match" && value.match !== "exact_match")
+      throw new Error("unknown Sourcify match");
     const compilation = object(value.compilation);
     const name = string(compilation.name).trim();
     if (!name) throw new Error("no contract name in the answer");
-    if (!Array.isArray(value.abi))
-      throw new Error("invalid abi json: not an array");
+    if (!isAbiResponse(value.abi)) throw new Error("invalid abi json");
     const settings = object(compilation.compilerSettings);
     const optimizer = object(settings.optimizer);
     const files = Object.fromEntries(
@@ -97,6 +114,7 @@ export function readVerified(
     );
     const meta: Value = {
       name,
+      matchType: value.match === "match" ? "partial" : "perfect",
       abi: value.abi,
       compilerVersion: string(compilation.compilerVersion).replace(/^v+/, ""),
       optimizationUsed: optimizer.enabled === true,
@@ -114,22 +132,31 @@ export function readVerified(
   const entry = object(
     Array.isArray(value.result) ? value.result[0] : undefined,
   );
-  if (value.status !== "1" || !Object.keys(entry).length) {
-    const details =
-      string(value.result) || string(value.message) || "no result";
-    if (details.toLowerCase().includes("rate limit")) throw new Error(details);
-    return { kind: "miss", details };
-  }
+  if (value.status !== "1")
+    return { kind: "miss", details: explorerMiss(value) };
+  if (
+    !Array.isArray(value.result) ||
+    value.result.length !== 1 ||
+    (expected &&
+      !matchesContractRecord(entry, expected.chain, expected.address))
+  )
+    throw new Error("unexpected contract in source response");
   const name = string(entry.ContractName).trim();
-  if (!name || entry.ABI === "Contract source code not verified")
+  if (
+    entry.ABI === "Contract source code not verified" ||
+    (provider === "blockscout" &&
+      Object.keys(entry).length === 1 &&
+      ADDRESS.test(string(entry.Address)))
+  )
     return { kind: "unverified" };
+  if (!name) throw new Error("missing contract name");
   let abi: unknown;
   try {
     abi = JSON.parse(string(entry.ABI));
   } catch {
     throw new Error("invalid abi json");
   }
-  if (!Array.isArray(abi)) throw new Error("invalid abi json: not an array");
+  if (!isAbiResponse(abi)) throw new Error("invalid abi json");
   let files = sourceFiles(string(entry.SourceCode), name);
   if (
     provider === "blockscout" &&
@@ -245,6 +272,9 @@ export async function contract(
   const url = new URL(req.url);
   const file = route === "source" ? url.searchParams.get("file") : null;
   const caching = ctx.env.CONTRACT_KV_CACHE?.trim() === "on";
+  const sourcify = url.searchParams
+    .getAll("sourcify")
+    .some((v) => !["0", "false", "no", "off"].includes(v.toLowerCase()));
   const metaKey = `contract_${chain}_${address}`;
   const sourceKey = `source_${chain}_${address}`;
   const meta = caching ? ctx.store.get<Value>(metaKey) : undefined;
@@ -256,7 +286,11 @@ export async function contract(
       : meta;
   const notVerified = () =>
     respond(404, { error: "contract not verified", chainId: chain, address });
-  if (meta?.value.verified === false && fresh(meta.at, HOUR, ctx.now()))
+  if (
+    meta?.value.verified === false &&
+    (!sourcify || meta.value.sourcify === true) &&
+    fresh(meta.at, HOUR, ctx.now())
+  )
     return notVerified();
   if (kept && kept.value.verified !== false && fresh(kept.at, YEAR, ctx.now()))
     return found(kept.value, file);
@@ -270,9 +304,6 @@ export async function contract(
   );
   if (refused) return refused;
   const providers: [Provider, string | URL][] = [];
-  const sourcify = url.searchParams
-    .getAll("sourcify")
-    .some((v) => !["0", "false", "no", "off"].includes(v.toLowerCase()));
   if (sourcify)
     providers.push([
       "sourcify",
@@ -298,17 +329,15 @@ export async function contract(
         response.status === 404 && provider === "sourcify"
           ? {}
           : await response.json();
-      const result = readVerified(provider, response.status, answer);
+      const result = readVerified(provider, response.status, answer, {
+        chain,
+        address,
+      });
       if (result.kind === "verified") {
         if (caching) {
           ctx.store.set(sourceKey, result.source, ctx.now());
           ctx.store.set(metaKey, result.meta, ctx.now());
-          if (!ctx.store.get(`abi_${chain}_${address}`))
-            ctx.store.set(
-              `abi_${chain}_${address}`,
-              result.meta.abi,
-              ctx.now(),
-            );
+          ctx.store.set(`abi_${chain}_${address}`, result.meta.abi, ctx.now());
         }
         return found(route === "source" ? result.source : result.meta, file);
       }
@@ -326,12 +355,21 @@ export async function contract(
       });
     }
   }
-  if (unverified) {
-    if (caching) ctx.store.set(metaKey, { verified: false }, ctx.now());
+  if (unverified && !failed) {
+    if (caching) {
+      // Supersede both copies so an outage after the hour cannot
+      // resurrect a source that verification has already ruled out.
+      const negative = { verified: false, sourcify };
+      ctx.store.set(sourceKey, negative, ctx.now());
+      ctx.store.set(metaKey, negative, ctx.now());
+    }
     return notVerified();
   }
-  if (failed && kept && kept.value.verified !== false)
-    return found(kept.value, file);
+  if (failed && kept && kept.value.verified !== false) {
+    const stale = found(kept.value, file);
+    stale.headers.set("cache-control", "no-store");
+    return stale;
+  }
   return respond(failed ? 502 : 404, {
     error: failed ? "upstream request failed" : "contract not found",
     chainId: chain,
@@ -353,7 +391,8 @@ export async function abi(
       address,
     });
   const key = `abi_${chain}_${address.toLowerCase()}`;
-  const kept = ctx.store.get(key);
+  const cached = ctx.store.get(key);
+  const kept = cached && isAbiResponse(cached.value) ? cached : undefined;
   if (kept && fresh(kept.at, YEAR, ctx.now())) return json(200, kept.value);
   const sources: Value[] = [];
   const providers: [Provider, string | URL][] = [
@@ -364,32 +403,36 @@ export async function abi(
       "blockscout",
       `${BLOCKSCOUT[chain]}/api?module=contract&action=getabi&address=${address}`,
     ]);
+  let failure: Value | undefined;
   for (const [provider, target] of providers) {
     try {
       const response = await upstream(ctx, target);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const answer = object(await response.json());
       if (answer.status !== "1") {
+        const details = explorerMiss(answer);
         sources.push({
           provider,
           error: answer.message ?? "",
-          details: answer.result ?? "",
+          details,
         });
         continue;
       }
       const result: unknown = JSON.parse(string(answer.result));
+      if (!isAbiResponse(result)) throw new Error("invalid abi json");
       ctx.store.set(key, result, ctx.now());
       return json(200, result);
     } catch (error) {
-      if (kept) return json(200, kept.value);
-      return json(502, {
+      failure = {
         error: "upstream request failed",
         provider,
         chainId: rawChain,
         address,
         details: errorText(ctx, error),
-      });
+      };
     }
   }
+  if (failure) return kept ? json(200, kept.value) : json(502, failure);
   return json(
     404,
     sources.length > 1

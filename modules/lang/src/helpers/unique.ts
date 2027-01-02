@@ -1,10 +1,11 @@
-import type { Param } from "@evmcrispr/sdk";
+import type { Data } from "@evmcrispr/sdk";
 import {
   asCondition,
   defineHelper,
   ErrorException,
   valueKey,
 } from "@evmcrispr/sdk";
+import { liveArray } from "@evmcrispr/sdk/onchain";
 import {
   abiEqualityCallback,
   arrayValuesParam,
@@ -18,7 +19,7 @@ import {
 } from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "unique",
   description:
     "Remove duplicates from an array, preserving first-occurrence order.",
@@ -34,9 +35,9 @@ export default defineHelper<Lang>({
       description: "Equality predicate for generic values",
     },
   ],
-  async run(_, { arr, equal }) {
+  async run(_: Lang, { arr, equal }) {
     if (equal) {
-      const result: Param[] = [];
+      const result: Data[] = [];
       for (const item of arr) {
         let seen = false;
         for (const prior of result) {
@@ -55,7 +56,7 @@ export default defineHelper<Lang>({
       return result;
     }
     const seen = new Set<string>();
-    const result: Param[] = [];
+    const result: Data[] = [];
     for (const item of arr) {
       const key = valueKey(item);
       if (!seen.has(key)) {
@@ -101,11 +102,9 @@ export default defineHelper<Lang>({
         { validated: true },
       );
     }
-    return {
-      kind: "call",
-      param: uniqueWordsParam(ctx, array.words!, false),
-      cat: "Bytes",
-      collection: { element: array.element, transport: "words" },
-    };
+    return liveArray(uniqueWordsParam(ctx, array.words!, false), {
+      element: array.element,
+      transport: "words",
+    });
   },
 });

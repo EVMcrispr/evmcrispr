@@ -25,8 +25,10 @@ import {
 } from "../utils/experimental";
 import { partitionHelperArgs } from "../utils/namedArgs";
 import type { ArgDef } from "../utils/schema";
-import { compileDefCall } from "./defs";
-import type { CompileCtx, HelperCompile, Operand } from "./types";
+import { compileDefCall, lookupOnchainDef } from "./defs";
+import { checkedScalar } from "./live";
+import { PRECOMPILED_OPERAND } from "./nodes";
+import type { CompileCtx, HelperCompile, Scalar } from "./types";
 
 /** The trailing `!` is the language convention for on-chain-evaluated
  *  helpers, so inside an on-chain expression any `!`-named helper is
@@ -45,11 +47,16 @@ export function isBangHelperNode(node: Node): node is HelperFunctionNode {
  * `compile.ts` from here would close a cycle (compile → dispatch → compile),
  * so the dependency is inverted into this hook instead.
  */
-type OperandCompiler = (ctx: CompileCtx, node: Node) => Promise<Operand>;
+type OperandCompiler = (ctx: CompileCtx, node: Node) => Promise<Scalar>;
 let compileOperandRef: OperandCompiler | undefined;
+let compileTypedRef: OperandCompiler | undefined;
 
-export function setOperandCompiler(fn: OperandCompiler): void {
+export function setOperandCompiler(
+  fn: OperandCompiler,
+  typed: OperandCompiler,
+): void {
   compileOperandRef = fn;
+  compileTypedRef = typed;
 }
 
 /** Resolve what `node`'s name refers to, mirroring
@@ -64,6 +71,9 @@ function resolveOwner(ctx: CompileCtx, node: HelperFunctionNode): Resolved {
   const { modules } = ctx.module.context;
   const std = ctx.module.context.getStd?.();
   const name = node.name;
+
+  const def = lookupOnchainDef(ctx, node);
+  if (def) return { kind: "def", def };
 
   if (node.module) {
     const m =
@@ -86,16 +96,6 @@ function resolveOwner(ctx: CompileCtx, node: HelperFunctionNode): Resolved {
       );
     }
     return { kind: "module", owner: m, localName: name };
-  }
-
-  // A def is keyed with its `!` intact (`@double!`), which is exactly the
-  // node's name here, so no stripping.
-  const defined = ctx.module.bindingsManager.getBindingValue(
-    `@${name}`,
-    BindingsSpace.DEF,
-  ) as DefValue | undefined;
-  if (defined?.kind === "helper") {
-    return { kind: "def", def: defined };
   }
 
   const imported = ctx.module.bindingsManager.getBindingValue(
@@ -121,7 +121,10 @@ function resolveOwner(ctx: CompileCtx, node: HelperFunctionNode): Resolved {
   if (ctx.module !== std && ctx.module.helpers[name]) {
     return { kind: "module", owner: ctx.module, localName: name };
   }
-  const scanned = modules.find((mod) => mod.helpers[name]);
+  // Never one defined in EVML, whose names are read qualified or imported.
+  const scanned = modules.find(
+    (mod) => mod.helpers[name] && !mod.onchainDefs.has(name),
+  );
   if (scanned) {
     return { kind: "module", owner: scanned, localName: name };
   }
@@ -168,6 +171,28 @@ function inOrder(
   return { ...node, args: args as HelperFunctionNode["args"] };
 }
 
+/** A definition has no compile face of its own: it is INLINED. Its body is
+ *  compiled with the call's argument nodes substituted for its parameters, so
+ *  the result is indistinguishable from having written it at the call site. */
+async function inlined(
+  ctx: CompileCtx,
+  def: DefValue,
+  node: HelperFunctionNode,
+): Promise<Scalar> {
+  if (!compileOperandRef || !compileTypedRef) {
+    throw new ErrorException(
+      "the on-chain compiler is not initialised; this is a bug in the SDK wiring",
+    );
+  }
+  return (await compileDefCall(
+    ctx,
+    def,
+    node,
+    compileOperandRef,
+    compileTypedRef,
+  )) as Scalar;
+}
+
 /**
  * Compile a `!` helper node into an operand by dispatching to the owning
  * module's `compile` face through its helper registry — the definition and
@@ -177,28 +202,13 @@ function inOrder(
 export async function compileOnchainHelper(
   ctx: CompileCtx,
   node: HelperFunctionNode,
-): Promise<Operand> {
-  const cached = (node as unknown as Record<string, unknown>)
-    .__evmcrisprOperand;
-  if (cached) return cached as Operand;
+): Promise<Scalar> {
+  const cached = (node as unknown as Record<string, unknown>)[
+    PRECOMPILED_OPERAND
+  ];
+  if (cached !== undefined) return checkedScalar(ctx, cached as Scalar);
   const resolved = resolveOwner(ctx, node);
-  if (resolved.kind === "def") {
-    // A def has no compile face of its own: it is INLINED. Its body is
-    // compiled with the call's argument nodes substituted for its
-    // parameters, so the result is indistinguishable from having written
-    // the body at the call site.
-    if (!compileOperandRef) {
-      throw new ErrorException(
-        "the on-chain compiler is not initialised; this is a bug in the SDK wiring",
-      );
-    }
-    return (await compileDefCall(
-      ctx,
-      resolved.def,
-      node,
-      compileOperandRef,
-    )) as Operand;
-  }
+  if (resolved.kind === "def") return inlined(ctx, resolved.def, node);
   const { owner, localName } = resolved;
   const helper = await resolveHelper(owner.helpers[localName]);
   if (
@@ -209,6 +219,8 @@ export async function compileOnchainHelper(
       experimentalDisabledMessage("helper", localName),
     );
   }
+  if (helper.definition)
+    return inlined(ctx, helper.definition(owner), { ...node, name: localName });
   const compile = (helper as { compile?: HelperCompile }).compile;
   if (!compile) {
     throw new ErrorException(
@@ -222,8 +234,11 @@ export async function compileOnchainHelper(
   const bound = args ? inOrder(node, args, countsOwnArgs) : node;
   const localNode =
     localName === bound.name ? bound : { ...bound, name: localName };
-  return compile(
-    owner === ctx.module ? ctx : { ...ctx, module: owner },
-    localNode,
+  return checkedScalar(
+    ctx,
+    await compile(
+      owner === ctx.module ? ctx : { ...ctx, module: owner },
+      localNode,
+    ),
   );
 }

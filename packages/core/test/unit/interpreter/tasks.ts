@@ -79,10 +79,13 @@ export function runTasks(
   {
     send = async () => MINED,
     signal,
+    details,
   }: {
     /** `null` for a dry run. */
     send?: ((action: Action, report?: ActionReport) => Promise<unknown>) | null;
     signal?: AbortSignal;
+    /** Say what each transaction does. */
+    details?: boolean;
   } = {},
 ) {
   const command = (name: string, run: Run): ICommand<any, any> =>
@@ -115,6 +118,7 @@ export function runTasks(
   const listen = boxListener((entry) => entries.push(entry));
   const interpreter = new Interpreter(evml.registry, {
     ...evml.config,
+    details,
     onEntry: (entry) => {
       all.push(entry);
       listen(entry);

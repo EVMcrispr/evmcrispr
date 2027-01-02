@@ -1,16 +1,17 @@
-import type { Address, CommandReport, NodesInterpreters } from "@evmcrispr/sdk";
+import type { CommandReport, NodesInterpreters } from "@evmcrispr/sdk";
 import {
   defineCommand,
   ErrorException,
   fieldItem,
+  phrase,
   utcLabel,
-  words,
 } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 
 import { isAddressEqual } from "viem";
 import type Safe from "..";
 import { getOwners } from "../utils";
-import { requestTypedDataSignature } from "../utils/sign";
+import { requestTypedDataSignature, typedRequest } from "../utils/sign";
 import {
   addSimulatedDelegate,
   removeSimulatedDelegate,
@@ -22,7 +23,7 @@ import {
   removeDelegate,
 } from "../utils/txService";
 
-export default defineCommand<Safe>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -64,13 +65,13 @@ export default defineCommand<Safe>({
     action: () => [fieldItem("add"), fieldItem("remove")],
   },
   async run(
-    module,
-    { action, safe, delegate },
+    module: Safe,
+    { action, safe: { value: safe }, delegate: { value: delegate } },
     { opts, interpreters, report },
   ) {
     const chainId = await module.getChainId();
     if (action === "remove") {
-      if (opts.label !== undefined || opts.expires !== undefined)
+      if (opts.label?.value !== undefined || opts.expires !== undefined)
         throw new ErrorException(
           "--label and --expires only apply to safe:delegate add",
         );
@@ -80,7 +81,10 @@ export default defineCommand<Safe>({
       throw new ErrorException(
         `expected the keyword add or remove, got "${action}"`,
       );
-    return add(module, interpreters, report, chainId, safe, delegate, opts);
+    return add(module, interpreters, report, chainId, safe, delegate, {
+      label: opts.label?.value,
+      expires: opts.expires,
+    });
   },
 });
 
@@ -119,11 +123,14 @@ async function add(
   // In a simulation the delegate is the simulated service's: nothing is
   // signed and nothing is posted.
   const task = report.task(
-    words`Add ${delegate} as a delegate of Safe ${safe}`,
+    phrase("Add $delegate as a delegate of Safe $safe", { delegate, safe }),
   );
-  if (interpreters.simulation)
+  if (interpreters.simulation) {
+    interpreters.previewWallet?.(
+      typedRequest(owner, JSON.stringify(delegateTypedData(chainId, delegate))),
+    );
     addSimulatedDelegate(module, chainId, delegation);
-  else {
+  } else {
     const { signature } = await requestTypedDataSignature(
       module,
       interpreters,
@@ -133,7 +140,16 @@ async function add(
     await addDelegate(module, chainId, { ...delegation, signature });
   }
   task.done(
-    words`It can propose transactions for ${owner}${expires !== undefined ? words` until ${utcLabel(expires)}` : ""}, without confirming them`,
+    phrase(
+      "It can propose transactions for $owner$until, without confirming them",
+      {
+        owner,
+        until:
+          expires !== undefined
+            ? phrase(" until $date", { date: utcLabel(expires) })
+            : "",
+      },
+    ),
   );
 }
 
@@ -161,11 +177,17 @@ async function remove(
       `${delegate} is not a delegate of Safe ${safe} that ${account} can remove`,
     );
   const task = report.task(
-    words`Remove ${delegate} as a delegate of Safe ${safe}`,
+    phrase("Remove $delegate as a delegate of Safe $safe", { delegate, safe }),
   );
-  if (interpreters.simulation)
+  if (interpreters.simulation) {
+    interpreters.previewWallet?.(
+      typedRequest(
+        account,
+        JSON.stringify(delegateTypedData(chainId, delegate)),
+      ),
+    );
     for (const d of delegations) removeSimulatedDelegate(module, chainId, d);
-  else {
+  } else {
     const { signature } = await requestTypedDataSignature(
       module,
       interpreters,
@@ -180,6 +202,8 @@ async function remove(
       });
   }
   task.done(
-    words`It can no longer propose transactions for ${words.join(delegations.map((d) => d.delegator))}`,
+    phrase("It can no longer propose transactions for $owners", {
+      owners: delegations.map((d) => d.delegator),
+    }),
   );
 }

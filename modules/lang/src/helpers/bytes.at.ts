@@ -1,13 +1,13 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
-import { lensedDataOperand } from "@evmcrispr/sdk/onchain";
 import {
-  chainArgWithLens,
-  requireBytesLike,
-} from "@evmcrispr/sdk/onchain/compiler";
+  defineHelper,
+  ErrorException,
+  bytes as evmlBytes,
+  wholeBytes,
+} from "@evmcrispr/sdk";
 import type Lang from "..";
-import { byteIndex, byteRangeParam } from "../utils/byteIndex";
+import { byteIndex, byteRange } from "../utils/byteIndex";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "bytes.at",
   description: "Access a single byte by index in a bytes value.",
   returnType: "bytes",
@@ -23,8 +23,8 @@ export default defineHelper<Lang>({
       description: "Zero-based byte index (negative counts from the end)",
     },
   ],
-  async run(_, { value, index }) {
-    const hex = String(value);
+  async run(_: Lang, { value: { value }, index }) {
+    const hex = wholeBytes(value);
     const byteLen = (hex.length - 2) / 2;
     const i = byteIndex(index);
     const resolved = i < 0 ? byteLen + i : i;
@@ -35,7 +35,7 @@ export default defineHelper<Lang>({
       );
     }
 
-    return `0x${hex.slice(2 + resolved * 2, 2 + resolved * 2 + 2)}`;
+    return evmlBytes(`0x${hex.slice(2 + resolved * 2, 2 + resolved * 2 + 2)}`);
   },
   compile: async (ctx, node) => {
     if (node.args.length !== 2) {
@@ -43,20 +43,6 @@ export default defineHelper<Lang>({
         "@bytes.at! expects (call index), e.g. @bytes.at!($oracle::!{blob()(bytes)} 0)",
       );
     }
-    const arg = await chainArgWithLens(ctx, "bytes.at!", node.args[0]);
-    requireBytesLike(arg, "bytes.at!");
-    const source = lensedDataOperand(ctx, arg);
-    return {
-      kind: "call",
-      param: await byteRangeParam(
-        ctx,
-        source,
-        node.args[1],
-        undefined,
-        false,
-        true,
-      ),
-      cat: "Bytes",
-    };
+    return byteRange(ctx, node, "bytes.at!");
   },
 });

@@ -14,7 +14,7 @@ import {
   Interpreter,
   progressOf,
 } from "@evmcrispr/test-utils/evml";
-import { createWalletClient, http } from "viem";
+import { createPublicClient, createWalletClient, type Hex, http } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { KNOWN_SETS, loadKnownSet } from "../../../src/known";
 
@@ -139,7 +139,7 @@ describe("contracts:install – on an anvil node", () => {
       "Install the CREATE2 deployer, Permit2 and Multicall3 on Anvil",
     );
     expect(boxes.map((box) => box.detail)).toContain(
-      "Deploying Multicall3, 2 of 3: sending…",
+      "Deploying Multicall3, 2 of 3: Sending…",
     );
     // Only the missing one is open; the others are done from the start.
     expect(
@@ -210,9 +210,15 @@ describe("contracts:install – refusals", () => {
     // someone sent it something else first.
     await nodeRpc("anvil_setBalance", [signer, "0xde0b6b3a7640000"]);
     await nodeRpc("anvil_impersonateAccount", [signer]);
-    await nodeRpc("eth_sendTransaction", [
+    const hash = await nodeRpc("eth_sendTransaction", [
       { from: signer, to: signer, value: "0x1" },
     ]);
+    const client = createPublicClient({ transport: http(anvil.url) });
+    const receipt = await client.waitForTransactionReceipt({
+      hash: hash as Hex,
+      pollingInterval: 25,
+    });
+    expect(receipt.status).toBe("success");
     await expect(onNode(["contracts:install multicall3"])).rejects.toThrow(
       "has already sent a transaction",
     );

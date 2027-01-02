@@ -2,7 +2,7 @@
 title: "acl:accept-default-admin-transfer"
 ---
 
-Accept a pending default admin transfer after its schedule has passed. Must be sent by the pending admin.
+Accept the admin role of `contract`. Must be sent by the pending admin, once the schedule of the transfer has passed.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 

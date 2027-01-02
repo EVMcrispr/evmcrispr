@@ -4,7 +4,7 @@
 // postMessage -> deserializeError round trip.
 import Http from "@evmcrispr/module-http";
 import type { Module } from "@evmcrispr/sdk";
-import { defineErrors, defineHelper, defineModule } from "@evmcrispr/sdk";
+import { defineErrors, defineHelper, defineModule, text } from "@evmcrispr/sdk";
 import { createEvml } from "../../../../src/evml/tag";
 import { exposeEvmlWorker } from "../../../../src/worker/expose";
 
@@ -33,7 +33,7 @@ const busy = defineHelper({
   args: [],
   async run(_module, _args, { report }) {
     report.busy("Compiling", { done: 1, total: 4 });
-    return "done";
+    return text("done");
   },
 });
 

@@ -1,3 +1,11 @@
+import { expect, test } from "bun:test";
+import { getPublicClient } from "@evmcrispr/test-utils";
+import {
+  compileExpression,
+  installAssertionsCore,
+  installConstantMock,
+  resolveValue,
+} from "@evmcrispr/test-utils/onchain";
 import "../../setup";
 import {
   describeParity,
@@ -126,4 +134,29 @@ describeParity("@semaphore (mocked singleton)", {
       compile: `@depth!(${MOCK}::{getMerkleTreeDepth(uint256)(uint256) 7})`,
     },
   ],
+});
+
+test("verifyProof gets the current group id immediately before the proof tuple", async () => {
+  const client = getPublicClient();
+  await installAssertionsCore(client);
+  const verifier = "0x00000000000000000000000000000000005e4a02";
+  const source = "0x00000000000000000000000000000000005e4a03";
+  // Return groupId == proof.merkleTreeDepth (calldata offsets 4 and 36).
+  await client.request({
+    method: "anvil_setCode",
+    params: [verifier, "0x6004356024351460005260206000f3"],
+  } as never);
+  const { operand, ctx } = await compileExpression(
+    `@verify!('${PROOF}' ${source}::{group()(uint256)})`,
+    {
+      module: LOAD,
+      preamble: `set $semaphore:address ${verifier}\nset $semaphore:deployBlock 1`,
+    },
+  );
+  for (const id of [1n, 2n]) {
+    await installConstantMock(client, source, uintReturn(id));
+    expect(await resolveValue(client, operand, { core: ctx.core })).toBe(
+      id === 2n,
+    );
+  }
 });

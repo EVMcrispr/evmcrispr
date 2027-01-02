@@ -2,7 +2,8 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
+  tokenSymbol,
 } from "@evmcrispr/sdk";
 import type Superfluid from "..";
 import { AUTOWRAP_MANAGER } from "../addresses";
@@ -13,7 +14,7 @@ import {
   resolveSuperToken,
 } from "../utils/supertoken";
 
-export default defineCommand<Superfluid>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -29,7 +30,9 @@ export default defineCommand<Superfluid>({
       description: "SuperToken symbol (e.g. USDCx) or address",
     },
   ],
-  async run(module, { token }, { report }) {
+  async run(module: Superfluid, { token: tokenArg }, { report }) {
+    const token = String(tokenArg);
+
     const chainId = await requireCore(module);
     const manager = requirePeripheral(AUTOWRAP_MANAGER, chainId, "Auto-Wrap");
     const superToken = await resolveSuperToken(module, token);
@@ -41,7 +44,11 @@ export default defineCommand<Superfluid>({
     }
     const account = await module.getSender();
     return report
-      .task(words`Stop the auto-wrap of ${words.token(superToken)}`)
+      .task(
+        phrase("Stop the auto-wrap of $superToken", {
+          superToken: tokenSymbol(superToken),
+        }),
+      )
       .send(
         "delete the schedule",
         encodeAction(manager, "deleteWrapSchedule(address,address,address)", [

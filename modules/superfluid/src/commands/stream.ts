@@ -3,19 +3,20 @@ import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
+  unwrap,
 } from "@evmcrispr/sdk";
 import { getSmartCompileContext } from "@evmcrispr/sdk/onchain";
 import type { Abi } from "viem";
 import type Superfluid from "..";
 import { cfaForwarderAbi } from "../abis";
 import { cfaForwarder } from "../addresses";
+import { rateText } from "../utils/phrases";
 import { requireCore } from "../utils/protocol";
 import { parseFlowRate } from "../utils/rate";
 import { resolveSuperToken } from "../utils/supertoken";
-import { rateText } from "../utils/words";
 
-export default defineCommand<Superfluid>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "stream",
   description:
@@ -55,7 +56,14 @@ export default defineCommand<Superfluid>({
       description: "Arbitrary user data forwarded to stream hooks",
     },
   ],
-  async run(module, { rate, token, receiver }, { opts, report }) {
+  async run(
+    module: Superfluid,
+    { rate, token: tokenArg, receiver: receiverArg },
+    { opts, report },
+  ) {
+    const token = String(tokenArg);
+    const receiver = unwrap(receiverArg);
+
     const chainId = await requireCore(module);
     const forwarder = cfaForwarder(chainId);
     const superToken = await resolveSuperToken(module, token);
@@ -63,18 +71,24 @@ export default defineCommand<Superfluid>({
     const send = (action: Action) =>
       report
         .task(
-          words`Stream ${rateText(superToken, flowRate)} to ${words.or(receiver, "an account")}`,
+          phrase("Stream $rate to $account", {
+            rate: rateText(superToken, flowRate),
+            account: receiver,
+          }),
         )
         .send("set the stream", action, { noun: "stream" });
 
-    const userData = opts["user-data"] ?? "0x";
+    const userData = unwrap(opts["user-data"]) ?? "0x";
 
     const account = await module.getSender();
-    const sender = opts.from ?? account;
+    const sender = unwrap(opts.from) ?? account;
 
     // setFlowrate only acts for msg.sender and takes no user data; the
     // explicit create/update pair covers the operator and user-data cases.
-    if (opts.from === undefined && opts["user-data"] === undefined) {
+    if (
+      unwrap(opts.from) === undefined &&
+      unwrap(opts["user-data"]) === undefined
+    ) {
       return send(
         encodeAction(forwarder, "setFlowrate(address,address,int96)", [
           superToken,

@@ -1,11 +1,13 @@
-import type { Action, Address, Param, Report } from "@evmcrispr/sdk";
+import type { Action, Report } from "@evmcrispr/sdk";
 import {
   ErrorException,
   encodeAction,
+  phrase,
   rethrowUnanswered,
-  words,
 } from "@evmcrispr/sdk";
+import type { Live } from "@evmcrispr/sdk/onchain";
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
+import type { Address } from "viem";
 import { isAddressEqual, parseAbi, zeroAddress } from "viem";
 import type Safe from "..";
 import {
@@ -32,7 +34,7 @@ const supportsModuleGuards = (version: string): boolean => {
 export async function encodeGuardChange(
   module: Safe,
   commandName: string,
-  guard: Param,
+  guard: Address | Live,
   moduleGuard: boolean,
   report: Report,
 ): Promise<Action> {
@@ -56,24 +58,27 @@ export async function encodeGuardChange(
           `${commandName} --module needs Safe v1.5.0 or later, and ${safe} is v${version}. Upgrade it first with safe:upgrade in the same block.`,
         );
       report.note(
-        words`Safe ${safe} is v${version} on chain; the safe:upgrade earlier in this block moves it to v1.5.0 before the ${kind} is set`,
+        phrase(
+          "Safe $safe is v$version on chain; the safe:upgrade earlier in this block moves it to v1.5.0 before the $kind is set",
+          { safe, version, kind },
+        ),
       );
     }
   }
 
   // A runtime guard is only known on chain; the zero address removes.
-  if (
-    !isRuntimeValue(guard) &&
-    !isAddressEqual(guard as Address, zeroAddress)
-  ) {
-    const address = guard as Address;
+  if (!isRuntimeValue(guard) && !isAddressEqual(guard, zeroAddress)) {
+    const address = guard;
     const interfaceId = moduleGuard
       ? MODULE_GUARD_INTERFACE_ID
       : TRANSACTION_GUARD_INTERFACE_ID;
     if (!(await client.getCode({ address }))) {
       // Possibly deployed by an earlier action in the same block.
       report.note(
-        words`${address} has no code yet, so ${commandName} cannot check that it is a ${kind} (interface ${interfaceId})`,
+        phrase(
+          "$address has no code yet, so $command cannot check that it is a $kind (interface $interface)",
+          { address, command: commandName, kind, interface: interfaceId },
+        ),
       );
     } else {
       const supports = (id: `0x${string}`) =>

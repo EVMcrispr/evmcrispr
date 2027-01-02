@@ -1,9 +1,6 @@
-import type {
-  Address,
-  BlockExpressionNode,
-  TransactionAction,
-} from "@evmcrispr/sdk";
-import { defineCommand, words } from "@evmcrispr/sdk";
+import type { BlockExpressionNode, TransactionAction } from "@evmcrispr/sdk";
+import { defineCommand, phrase } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 
 import type Eez from "..";
 import {
@@ -20,7 +17,7 @@ import {
   splitFarProxyCreations,
 } from "../utils/eez";
 
-export default defineCommand<Eez>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -42,7 +39,9 @@ export default defineCommand<Eez>({
         "Commands whose calls execute on that chain (`exec`, `if`, `loop`, other modules' commands)",
     },
   ],
-  async run(module, { chain, block }, { interpreters, report }) {
+  async run(module: Eez, { chain: chainArg, block }, { interpreters, report }) {
+    const chain = String(chainArg);
+
     const {
       config,
       remote,
@@ -135,14 +134,24 @@ export default defineCommand<Eez>({
     return report
       .task(
         calls.length === 1
-          ? words`Call ${calls[0].to} on ${there}`
+          ? phrase("Call $contract on $chain", {
+              contract: calls[0].to,
+              chain: there,
+            })
           : calls.length
-            ? words`Make ${calls.length} calls on ${there}`
-            : words`Create the cross-chain proxies for ${there}`,
+            ? phrase("Make $count calls on $chain", {
+                count: calls.length,
+                chain: there,
+              })
+            : phrase("Create the cross-chain proxies for $chain", {
+                chain: there,
+              }),
       )
       .send("create a cross-chain proxy", [...direct, ...creates], {
         noun: "proxy creation",
       })
-      .send(words`make the call on ${there}`, routed, { noun: "call" });
+      .send(phrase("make the call on $chain", { chain: there }), routed, {
+        noun: "call",
+      });
   },
 });

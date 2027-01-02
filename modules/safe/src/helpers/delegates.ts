@@ -1,10 +1,10 @@
-import { defineHelper } from "@evmcrispr/sdk";
+import { defineHelper, address as evmlAddress } from "@evmcrispr/sdk";
 import { isAddressEqual } from "viem";
 import type Safe from "..";
 import { getOwners } from "../utils";
 import { getDelegates } from "../utils/txService";
 
-export default defineHelper<Safe>({
+export default defineHelper({
   name: "delegates",
   description:
     "Accounts the Safe Transaction Service lets propose transactions of a Safe on behalf of its owners, without confirming them.",
@@ -19,7 +19,9 @@ export default defineHelper<Safe>({
         "Safe address (defaults to the context Safe or connected account)",
     },
   ],
-  async run(module, { safe }) {
+  async run(module: Safe, { safe: safeArg }) {
+    const safe = safeArg?.value;
+
     const address = await module.resolveSafe(safe);
     const chainId = await module.getChainId();
     const owners = await getOwners(await module.getClient(), address);
@@ -32,6 +34,6 @@ export default defineHelper<Safe>({
           !delegates.some((a) => isAddressEqual(a as never, d.delegate))
         )
           delegates.push(d.delegate);
-    return delegates;
+    return delegates.map(evmlAddress);
   },
 });

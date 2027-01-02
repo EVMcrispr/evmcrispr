@@ -130,6 +130,8 @@ export const recordedRecurringUpdates: Record<string, any>[] = [];
 /** updateRecurringDonationStatus calls received by the mocked API. */
 export const recordedRecurringStatusUpdates: Record<string, any>[] = [];
 
+export const givethResponses = new Map<string, unknown>();
+
 const resolveGraphql = async (request: Request) => {
   const body = (await request.json()) as {
     query?: string;
@@ -138,6 +140,10 @@ const resolveGraphql = async (request: Request) => {
   const query = body?.query ?? "";
   const variables = body?.variables ?? {};
 
+  for (const [field, value] of givethResponses) {
+    if (query.includes(field))
+      return HttpResponse.json({ data: { [field]: value } });
+  }
   if (query.includes("allProjects")) {
     return HttpResponse.json({
       data: {
@@ -296,7 +302,7 @@ export const givethGraphqlHandlers = [
     resolveGraphql(request),
   ),
   http.get(/auth\.giveth\.io\/v1\/nonce/, () =>
-    HttpResponse.json({ message: TEST_NONCE }),
+    HttpResponse.json({ message: givethResponses.get("nonce") ?? TEST_NONCE }),
   ),
   http.post(/auth\.giveth\.io\/v1\/authentication/, async ({ request }) => {
     const body = (await request.json()) as {
@@ -312,7 +318,7 @@ export const givethGraphqlHandlers = [
     }
     recordedLogins.push(body as (typeof recordedLogins)[number]);
     return HttpResponse.json({
-      jwt: TEST_JWT,
+      jwt: givethResponses.get("jwt") ?? TEST_JWT,
       expiration: 1999999999999,
       publicAddress: TEST_ACCOUNT_ADDRESS.toLowerCase(),
     });

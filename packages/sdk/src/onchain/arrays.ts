@@ -4,24 +4,35 @@
  * Word arrays keep their packed payload; validated generic pipelines can
  * pass canonical element encodings directly between collection operations.
  */
-import type { AbiParameter, Hex } from "viem";
-import { encodeAbiParameters, isAddress, isHex } from "viem";
+import type { AbiFunction, AbiParameter, Hex } from "viem";
+import { concatHex, encodeAbiParameters, isAddress, isHex } from "viem";
 import { ErrorException } from "../errors";
 import type { CallExpressionNode, Node } from "../types";
 import { NodeType } from "../types";
+import { arrayDimension, arrayValues, tupleValues } from "../utils/abiShape";
+import { INT256_MAX } from "../utils/checkedArithmetic";
+import { asNum, categoryOf } from "../utils/compare";
 import { encodeParams } from "../utils/encoders";
 import { Num } from "../utils/Num";
+import { isPositionalArray, isTagged, tupleNames } from "../utils/value";
+import { COLLECTIONS_ABI } from "./collection-abi";
 import {
   compileCallValue,
   constBigInt,
   constOperand,
   lensedDataOperand,
+  opReadParam,
 } from "./compile";
 import { compileOnchainHelper, isBangHelperNode } from "./dispatch";
 import type { InputParam } from "./erc8211";
 import { toWord } from "./erc8211";
+import { GraphBuilder, graphParam } from "./graph";
+import { mergeSegments, wordPiece } from "./layout";
+import { kindOf, liveArray } from "./live";
+import { OP_SELECTORS, opSelector, REDUCE, REDUCE_CMP } from "./operators";
 import { arrayWordsParam } from "./recipes";
-import type { CompileCtx, Operand } from "./types";
+import { isRuntimeValue, type Live } from "./smart-types";
+import type { CompileCtx, Scalar } from "./types";
 
 const WORD_ELEMENT = /^(u?int\d*|address|bool|bytes32)$/;
 
@@ -92,19 +103,17 @@ export async function wordsArg(
   elemType: string;
   lanes?: readonly AbiParameter[];
   /** Set when the payload is a word map of another payload. */
-  mapOf?: Extract<Operand, { kind: "call" }>["mapOf"];
+  mapOf?: Live["mapOf"];
 }> {
   if (node && isBangHelperNode(node)) {
-    const o: Operand = await compileOnchainHelper(ctx, node);
-    if (o.kind !== "call" || o.cat !== "Bytes") {
+    const o: Scalar = await compileOnchainHelper(ctx, node);
+    if (!isRuntimeValue(o) || kindOf(o) !== "Bytes") {
       throw new ErrorException(
         `@${helper} nested argument must be an on-chain array face resolving a words payload (e.g. @map!, @sort!)`,
       );
     }
     if (!o.collection)
-      throw new ErrorException(
-        `@${helper} nested result has no array element type`,
-      );
+      return singleWords(typedArrayFromOperand(ctx, o, helper), helper);
     if (
       o.collection.lanes &&
       !["keys!", "values!", "unzip!", "lookup!"].includes(helper)
@@ -126,7 +135,10 @@ export async function wordsArg(
       };
     return { payload: arrayWordsParam(ctx, o.param, elemType), elemType };
   }
-  const array = await typedArrayArg(ctx, node, helper);
+  return singleWords(await typedArrayArg(ctx, node, helper), helper);
+}
+
+function singleWords(array: TypedArrayArg, helper: string) {
   if (!array.words)
     throw new ErrorException(
       `@${helper} needs single-word elements, got ${formatParamType(array.element)}`,
@@ -142,7 +154,7 @@ export async function constWordsPayload(
   helper: string,
 ): Promise<Hex> {
   const value = await ctx.interpreters.interpretNode(node);
-  if (!Array.isArray(value)) {
+  if (!isPositionalArray(value)) {
     throw new ErrorException(
       `@${helper} constant parts must be array literals, got ${typeof value}`,
     );
@@ -150,7 +162,7 @@ export async function constWordsPayload(
   let payload = "0x" as string;
   for (const element of value) {
     const o = constOperand(element);
-    if (o.kind !== "const") {
+    if (isRuntimeValue(o)) {
       throw new ErrorException(
         `@${helper} constant parts must contain build-time words`,
       );
@@ -165,6 +177,153 @@ export interface TypedArrayArg {
   param: InputParam;
   element: AbiParameter;
   words?: InputParam;
+}
+
+const arrayOf = (element: AbiParameter) =>
+  ({ ...element, type: `${element.type}[]` }) as AbiParameter;
+
+const mapCallbackType = (
+  COLLECTIONS_ABI.find((fn) => fn.name === "mapValues") as AbiFunction
+).inputs[3];
+
+/** Rebuild only rows whose encoding needs to change. A callback runs
+ * once per row, regardless of whether its length was known at build time. */
+function normalizeRows(
+  graph: GraphBuilder,
+  ref: number,
+  element: AbiParameter,
+  peer: AbiParameter,
+): { ref: number; type: AbiParameter } {
+  const shape = (p: AbiParameter) => p.type.match(/\[.*/)?.[0];
+  const unchanged = { ref, type: arrayOf(element) };
+  if (shape(element) === shape(peer)) return unchanged;
+
+  const row = new GraphBuilder(graph.ctx);
+  const a = arrayDimension(element);
+  const b = arrayDimension(peer);
+  let result: { ref: number; type: AbiParameter };
+  if (a && b) {
+    const value = row.parameter(element, 0);
+    const dynamic = a.length
+      ? dynamicRow(row, value, a.element, a.length)
+      : value;
+    result = normalizeRows(row, dynamic, a.element, b.element);
+    if (result.ref === value) return unchanged;
+  } else {
+    // At different depths any present pair differs, but two empty lists
+    // still match. Tag each present element to distinguish [] from "".
+    const type = { type: "uint256" };
+    result = { ref: row.literal(type, a ? 1n : 0n), type };
+  }
+  const input = graph.literal({ type: "string" }, formatParamType(element));
+  const output = graph.literal(
+    { type: "string" },
+    formatParamType(result.type),
+  );
+  const values = graph.collection("unpackArray", [input, graph.wrap(ref)]);
+  const mapped = graph.collection("mapValues", [
+    input,
+    output,
+    values,
+    graph.literal(mapCallbackType, row.callback([element], result.ref)),
+  ]);
+  const type = arrayOf(result.type);
+  return {
+    ref: graph.asType(graph.collection("packArray", [output, mapped]), type),
+    type,
+  };
+}
+
+/** Validate every element and keep just the declared array, even if the
+ * contract returned more data. Fixed outer lengths are normalized first. */
+export function checkedArray(
+  ctx: CompileCtx,
+  { param, element }: TypedArrayArg,
+) {
+  const type = `${formatParamType(element)}[]`;
+  return staticCallParam(ctx.core, encodeNav(param, `(${type})`, [0n]));
+}
+
+/** Share one validated word array between the length check and the hash.
+ * The expected words may revert, so resolve them only if the lengths match. */
+export function liveWordListEqualityParam(
+  ctx: CompileCtx,
+  checked: InputParam,
+  type: AbiParameter,
+  words: (bigint | InputParam)[],
+): InputParam {
+  const count = BigInt(words.length);
+  const bytes = 64n + 32n * count;
+  // hash(bytes) takes the entire ABI array, including its offset and count.
+  const segments = mergeSegments(
+    [32n, bytes, 32n, count, ...words].map(wordPiece),
+  );
+  const expected = opReadParam(ctx, OP_SELECTORS.hash, segments);
+  const graph = new GraphBuilder(ctx);
+  const array = graph.resolve(checked, formatParamType(type));
+  const fits = graph.operation("eq", [
+    graph.operation("byteLen", [graph.wrap(array)]),
+    graph.literal({ type: "uint256" }, bytes),
+  ]);
+  const same = graph.operation("eq", [
+    graph.abiHash(array),
+    graph.resolve(expected, "uint256"),
+  ]);
+  return graphParam(ctx, graph, graph.select("bool", fits, same, fits));
+}
+
+/** Equal encodings imply equal values for matching types and for integers
+ * of different widths. The exception is a negative signed word compared
+ * with a uint256 whose sign bit is set. */
+export function arrayEqualityParam(
+  ctx: CompileCtx,
+  a: TypedArrayArg,
+  b: TypedArrayArg,
+): InputParam {
+  const left = formatParamType(a.element);
+  const right = formatParamType(b.element);
+  const l = left.replace(/(?:\[\d*\])+$/, "");
+  const r = right.replace(/(?:\[\d*\])+$/, "");
+  const integers = /^u?int\d*$/.test(l) && /^u?int\d*$/.test(r);
+  if (l !== r && !integers)
+    throw new ErrorException(
+      `cannot compare array element types ${left} and ${right}`,
+    );
+
+  const graph = new GraphBuilder(ctx);
+  const x = normalizeRows(
+    graph,
+    graph.resolve(checkedArray(ctx, a), `${left}[]`),
+    a.element,
+    b.element,
+  ).ref;
+  const y = normalizeRows(
+    graph,
+    graph.resolve(checkedArray(ctx, b), `${right}[]`),
+    b.element,
+    a.element,
+  ).ref;
+  const same = graph.operation("eq", [graph.abiHash(x), graph.abiHash(y)]);
+  if (!integers || l.startsWith("u") === r.startsWith("u"))
+    return graphParam(ctx, graph, same);
+  const unsignedLeft = l.startsWith("u");
+  if (!/^uint(256)?$/.test(unsignedLeft ? l : r))
+    return graphParam(ctx, graph, same);
+
+  // Lengths and offsets also fit int256, so this check works directly
+  // over nested integer arrays. The graph shares the read with the hash.
+  const identity = concatHex([opSelector("bitOr"), toWord(0n), toWord(0n)]);
+  const fits = graph.collection("reduceWords", [
+    graph.wrap(unsignedLeft ? x : y),
+    graph.literal({ type: "address" }, ctx.operators),
+    graph.literal({ type: "bytes" }, identity),
+    graph.literal({ type: "uint256[]" }, [4n]),
+    graph.literal({ type: "uint8" }, REDUCE.All),
+    graph.literal({ type: "uint8" }, REDUCE_CMP.LE),
+    graph.literal({ type: "bytes32" }, toWord(INT256_MAX)),
+  ]);
+  // A different digest already rules out equality.
+  return graphParam(ctx, graph, graph.select("bool", same, fits, same));
 }
 
 // A shortcut is tied to the exact canonical array operand, not merely its
@@ -200,7 +359,7 @@ export async function typedArrayArg(
   if (!node) throw new ErrorException(`@${helper} expects an array`);
   if (node.type !== NodeType.CallExpression) {
     const value = await ctx.interpreters.interpretNode(node);
-    if (!Array.isArray(value))
+    if (!isPositionalArray(value))
       throw new ErrorException(`@${helper} expects an array`);
     return literalArrayArg(value, constantElement(value), helper);
   }
@@ -214,38 +373,76 @@ export async function typedArrayArg(
 /** Normalize an already compiled collection without compiling its source again. */
 export function typedArrayFromOperand(
   ctx: CompileCtx,
-  operand: Operand,
+  operand: Scalar,
   helper: string,
 ): TypedArrayArg {
-  if (operand.kind !== "call" || !operand.collection)
+  // A selected fixed row has its exact ABI type and no dynamic collection
+  // envelope. Normalize it just as we would the same row from a direct call.
+  if (
+    isRuntimeValue(operand) &&
+    !operand.collection &&
+    arrayDimension(operand.abiType)
+  )
+    return typedArrayFromValue(ctx, operand.param, operand.abiType, helper);
+  if (!isRuntimeValue(operand) || !operand.collection)
     throw new ErrorException(`@${helper} needs a typed collection result`);
   let { element } = operand.collection;
   const { transport, lanes } = operand.collection;
   if (lanes) element = { type: "tuple", components: lanes };
   if (transport === "abi") return { param: operand.param, element };
-  // Word payload and ABI array differ only in their length word.
-  let count = wordCountParam(ctx, operand.param);
-  if (lanes)
-    count = wordOpParam(
-      ctx,
-      "div",
-      false,
-      count,
-      rawParam(toWord(BigInt(lanes.length))),
-    );
-  const raw = staticCallParam(
-    ctx.core,
-    encodeNav(operand.param, "(bytes)", [0n, PAYLOAD_STEP]),
-  );
-  const param = unwrapBytesParam(
+  // The byte length and the words must come from the same read. A pair
+  // takes two words but counts as one element in the resulting ABI array.
+  const graph = new GraphBuilder(ctx);
+  const payload = graph.resolve(operand.param, "bytes");
+  const count = graph.operation("div", [
+    graph.operation("byteLen", [payload]),
+    graph.literal({ type: "uint256" }, 32n * BigInt(lanes?.length ?? 1)),
+  ]);
+  const param = graphParam(
     ctx,
-    concatParam(ctx, [
-      toWord(32n),
-      canonicalBytesParam(ctx, count),
-      canonicalBytesParam(ctx, raw),
-    ]),
+    graph,
+    arrayFromPayload(graph, element, count, payload),
   );
   return { param, element, ...(!lanes ? { words: operand.param } : {}) };
+}
+
+/** Prefix the element encoding with its ABI offset and count, then
+ * validate the entire result, including the last element. */
+function arrayFromPayload(
+  graph: GraphBuilder,
+  element: AbiParameter,
+  count: number,
+  payload: number,
+) {
+  const encoded = graph.operation("concat", [
+    graph.array("bytes", [
+      graph.literal({ type: "bytes" }, toWord(32n)),
+      graph.wrap(count),
+      payload,
+    ]),
+    graph.literal({ type: "bytes" }, "0x"),
+  ]);
+  return graph.asType(encoded, arrayOf(element));
+}
+
+/** A fixed row already has the right element offsets. Replace its
+ * optional head with the offset and count of a dynamic array. */
+function dynamicRow(
+  graph: GraphBuilder,
+  value: number,
+  element: AbiParameter,
+  length: string,
+) {
+  const wrapped = graph.wrap(value);
+  const tail = isDynamicParam(element)
+    ? graph.operation("sliceRange", [
+        wrapped,
+        graph.literal({ type: "int256" }, 32n),
+        graph.literal({ type: "int256" }, INT256_MAX),
+      ])
+    : wrapped;
+  const count = graph.literal({ type: "uint256" }, BigInt(length));
+  return arrayFromPayload(graph, element, count, tail);
 }
 
 /** Normalize a canonical fixed/dynamic array returned by a compiled call. */
@@ -255,8 +452,8 @@ export function typedArrayFromValue(
   terminal: AbiParameter,
   helper: string,
 ): TypedArrayArg {
-  const suffix = terminal.type.match(/\[(\d*)\]$/);
-  if (!suffix) {
+  const array = arrayDimension(terminal);
+  if (!array) {
     const hint =
       terminal.type === "string" || terminal.type === "bytes"
         ? " — string/bytes values have their own str./bytes. faces"
@@ -265,30 +462,24 @@ export function typedArrayFromValue(
       `@${helper} needs an array, got ${terminal.type}${hint}`,
     );
   }
-  const element = {
-    ...terminal,
-    type: terminal.type.slice(0, -suffix[0].length),
-  } as AbiParameter;
+  const { element, length } = array;
   let normalized = param;
-  if (suffix[1]) {
-    const wrapped = canonicalBytesParam(ctx, param);
-    const tail = isDynamicParam(element)
-      ? sliceParam(
-          ctx,
-          wrapped,
-          32n,
-          wordOpParam(
-            ctx,
-            "sub",
-            false,
-            envelopeLenParam(ctx, wrapped),
-            rawParam(toWord(32n)),
-          ),
+  if (length) {
+    // A fixed array of dynamic values starts with an offset. Follow and
+    // validate it before stripping the canonical one-word head.
+    const dynamic = isDynamicParam(element);
+    const value = dynamic
+      ? staticCallParam(
+          ctx.core,
+          encodeNav(param, `(${formatParamType(terminal)})`, [0n]),
         )
-      : wrapped;
-    normalized = unwrapBytesParam(
+      : param;
+    const graph = new GraphBuilder(ctx);
+    const ref = graph.resolve(value, formatParamType(terminal));
+    normalized = graphParam(
       ctx,
-      concatParam(ctx, [toWord(32n), toWord(BigInt(suffix[1])), tail]),
+      graph,
+      dynamicRow(graph, ref, element, length),
     );
   }
   return {
@@ -302,18 +493,46 @@ export function typedArrayFromValue(
 
 /** Infer a homogeneous literal's ABI type; empty arrays default to uint256[]. */
 export function constantAbiType(value: unknown): AbiParameter {
+  if (isTagged(value))
+    return {
+      type:
+        value.kind === "Text"
+          ? "string"
+          : value.kind === "Address"
+            ? "address"
+            : "bytes",
+    };
   if (
     value instanceof Num ||
     typeof value === "bigint" ||
     typeof value === "number"
-  )
-    return { type: Num(value as never).lt(Num(0)) ? "int256" : "uint256" };
+  ) {
+    const n = Num(value);
+    if (!n.isInteger())
+      throw new ErrorException(
+        "On-chain integer collections require whole values",
+      );
+    return { type: n.signed ? "int256" : "uint256" };
+  }
   if (typeof value === "boolean") return { type: "bool" };
   if (typeof value === "string")
     return {
-      type: isAddress(value) ? "address" : isHex(value) ? "bytes" : "string",
+      type: isAddress(value, { strict: false })
+        ? "address"
+        : isHex(value)
+          ? "bytes"
+          : "string",
     };
   if (Array.isArray(value)) {
+    const fields = tupleNames(value);
+    if (fields)
+      return {
+        type: "tuple",
+        components: fields.map((name, i) => ({
+          ...constantAbiType(value[i]),
+          name,
+        })),
+      };
     const element = constantElement(value);
     return { ...element, type: `${element.type}[]` } as AbiParameter;
   }
@@ -334,7 +553,7 @@ function constantElement(values: unknown[]): AbiParameter {
   if (values.length === 0) return { type: "uint256" };
   // Infer nested arrays together so empty rows and mixed-sign rows use the
   // same element type as their nonempty siblings.
-  if (values.every(Array.isArray)) {
+  if (values.every(isPositionalArray)) {
     const element = constantElement(values.flat());
     return { ...element, type: `${element.type}[]` } as AbiParameter;
   }
@@ -350,11 +569,41 @@ function constantElement(values: unknown[]): AbiParameter {
     );
   return first;
 }
+// A literal spliced into a live array inherits its type. Check its leaves
+// before the contract encoder can coerce text or truncate a fraction.
+function collectionValue(type: AbiParameter, value: unknown): unknown {
+  const row = arrayValues(type, value);
+  if (row) return row.items.map((v) => collectionValue(row.element, v));
+  if (type.type === "tuple" && "components" in type)
+    return tupleValues(type.components, value).map((v, i) =>
+      collectionValue(type.components[i], v),
+    );
+  if (/^u?int\d*$/.test(type.type)) {
+    const n = asNum(value);
+    if (!n?.isInteger())
+      throw new ErrorException(
+        "On-chain integer collections require whole values",
+      );
+    return n.toBigInt();
+  }
+  const cat = categoryOf(value);
+  if (type.type === "address" && cat === "Address")
+    return String(value).toLowerCase();
+  if (
+    (type.type === "string" && cat === "String") ||
+    (type.type === "bool" && cat === "Bool") ||
+    (/^bytes\d*$/.test(type.type) && (cat === "Bytes" || cat === "Bytes32"))
+  )
+    return value;
+  throw new ErrorException("Array elements must have one ABI-compatible type");
+}
+
 function literalArrayArg(
-  value: unknown[],
+  items: unknown[],
   element: AbiParameter,
   helper: string,
 ): TypedArrayArg {
+  const value = items.map((v) => collectionValue(element, v));
   return {
     element,
     param: rawParam(
@@ -392,7 +641,7 @@ export async function typedArrayParts(
       if (node.type === NodeType.CallExpression || isBangHelperNode(node))
         return { array: await typedArrayArg(ctx, node, helper) };
       const value = await ctx.interpreters.interpretNode(node);
-      if (!Array.isArray(value))
+      if (!isPositionalArray(value))
         throw new ErrorException(`@${helper} expects array parts`);
       return { value };
     },
@@ -410,7 +659,7 @@ export function concatArrayOperand(
   ctx: CompileCtx,
   arrays: readonly TypedArrayArg[],
   helper: string,
-): Operand {
+): Scalar {
   const element = arrays[0]?.element ?? { type: "uint256" };
   const type = formatParamType(element);
   if (arrays.some((a) => formatParamType(a.element) !== type))
@@ -418,15 +667,13 @@ export function concatArrayOperand(
       `@${helper} requires matching array element types`,
     );
   if (arrays.every((a) => a.words))
-    return {
-      kind: "call",
-      param: concatParam(
+    return liveArray(
+      concatParam(
         ctx,
         arrays.map((a) => ({ param: a.words!, aligned: true })),
       ),
-      cat: "Bytes",
-      collection: { element, transport: "words" },
-    };
+      { element, transport: "words" },
+    );
   const nested = unwrapBytesParam(
     ctx,
     collectionReadParam(ctx, "packArray", [
@@ -504,7 +751,7 @@ export function packedArrayOperand(
   values: InputParam,
   element: AbiParameter,
   options: { validated?: boolean } = {},
-): Operand {
+): Scalar {
   const packed = collectionReadParam(ctx, "packArray", [
     { kind: "value", value: formatParamType(element) },
     canonicalArgSpec(ctx, { type: "bytes[]" }, values),
@@ -521,13 +768,7 @@ export function packedArrayOperand(
       fetcherType: param.fetcherType,
       paramData: param.paramData,
     });
-  return {
-    kind: "call",
-    param,
-    cat: "Bytes",
-    collection: { element, transport: "abi" },
-    abiType: { ...element, type: `${element.type}[]` } as AbiParameter,
-  };
+  return liveArray(param, { element, transport: "abi" });
 }
 
 import { evaluateAll } from "../utils/evaluateAll";
@@ -538,13 +779,8 @@ import {
   encodeValuesParam,
   unwrapBytesParam,
 } from "./collections";
-import { formatParamType, wordOpParam } from "./compile";
+import { formatParamType } from "./compile";
 import { isDynamicParam } from "./construct";
-import { encodeNav, PAYLOAD_STEP } from "./core";
+import { encodeNav } from "./core";
 import { rawParam, staticCallParam } from "./erc8211";
-import {
-  concatParam,
-  envelopeLenParam,
-  sliceParam,
-  wordCountParam,
-} from "./recipes";
+import { concatParam } from "./recipes";

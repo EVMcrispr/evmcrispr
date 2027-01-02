@@ -2,10 +2,11 @@ import { evml, Interpreter, parseScript } from "@evmcrispr/core";
 import {
   BindingsSpace,
   type CommandExpressionNode,
+  dataOf,
   type Node,
   NodeType,
 } from "@evmcrispr/sdk";
-import type { CompileCtx, Operand } from "@evmcrispr/sdk/onchain";
+import type { CompileCtx, Scalar } from "@evmcrispr/sdk/onchain";
 import { CORE_ADDRESS, compileOperand } from "@evmcrispr/sdk/onchain";
 import {
   COLLECTIONS_ADDRESS,
@@ -54,7 +55,7 @@ function interpreterFor(env: CompileEnv): Interpreter {
  *  (`runExpression` and `compileExpression`) writes the build-time
  *  spelling and lets the on-chain face translate. */
 export function readHops(expression: string): string {
-  return expression.replaceAll("::{", "::!{");
+  return expression.replace(/(?<!!)::\{/g, "::!{");
 }
 
 /**
@@ -72,7 +73,7 @@ export function readHops(expression: string): string {
 export async function compileExpression(
   expression: string,
   env: CompileEnv = {},
-): Promise<{ operand: Operand; ctx: CompileCtx; evm: Interpreter }> {
+): Promise<{ operand: Scalar; ctx: CompileCtx; evm: Interpreter }> {
   expression = readHops(expression);
   const preamble = preambleOf(env);
 
@@ -118,12 +119,30 @@ export function moduleBaseName(module: string | undefined): string | undefined {
   return module?.trim().split(/[\s[]/)[0] || undefined;
 }
 
-/** Evaluate an expression off-chain, the way a user would. */
+async function evaluate(expression: string, env: CompileEnv = {}) {
+  const evm = interpreterFor(env);
+  await evm.interpret(`${preambleOf(env)}\nset $res ${expression}`);
+  return evm;
+}
+
+/** Host-facing checks deliberately see native binding values. */
 export async function runExpression(
   expression: string,
   env: CompileEnv = {},
 ): Promise<unknown> {
-  const evm = interpreterFor(env);
-  await evm.interpret(`${preambleOf(env)}\nset $res ${expression}`);
-  return evm.getBinding("$res", BindingsSpace.USER);
+  return (await evaluate(expression, env)).getBinding(
+    "$res",
+    BindingsSpace.USER,
+  );
+}
+
+/** Compare before the host unwraps text and bytes to native strings. */
+export async function runTypedExpression(
+  expression: string,
+  env: CompileEnv = {},
+) {
+  const evm = await evaluate(expression, env);
+  return dataOf(
+    evm.bindingsManager.getBindingValue("$res", BindingsSpace.USER),
+  );
 }

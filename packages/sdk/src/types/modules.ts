@@ -2,9 +2,9 @@ import type { Address, Chain, PublicClient, Transport } from "viem";
 import type { BindingsManager } from "../BindingsManager";
 import type { IPFSResolver } from "../IPFSResolver";
 import type { Module } from "../Module";
-import type { Param } from "../utils/encoders";
 import type { ArgDef, ArgType, OptDef } from "../utils/schema";
 import type { EventImportMap, Suggestion } from "../utils/suggestions";
+import type { Value } from "../utils/value";
 import type { Action } from "./actions";
 import type {
   AST,
@@ -12,6 +12,7 @@ import type {
   HelperFunctionNode,
   Node,
 } from "./ast";
+import type { DefValue } from "./bindings";
 import type { CompletionOverrides } from "./completions";
 import type {
   DeclaredErrors,
@@ -42,6 +43,14 @@ export interface OffchainOverlay {
 }
 
 export interface ModuleContext {
+  /** Speculative editor evaluation for completions and hover. Never write
+   * to a service or submit credentials on behalf of an edit. */
+  readonly preview?: boolean;
+  /** The host is only collecting actions, even inside a batch that would
+   *  also collect actions during execution. Skip external writes. */
+  readonly dryRun?: boolean;
+  /** What is read and sent now is of a fork, not of the real chain. */
+  readonly simulated?: boolean;
   /** Text explicitly supplied by the host; never opens files or streams. */
   readonly stdin?: string;
   readonly bindingsManager: BindingsManager;
@@ -59,6 +68,9 @@ export interface ModuleContext {
   /** Return the full Chain object for the current chain, if known. */
   getChain(): Promise<Chain | undefined>;
   switchChainId(chainId: number): PublicClient;
+  /** A client that reads the latest block, for what follows the chain as time
+   *  passes. `getClient` reads one block for all the values of a transaction. */
+  getLiveClient?(): Promise<PublicClient>;
   getConnectedAccount(retreiveInjected?: boolean): Promise<Address>;
   /** The account the current calls are sent from: the connected account,
    *  or the one an enclosing block executes as (a Safe, a forwarder, a
@@ -70,6 +82,9 @@ export interface ModuleContext {
 
   // Mutation helpers used by fork / sim commands
   setClient(client: PublicClient): void;
+  /** The transport of a client given to `setClient`: a read that fails with
+   *  a `ProjectionError` stops the run, whoever catches it. */
+  watchReads?(transport: Transport): Transport;
   setConnectedAccount(account: Address | undefined): void;
   /** Set (or clear, with undefined) the account the current calls are sent
    *  from; block commands that execute as another account use it. */
@@ -92,6 +107,14 @@ export interface ModuleContext {
   /** Parse EVML source into an AST. Provided by the runtime; used by
    *  `load --from` to parse external module files. */
   parseEvml(script: string): { ast: AST; errors: string[] };
+  /** The one definition in the text of a file of `module`, whose body has the
+   *  names of that module and of std, and none of the script's. */
+  readDefinition?(module: Module, source: string): DefValue;
+
+  /** Rejects parsed EVML that breaks a rule its text already shows, such as
+   *  an amount written with decimals. Used on the module files a script
+   *  loads; the script itself was checked before its first line. */
+  checkRules?(body: Node[]): Promise<void>;
 
   /** The full source text of the script being interpreted, or undefined
    *  when none is running. Node locations are absolute over it, so
@@ -102,6 +125,10 @@ export interface ModuleContext {
   /** The text a node was written as, in the script or in a module file it
    *  loads; undefined for a node nobody wrote, and where nothing runs. */
   textOf?(node: Node): string | undefined;
+  /** Show a local check beside the assertions evaluated by the chain. */
+  checkAssertion?(label: string, check: () => Promise<void>): Promise<void>;
+  /** The comment above `node`: what describes a definition. */
+  commentAbove?(node: Node): string | undefined;
 
   /** The std module instance, when the host runtime provides one (the
    *  execution interpreter does; analysis surfaces need not). Lets the
@@ -138,19 +165,27 @@ export interface ModuleContext {
  *  scope `set` binds into. */
 export type ExecutionOrigin =
   | { kind: "user" }
-  | { kind: "module"; module: string };
+  | {
+      kind: "module";
+      module: string;
+      /** Where the module was loaded from, when that is a file of its own. */
+      source?: string;
+    };
 
 /** State of an enclosing atomic batch context (`batch`, `connect`,
  *  `forward`). Non-batchable commands are rejected while it is set.
- *  Chain-state reads (non-batchable helpers, inline `addr::fn()` calls)
- *  are only rejected once the batch has collected actions: before that,
- *  build-time state equals execution-time state, so reading it into
- *  variables at the beginning of the batch is sound (and encouraged). */
+ *  A plain helper that reads the chain (`batchable: false`) gives a fixed
+ *  snapshot, so an ordinary batch takes it only in the consecutive `set`
+ *  commands it opens with: see `checkBatchRead`. Inline `addr::fn()` calls
+ *  are rejected once the batch has collected actions. */
 export interface BatchContext {
   /** Name of the batch-like command, used in error messages. */
   name: string;
   /** Whether the batch has already collected transaction actions. */
   hasActions: boolean;
+  /** An ordinary batch got past the `set` commands it opens with. It stays
+   *  so, also in the blocks inside it. */
+  openingOver?: boolean;
   /** Smart batch: the block compiles to a single on-chain composable
    *  execution instead of a build-time action list, so compile-faced
    *  helpers evaluate on-chain, in sequence — the non-batchable gate does
@@ -165,6 +200,29 @@ export interface ProvenanceFrame {
   carried: boolean;
 }
 
+/** What a parameter of a command written in EVML was given. */
+export interface GivenValue {
+  name: string;
+  /** Undefined when it was left out. */
+  value: unknown;
+  /** Reads the token it is an amount of (`n: uint256 of $token`). */
+  token?(): Promise<unknown>;
+  /** It is a chain (`to: chain`), by its id or its name. */
+  isChain?: boolean;
+}
+
+/** The box of a command written in EVML, which the `exec` and `send` of its
+ *  body share. */
+export interface DefinitionBox {
+  /** Before the body runs. `definition` is the `def` itself. */
+  given(
+    definition: Node | undefined,
+    values: GivenValue[],
+    /** The module that the definition is of. */
+    origin?: ExecutionOrigin,
+  ): Promise<void>;
+}
+
 export interface InterpretOptions {
   blockInitializer?(): Promise<void>;
   actionCallback?(action: Action, report?: ActionReport): Promise<unknown>;
@@ -172,7 +230,8 @@ export interface InterpretOptions {
   batchContext?: BatchContext;
   /** Execution origin of the nodes being interpreted (defaults to user). */
   origin?: ExecutionOrigin;
-  /** True when the nodes run inside a simulated fork (`sim:fork`). Commands
+  /** True in a simulation, including lines outside an explicit fork in
+   *  a host's simulate() run. Commands
    *  with off-chain side effects (API writes, wallet signatures) must skip
    *  them when set — the chain is fake but the side effects would be real.
    *  Record the skipped effect in `context.offchain` instead (see
@@ -182,6 +241,8 @@ export interface InterpretOptions {
   /** Collects the actions a command's block produces, so the interpreter can
    *  link them to the actions the command returns (their carriers). */
   provenance?: ProvenanceFrame;
+  /** The box of the command written in EVML whose body these nodes are. */
+  box?: DefinitionBox;
 }
 
 export type NodeInterpreter<T extends Node = Node> = (
@@ -207,10 +268,14 @@ export type NodesInterpreters = {
   batchContext?: BatchContext;
   /** Execution origin of the running command/helper (defaults to user). */
   origin?: ExecutionOrigin;
-  /** True inside a simulated fork (`sim:fork`) — skip real-world side
+  /** True during simulation, including inside `sim:fork`. Skip real-world side
    *  effects (API writes, wallet signatures). */
   simulation?: boolean;
+  /** Show a wallet request replaced by a simulation-only operation.
+   *  Observers see it, but it is never sent or counted as a receipt. */
+  previewWallet?(action: Extract<Action, { type: "wallet" }>): void;
   provenance?: ProvenanceFrame;
+  box?: DefinitionBox;
   /** Send actions now, ahead of the command's return, through the same
    *  path as returned actions: each is sent once, so the command may (and
    *  should) still return them. Does nothing when the run only collects
@@ -241,11 +306,15 @@ export type HelperFunction<
     module: T,
     h: HelperFunctionNode,
     interpreters: NodesInterpreters,
-  ): Promise<Param>;
+  ): Promise<Value | undefined>;
   /** The helper's declared errors, normalized and deeply frozen (an empty
    *  block when it declares none). Absent only on helpers built by hand
    *  rather than by `defineHelper` (EVML-defined modules). */
   errors?: NormalizedDeclaredErrorsOf<E>;
+  /** The title of a box may use it: see `defineHelper`. */
+  inTitles?: boolean;
+  /** The definition of a helper that its module has written in EVML. */
+  definition?(module: Module): DefValue;
 };
 
 /** Lazy loader: () => Promise<HelperFunction>. Resolved on first use. */
@@ -286,6 +355,8 @@ export interface ICommand<
     kind: "runtime" | "static" | "incompatible";
     reason?: string;
   };
+  /** Which of its calls a return capture reads, from the end if negative. */
+  primaryCall?: number;
   run: CommandFunction<M>;
   argDefs: ArgDef[];
   optDefs: OptDef[];
@@ -304,6 +375,8 @@ export interface ICommand<
   createsBatchContext?: boolean;
   /** Only available when `VITE_PUBLIC_EXPERIMENTAL` is enabled. */
   experimental?: boolean;
+  /** The definition of a command that its module has written in EVML. */
+  definition?(module: Module): DefValue;
 }
 
 /** Lazy loader: () => Promise<ICommand>. Resolved on first use. */
@@ -355,12 +428,15 @@ export type CommandImportMap = Record<string, CommandImportEntry>;
 export type HelperArgDefEntry = {
   name: string;
   type: string | string[];
+  fractional?: boolean;
   optional?: boolean;
   rest?: boolean;
   /** Only fillable by name (`name:value`), never positionally. */
   namedOnly?: boolean;
   /** Human-readable description for documentation. */
   description?: string;
+  /** How a parameter of a definition is written: `fee!: uint256 = 1`. */
+  written?: string;
 };
 
 /** Entry in a helper import map: lazy loader + optional metadata. */
@@ -382,6 +458,11 @@ export type HelperImportEntry = {
   batchable?: boolean;
   /** The definition's `switchesChain` flag (only recorded when true). */
   switchesChain?: boolean;
+  /** It is written in EVML. */
+  evml?: boolean;
+  /** The definition's `countsOwnArgs` flag (only on the on-chain face, and
+   *  only recorded when true). */
+  countsOwnArgs?: boolean;
 };
 
 /** Map of name -> helper import entry (loader + return type). */

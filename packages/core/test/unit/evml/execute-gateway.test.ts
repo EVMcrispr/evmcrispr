@@ -2,7 +2,7 @@ import { afterEach, expect as bunExpect, describe, it } from "bun:test";
 import type { Module, TransactionAction } from "@evmcrispr/sdk";
 import {
   chainGateway,
-  readWords,
+  readPhrase,
   registerChains,
   silentReport,
 } from "@evmcrispr/sdk/host";
@@ -124,7 +124,7 @@ function makeCtx(
       }) as any,
     report: {
       ...silentReport,
-      warn: (text) => logs.push(readWords(text, {} as Module) as string),
+      warn: (text) => logs.push(readPhrase(text, {} as Module) as string),
     },
     next: async () => undefined,
   };
@@ -621,7 +621,9 @@ describe("evml > execute > gateway pricing", () => {
     (ctx.walletClient as any).switchChain = async () => {};
     (ctx.walletClient as any).waitForCallsStatus = async () => ({
       status: "success",
-      receipts: [{ transactionHash: HASH, blockNumber: 1n, logs: [] }],
+      receipts: [
+        { status: "success", transactionHash: HASH, blockNumber: 1n, logs: [] },
+      ],
     });
     await handlers.batched(batch(undefined), ctx);
     expect(calls).to.have.lengthOf(1);

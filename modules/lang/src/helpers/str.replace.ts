@@ -1,15 +1,12 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
-import { lensedDataOperand } from "@evmcrispr/sdk/onchain";
-import {
-  chainArgWithLens,
-  replaceParam,
-  requireBytesLike,
-} from "@evmcrispr/sdk/onchain/compiler";
+import { defineHelper, ErrorException, text } from "@evmcrispr/sdk";
+import { liveRead } from "@evmcrispr/sdk/onchain";
+import { replaceParam } from "@evmcrispr/sdk/onchain/compiler";
 import type Lang from "..";
-import { stringArg } from "../utils/onchain";
+import { byteSource, stringArg } from "../utils/onchain";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "str.replace",
+  inTitles: true,
   description:
     "Replace all occurrences of a substring (every non-overlapping left-to-right match).",
   compileDescription:
@@ -18,6 +15,7 @@ export default defineHelper<Lang>({
   args: [
     {
       name: "s",
+      compileType: ["string", "bytes"],
       type: "string",
       description: "Source string",
     },
@@ -28,13 +26,20 @@ export default defineHelper<Lang>({
     },
     { name: "replacement", type: "string", description: "Replacement text" },
   ],
-  async run(_, { s, old, replacement }) {
+  async run(
+    _: Lang,
+    {
+      s: { value: s },
+      old: { value: old },
+      replacement: { value: replacement },
+    },
+  ) {
     if (String(old).length === 0) {
       throw new ErrorException(
         "@str.replace needle must be a non-empty string",
       );
     }
-    return String(s).replaceAll(String(old), () => String(replacement));
+    return text(String(s).replaceAll(String(old), () => String(replacement)));
   },
   compile: async (ctx, node) => {
     if (node.args.length !== 3) {
@@ -42,8 +47,7 @@ export default defineHelper<Lang>({
         '@str.replace! expects (call old new), e.g. @str.replace!($pool::name() "LP" "Pool")',
       );
     }
-    const arg = await chainArgWithLens(ctx, "str.replace!", node.args[0]);
-    requireBytesLike(arg, "str.replace!");
+    const source = await byteSource(ctx, "str.replace!", node.args[0]);
     const { part: old, text: oldText } = await stringArg(
       ctx,
       node.args[1],
@@ -61,10 +65,6 @@ export default defineHelper<Lang>({
       "str.replace!",
       "replacement",
     );
-    return {
-      kind: "call",
-      param: replaceParam(ctx, lensedDataOperand(ctx, arg), old, replacement),
-      cat: "String",
-    };
+    return liveRead(replaceParam(ctx, source, old, replacement), "string");
   },
 });

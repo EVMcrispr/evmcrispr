@@ -51,7 +51,7 @@
   ],
   "scripts": {
     "prebuild": "bun scripts/bundle-docs.ts",
-    "build": "evmcrispr-build --bundle src/bin.ts",
+    "build": "evmcrispr-build --bundle --splitting src/bin.ts src/tools/*.ts src/lib/*.ts",
     "postbuild": "bun scripts/fix-shebang.ts",
     "test:unit": "bun test --timeout 30000",
     "type-check": "tsc --noEmit",

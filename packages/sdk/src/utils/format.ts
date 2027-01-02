@@ -3,6 +3,7 @@ import { formatUnits, parseAbiItem, zeroAddress } from "viem";
 import type { Module } from "../Module";
 import type { ProgressAmount } from "../types";
 import { viemChainById } from "./chains";
+import { displayAddress } from "./value";
 
 const decimalsAbi = parseAbiItem("function decimals() view returns (uint8)");
 const symbolAbi = parseAbiItem("function symbol() view returns (string)");
@@ -16,7 +17,8 @@ export function chainLabel(chainId: number): string {
 }
 
 /** Short form of an address for messages (e.g. "0x4f4F...9e75"). */
-export function truncateAddress(addr: string): string {
+export function truncateAddress(value: string): string {
+  const addr = displayAddress(value);
   return `${addr.slice(0, 6)}...${addr.slice(-4)}`;
 }
 

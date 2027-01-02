@@ -6,9 +6,10 @@ import {
   fetchFile,
   fetchSource,
   isSourceUrl,
+  phrase,
   type Report,
   type SourceLanguage,
-  words,
+  webLink,
 } from "@evmcrispr/sdk";
 import type { CompileOptions } from "./solc";
 import {
@@ -18,6 +19,7 @@ import {
   pinnedReleases,
   selectContract,
   selectVersion,
+  solidityImports,
 } from "./solc";
 import { SOLC_SHA256 } from "./solcHashes";
 
@@ -67,9 +69,13 @@ export function fetchReleaseList(): Promise<ReleaseList> {
     const releases: Record<string, string> = {};
     for (const [version, file] of Object.entries(raw.releases)) {
       // "soljson-v0.8.26+commit.8a97fa7a.js" → "0.8.26+commit.8a97fa7a"
-      const m = file.match(/^soljson-v(.+)\.js$/);
-      if (m) releases[version] = m[1];
+      const m = /^soljson-v((\d+\.\d+\.\d+)\+commit\.[0-9a-f]+)\.js$/.exec(
+        file,
+      );
+      if (m && m[2] === version) releases[version] = m[1];
     }
+    if (!Object.keys(releases).length)
+      throw new ErrorException("@solidity: invalid solc release list");
     return { releases };
   })();
   // A failure is not kept: the next compile asks again.
@@ -109,7 +115,10 @@ async function instantiateInProcess(src: string): Promise<CompileFn> {
  * thread, and compiling there would freeze the UI anyway. The worker is
  * kept alive per compiler version (instantiation is the expensive part).
  */
-function instantiateInWorker(src: string): Promise<CompileFn> {
+export function instantiateInWorker(
+  src: string,
+  discard: () => void,
+): Promise<CompileFn> {
   const workerSource = `
     let compile = null;
     self.onmessage = (e) => {
@@ -133,27 +142,51 @@ function instantiateInWorker(src: string): Promise<CompileFn> {
   const url = URL.createObjectURL(
     new Blob([workerSource], { type: "text/javascript" }),
   );
-  const worker = new Worker(url);
-  URL.revokeObjectURL(url);
+  let worker: Worker;
+  try {
+    worker = new Worker(url);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 
   let nextId = 0;
   const pending = new Map<
     number,
     { resolve: (out: string | undefined) => void; reject: (e: Error) => void }
   >();
+  // A startup failure or a worker crash leaves every outstanding message
+  // unanswered. Retire this instance so a later compile can start afresh.
+  let failure: ErrorException | undefined;
+  const stop = (reason: string) => {
+    if (failure) return;
+    failure = new ErrorException(
+      `@solidity: compiler worker failed: ${reason}`,
+    );
+    discard();
+    worker.terminate();
+    for (const request of pending.values()) request.reject(failure);
+    pending.clear();
+  };
+  worker.onerror = (e) => stop(e.message || "could not run the compiler");
+  worker.onmessageerror = () => stop("could not read the compiler response");
   worker.onmessage = (e: MessageEvent) => {
     const { id, ok, out, error } = e.data;
     const p = pending.get(id);
     if (!p) return;
+    if (!ok) return stop(error);
     pending.delete(id);
-    if (ok) p.resolve(out);
-    else p.reject(new ErrorException(`@solidity: ${error}`));
+    p.resolve(out);
   };
   const post = (msg: Record<string, unknown>): Promise<string | undefined> =>
     new Promise((resolve, reject) => {
+      if (failure) return reject(failure);
       const id = nextId++;
       pending.set(id, { resolve, reject });
-      worker.postMessage({ ...msg, id });
+      try {
+        worker.postMessage({ ...msg, id });
+      } catch (error) {
+        stop(String(error));
+      }
     });
 
   return post({ type: "init", soljson: src }).then(
@@ -169,6 +202,10 @@ export function loadCompiler(
 ): Promise<CompileFn> {
   let cached = compilerCache.get(longVersion);
   if (!cached) {
+    const discard = () => {
+      if (compilerCache.get(longVersion) === cached)
+        compilerCache.delete(longVersion);
+    };
     cached = (async () => {
       const expected = SOLC_SHA256[longVersion];
       if (!expected) {
@@ -178,7 +215,9 @@ export function loadCompiler(
       }
       const download = downloadProgress(
         report,
-        words`Downloading solc ${longVersion.split("+")[0]}`,
+        phrase("Downloading solc $version", {
+          version: longVersion.split("+")[0],
+        }),
       );
       const bytes = await fetchFile(
         `${BINARIES_BASE}/soljson-v${longVersion}.js`,
@@ -199,19 +238,19 @@ export function loadCompiler(
       const isNode = typeof process !== "undefined" && !!process.versions?.node;
       const compile = isNode
         ? await instantiateInProcess(src)
-        : await instantiateInWorker(src);
+        : await instantiateInWorker(src, discard);
       return compile;
     })();
     compilerCache.set(longVersion, cached);
-    cached.catch(() => compilerCache.delete(longVersion));
+    cached.catch(discard);
   }
   return cached;
 }
 
-const SOLIDITY: SourceLanguage = {
+const SOLIDITY: SourceLanguage<typeof solidityImports> = {
   errorPrefix: "@solidity: ",
   link: "import",
-  statement: /import\s+[^;]*?["']([^"']+)["']/g,
+  statement: solidityImports,
   inlineHint:
     "flatten the contract, host it at a URL, or use version-pinned npm imports (@scope/pkg@x.y.z/File.sol)",
   examplePackage: "@scope/pkg",
@@ -219,8 +258,6 @@ const SOLIDITY: SourceLanguage = {
 
 /** Source unit name used for inline (non-URL) root sources. */
 export const INLINE_ROOT_NAME = "input.sol";
-
-const compileCache = new Map<string, Promise<CompileResult>>();
 
 interface SolcError {
   severity: string;
@@ -252,7 +289,8 @@ async function compileFresh(
     { name: rootName, source: rootSource },
     SOLIDITY,
     ctx,
-    (name) => ctx.report?.busy(words`Fetching ${words.url(name)}`),
+    (name) =>
+      ctx.report?.busy(phrase("Fetching $name", { name: webLink(name) })),
   );
 
   // 3. Compiler version.
@@ -279,7 +317,7 @@ async function compileFresh(
   // 4. Compile.
   const standardJson = buildStandardJson(sources, opts);
   const compile = await loadCompiler(longVersion, ctx.report);
-  ctx.report?.busy(words`Compiling with solc ${version}`);
+  ctx.report?.busy(phrase("Compiling with solc $version", { version }));
   const output = JSON.parse(await compile(standardJson)) as {
     errors?: SolcError[];
     contracts?: Record<string, Record<string, any>>;
@@ -320,6 +358,7 @@ export function compileCached(
   sourceArg: string,
   opts: CompileOptions,
   ctx: FetchContext,
+  compileCache = new Map<string, Promise<CompileResult>>(),
 ): Promise<CompileResult> {
   const key = compileCacheKey(sourceArg, opts);
   let cached = compileCache.get(key);

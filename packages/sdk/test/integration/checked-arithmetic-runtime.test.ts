@@ -22,6 +22,8 @@ import { guardAbiInteger } from "../../src/onchain/abi-guards";
 import { compileCheckedExpr, operandNode } from "../../src/onchain/compile";
 import { CORE_ABI, encodeResolve } from "../../src/onchain/core";
 import { rawParam, toWord } from "../../src/onchain/erc8211";
+import { kindOf, liveRead } from "../../src/onchain/live";
+import { isRuntimeValue } from "../../src/onchain/smart-types";
 import type { CompileCtx } from "../../src/onchain/types";
 import { type Node, NodeType } from "../../src/types";
 import {
@@ -59,23 +61,19 @@ afterAll(() => process?.kill());
 const op = (value: string): Node =>
   ({ type: NodeType.Bareword, value }) as Node;
 const live = (value: bigint, signed = value < 0n): Node =>
-  operandNode({
-    kind: "call",
-    cat: signed ? "Int" : "Uint",
-    param: rawParam(toWord(value)),
-  });
+  operandNode(liveRead(rawParam(toWord(value)), signed ? "int256" : "uint256"));
 async function resolve(
   nodes: Node[],
   mode: "trunc" | "floor" | "ceil" = "trunc",
 ): Promise<bigint> {
   const operand = await compileCheckedExpr(ctx, nodes, mode);
-  if (operand.kind !== "call") throw new Error("Expected a live expression");
+  if (!isRuntimeValue(operand)) throw new Error("Expected a live expression");
   const response = await client.call({
     to: ctx.core,
     data: encodeResolve(operand.param),
   });
   return decodeAbiParameters(
-    [{ type: operand.cat === "Int" ? "int256" : "uint256" }],
+    [{ type: kindOf(operand) === "Int" ? "int256" : "uint256" }],
     response.data as Hex,
   )[0] as bigint;
 }
@@ -473,12 +471,7 @@ describe("modular inverse real-EVM parity", () => {
       const nodes = [live(a), op("^"), live(e), op("%"), live(m)];
       for (const mode of ["trunc", "floor", "ceil"] as const)
         expect(await resolve(nodes, mode)).toBe(expected);
-      const constant = (value: bigint) =>
-        operandNode({
-          kind: "const",
-          cat: value < 0n ? "Int" : "Uint",
-          value: Num(value),
-        });
+      const constant = (value: bigint) => operandNode(Num(value));
       const folded = await compileCheckedExpr(ctx, [
         constant(a),
         op("^"),
@@ -486,7 +479,7 @@ describe("modular inverse real-EVM parity", () => {
         op("%"),
         constant(m),
       ]);
-      expect(folded.kind === "const" && (folded.value as Num).toBigInt()).toBe(
+      expect(!isRuntimeValue(folded) && (folded as Num).toBigInt()).toBe(
         expected,
       );
       expect(
@@ -511,8 +504,8 @@ describe("modular inverse real-EVM parity", () => {
           live(11n),
         ];
         const result = await compileCheckedExpr(ctx, nodes);
-        if (result.kind !== "call") throw new Error("Expected call");
-        expect(result.cat).toBe(baseSigned ? "Int" : "Uint");
+        if (!isRuntimeValue(result)) throw new Error("Expected call");
+        expect(kindOf(result)).toBe(baseSigned ? "Int" : "Uint");
         const [, data] = decodeAbiParameters(
           [{ type: "address" }, { type: "bytes" }],
           result.param.paramData,

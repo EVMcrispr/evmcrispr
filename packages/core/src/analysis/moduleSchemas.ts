@@ -90,6 +90,12 @@ export class ModuleSchemaProvider {
     return !!this.#modules.get(name)?.opaque;
   }
 
+  /** Whether a module is written in EVML: its arguments are values given to a
+   *  definition, whose use the script does not show. */
+  isSynthetic(name: string): boolean {
+    return !!this.#modules.get(name)?.synthetic;
+  }
+
   /** Register a script-derived module schema (inline `module` blocks and
    *  `--from` placeholders). Never overwrites a real loaded schema; returns
    *  false when the name is already taken by one. Synthetic/opaque entries
@@ -195,6 +201,43 @@ export class ModuleSchemaProvider {
     const mod = this.#modules.get(moduleName);
     if (!mod || !(name in mod.helpers)) return undefined;
     return mod.helperArgDefs?.[name];
+  }
+
+  /** Whether an on-chain helper checks the number of its arguments itself. */
+  countsOwnArgs(moduleName: string, name: string): boolean {
+    return !!this.#modules.get(moduleName)?.helperCountsOwnArgs?.[name];
+  }
+
+  /** How the two faces of a helper differ (`facesDiffer`), if they do. */
+  async getFacesDiffer(
+    moduleName: string,
+    name: string,
+  ): Promise<string | undefined> {
+    const loader = this.#modules.get(moduleName)?.helpers[name];
+    if (!loader) return undefined;
+    try {
+      const fn = await resolveHelper(loader);
+      return (fn as { facesDiffer?: string }).facesDiffer;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Whether the title of a box may use a helper; undefined when that is not
+   *  known here, as with those written in EVML. */
+  async inTitles(
+    moduleName: string,
+    name: string,
+  ): Promise<boolean | undefined> {
+    const loader = this.#modules.get(moduleName)?.helpers[name];
+    if (!loader) return undefined;
+    try {
+      const fn = await resolveHelper(loader);
+      // One made by a definition of the script has no schema of errors.
+      return fn.definition || !fn.errors ? undefined : fn.inTitles === true;
+    } catch {
+      return undefined;
+    }
   }
 
   /** Resolve a helper's `batchable` flag. Registry metadata first (codegen

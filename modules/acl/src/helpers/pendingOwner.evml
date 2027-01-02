@@ -1,0 +1,6 @@
+def module acl (
+  # Pending owner of an Ownable2Step contract (the zero address when no transfer is in progress).
+  def @pendingOwner! [
+    contract!: address    # Ownable2Step contract address
+  ] address $contract!::{pendingOwner()(address)}
+)

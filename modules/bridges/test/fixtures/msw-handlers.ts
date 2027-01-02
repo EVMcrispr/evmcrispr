@@ -10,12 +10,14 @@ import { HttpResponse, http } from "@evmcrispr/test-utils/msw/server";
 export const ACROSS_MOCK_FEE_DIVISOR = 1000n;
 
 export const acrossState = {
+  quote: {} as Record<string, unknown>,
   /** Deposit statuses keyed by depositId. */
   statuses: {} as Record<string, string>,
   /** Refund transactions keyed by depositId. */
   refunds: {} as Record<string, string>,
   requests: [] as Record<string, string>[],
   reset() {
+    this.quote = {};
     this.statuses = {};
     this.refunds = {};
     this.requests = [];
@@ -60,7 +62,7 @@ export const bridgeServiceHandlers = [
 
     const amount = BigInt(params.amount ?? "0");
     const fee = amount / ACROSS_MOCK_FEE_DIVISOR;
-    const timestamp = 1_700_000_000;
+    const timestamp = Math.floor(Date.now() / 1000);
 
     return HttpResponse.json({
       totalRelayFee: { pct: "1000000000000000", total: fee.toString() },
@@ -70,6 +72,7 @@ export const bridgeServiceHandlers = [
       exclusivityDeadline: "0",
       outputToken: params.outputToken,
       outputAmount: (amount - fee).toString(),
+      ...acrossState.quote,
     });
   }),
 

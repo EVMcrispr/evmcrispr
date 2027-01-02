@@ -1,7 +1,5 @@
-import { defineHelper } from "@evmcrispr/sdk";
-import { staticCallParam } from "@evmcrispr/sdk/onchain";
-import { encodeFunctionData } from "viem";
-import type Semaphore from "..";
+import { dataOf } from "@evmcrispr/sdk";
+import { defineValueHelper, read } from "@evmcrispr/sdk/onchain";
 import { parseProofJson } from "../utils/proof";
 import {
   parseGroupId,
@@ -9,12 +7,12 @@ import {
   SEMAPHORE_ABI,
 } from "../utils/semaphore";
 
-export default defineHelper<Semaphore>({
+export default defineValueHelper({
   name: "verify",
   description:
     "Check a Semaphore membership proof against a group with the contract's view verifier: no transaction and no nullifier recording.",
   compileDescription:
-    "The proof and group id are taken as constants; validity is judged against the group's state when the assertion runs, so a root rotation flips the answer.",
+    "The proof JSON must be known when the script is built. The group id and state may both be read when the assertion runs.",
   returnType: "bool",
   batchable: false,
   args: [
@@ -25,77 +23,21 @@ export default defineHelper<Semaphore>({
     },
     { name: "group", type: "number", description: "Group id" },
   ],
-  async run(module, { proof, group }) {
+  fixed: ["proof"],
+  resolve: { group: (value) => parseGroupId(value) },
+  value: async ({ proof, group }, module) => {
     const { address } = await requireSemaphore(module);
-    const parsed = parseProofJson(proof);
-    const client = await module.getClient();
-    const valid = (await client.readContract({
-      address,
-      abi: SEMAPHORE_ABI,
-      functionName: "verifyProof",
-      args: [
-        parseGroupId(group),
-        {
-          merkleTreeDepth: parsed.merkleTreeDepth,
-          merkleTreeRoot: parsed.merkleTreeRoot,
-          nullifier: parsed.nullifier,
-          message: parsed.message,
-          scope: parsed.scope,
-          points: parsed.points as [
-            bigint,
-            bigint,
-            bigint,
-            bigint,
-            bigint,
-            bigint,
-            bigint,
-            bigint,
-          ],
-        },
-      ],
-    })) as boolean;
-    return valid;
-  },
-  // The proof tuple is all value types, so the whole call is one flat
-  // literal staticcall; only the verdict is read at judgement.
-  compile: async (ctx, node) => {
-    const { address } = await requireSemaphore(ctx.module);
-    const proof = parseProofJson(
-      String(await ctx.interpreters.interpretNode(node.args[0])),
-    );
-    const group = parseGroupId(
-      await ctx.interpreters.interpretNode(node.args[1]),
-    );
-    return {
-      kind: "call",
-      param: staticCallParam(
-        address,
-        encodeFunctionData({
-          abi: SEMAPHORE_ABI,
-          functionName: "verifyProof",
-          args: [
-            group,
-            {
-              merkleTreeDepth: proof.merkleTreeDepth,
-              merkleTreeRoot: proof.merkleTreeRoot,
-              nullifier: proof.nullifier,
-              message: proof.message,
-              scope: proof.scope,
-              points: proof.points as [
-                bigint,
-                bigint,
-                bigint,
-                bigint,
-                bigint,
-                bigint,
-                bigint,
-                bigint,
-              ],
-            },
-          ],
-        }),
-      ),
-      cat: "Bool",
-    };
+    const p = parseProofJson(proof.value);
+    return read(address, SEMAPHORE_ABI, "verifyProof", [
+      group,
+      dataOf([
+        p.merkleTreeDepth,
+        p.merkleTreeRoot,
+        p.nullifier,
+        p.message,
+        p.scope,
+        p.points,
+      ]),
+    ]);
   },
 });

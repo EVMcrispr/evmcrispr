@@ -15,14 +15,16 @@ import {
 
 const MAX_SOURCES = 200;
 
+type Statement = RegExp | ((source: string) => Iterable<string>);
+
 /** How a language names the other files a source needs. */
-export interface SourceLanguage {
+export interface SourceLanguage<S extends Statement = RegExp> {
   /** What an error starts with, e.g. `"@solidity: "`. */
   errorPrefix: string;
   /** What its statement is called. */
   link: "import" | "include";
-  /** Finds each statement (global), with the path as its first group. */
-  statement: RegExp;
+  /** Finds each path, by a global pattern's first group or a language reader. */
+  statement: S;
   /** What to do about a relative path in a source that is at no URL. */
   inlineHint: string;
   /** The package an error gives as its example when the path names none. */
@@ -33,7 +35,10 @@ export const isSourceUrl = (source: string): boolean =>
   /^(https?|ipfs):\/\//.test(source);
 
 /** `path` without its `.` and `..` segments. */
-function normalizeSegments(path: string, lang: SourceLanguage): string {
+function normalizeSegments(
+  path: string,
+  lang: SourceLanguage<Statement>,
+): string {
   const out: string[] = [];
   for (const segment of path.split("/")) {
     if (segment === "" || segment === ".") continue;
@@ -50,7 +55,7 @@ function normalizeSegments(path: string, lang: SourceLanguage): string {
 export function resolveSource(
   path: string,
   from: string,
-  lang: SourceLanguage,
+  lang: SourceLanguage<Statement>,
 ): string {
   if (isSourceUrl(path)) return path;
   // npm-style: @scope/pkg@x.y.z/path/File.sol
@@ -75,7 +80,7 @@ export const fetchSource = async (
 
 async function fetchPackaged(
   name: string,
-  lang: SourceLanguage,
+  lang: SourceLanguage<Statement>,
 ): Promise<string> {
   // An exact version is immutable, so what is fetched can be verified.
   const spec = parseNpmFileSpec(name);
@@ -95,18 +100,23 @@ async function fetchPackaged(
   }
 }
 
+function* sourcePaths(source: string, statement: Statement) {
+  if (typeof statement === "function") yield* statement(source);
+  else for (const [, path] of source.matchAll(statement)) yield path;
+}
+
 /** The root and every source it reaches, by name. `onFetch` is told of each
  *  one before it is fetched, with how many there are by then. */
 export async function collectSources(
   root: { name: string; source: string },
-  lang: SourceLanguage,
+  lang: SourceLanguage<Statement>,
   ctx: FetchContext,
   onFetch?: (name: string, done: number) => void,
 ): Promise<Record<string, string>> {
   const sources = new Map([[root.name, root.source]]);
   // A map is walked in order, with what is added on the way.
   for (const [from, source] of sources) {
-    for (const [, path] of source.matchAll(lang.statement)) {
+    for (const path of sourcePaths(source, lang.statement)) {
       const name = resolveSource(path, from, lang);
       if (sources.has(name)) continue;
       if (sources.size >= MAX_SOURCES)

@@ -1,4 +1,4 @@
-import type { Address } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 
 /**
  * An intermediate app object that contains raw properties

@@ -44,6 +44,10 @@ lending:supply 100e18 0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d --using Spark
 
 <!-- HAND-WRITTEN -->
 
+Choose an amount below the largest `uint256`. Compound v3 interprets
+that value as a request to repay the entire debt in the base token.
+Use `lending:repay max` for that operation.
+
 ## Compound v3 semantics
 
 A Compound v3 (Comet) market revolves around a single base asset (e.g. USDC).

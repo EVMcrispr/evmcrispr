@@ -1,4 +1,9 @@
-import type { Action, PlainCall, Stage } from "@evmcrispr/sdk";
+import type {
+  Action,
+  PlainCall,
+  Stage,
+  TransactionAction,
+} from "@evmcrispr/sdk";
 import type { Address, Hex, PublicClient } from "viem";
 
 /** Options collected by `propose` and handed to the adapter. */
@@ -34,31 +39,34 @@ export interface GovernanceAdapter {
     plugin: Address,
     actions: PlainCall[],
     opts: ProposeOpts,
-  ): Action[];
+  ): TransactionAction[];
   /** Absent for a plugin whose proposals are not followed. */
   readProposal?: ProposalReader;
   /** Its proposals execute in the call that creates them. */
   immediate?: boolean;
   buildVote?(
     plugin: Address,
-    proposalId: bigint | import("@evmcrispr/sdk/onchain").RuntimeValue,
+    proposalId: bigint | import("@evmcrispr/sdk/onchain").Live,
     option: number,
-    tryEarlyExecution: boolean | import("@evmcrispr/sdk/onchain").RuntimeValue,
+    tryEarlyExecution: boolean | import("@evmcrispr/sdk/onchain").Live,
   ): Action[];
   buildApprove?(
     plugin: Address,
-    proposalId: bigint | import("@evmcrispr/sdk/onchain").RuntimeValue,
-    tryExecution: boolean | import("@evmcrispr/sdk/onchain").RuntimeValue,
+    proposalId: bigint | import("@evmcrispr/sdk/onchain").Live,
+    tryExecution: boolean | import("@evmcrispr/sdk/onchain").Live,
   ): Action[];
   buildExecute?(
     plugin: Address,
-    proposalId: bigint | import("@evmcrispr/sdk/onchain").RuntimeValue,
+    proposalId: bigint | import("@evmcrispr/sdk/onchain").Live,
   ): Action[];
 }
 
-export const VOTE_OPTIONS: Record<string, number> = {
-  none: 0,
-  abstain: 1,
-  yes: 2,
-  no: 3,
-};
+export const VOTE_OPTIONS: Record<string, number> = Object.assign(
+  Object.create(null),
+  {
+    none: 0,
+    abstain: 1,
+    yes: 2,
+    no: 3,
+  },
+);

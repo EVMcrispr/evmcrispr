@@ -1,11 +1,18 @@
-import { defineCommand, fieldItem, words } from "@evmcrispr/sdk";
+import {
+  defineCommand,
+  fieldItem,
+  phrase,
+  tokenAmount,
+  unwrap,
+} from "@evmcrispr/sdk";
 import { parseAmountOrMax } from "@evmcrispr/sdk/onchain";
+import { maxUint256 } from "viem";
 import type Lending from "..";
 import { resolveAdapter } from "../adapters/registry";
-import { rejectNative } from "../utils/amounts";
+import { explicitAmount, rejectNative } from "../utils/amounts";
 import { withApproval } from "../utils/plan";
 
-export default defineCommand<Lending>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "repay",
   primaryCall: -1,
@@ -37,6 +44,7 @@ export default defineCommand<Lending>({
       name: "on-behalf-of",
       type: "address",
       runtime: true,
+      snapshot: true,
       description:
         "Account whose debt is repaid (defaults to the connected account; not combinable with `max`)",
     },
@@ -49,13 +57,21 @@ export default defineCommand<Lending>({
   completions: {
     amount: () => [fieldItem("max")],
   },
-  async run(module, { amount, token }, { opts, report }) {
+  async run(
+    module: Lending,
+    { amount, token: { value: token } },
+    { opts, report },
+  ) {
     rejectNative(token);
-    const parsed = parseAmountOrMax(amount, module);
+    // Both pools interpret the all-ones word as full repayment. An
+    // explicit approval of that word would remain unlimited after the pull.
+    const raw = parseAmountOrMax(amount, module);
+    const parsed =
+      raw === maxUint256 || raw === "max" ? "max" : explicitAmount(module, raw);
     const chainId = await module.getChainId();
     const from = await module.getSender();
-    const onBehalfOf = opts["on-behalf-of"] ?? from;
-    const adapter = await resolveAdapter(module, opts.using);
+    const onBehalfOf = unwrap(opts["on-behalf-of"]) ?? from;
+    const adapter = await resolveAdapter(module, opts.using?.toString());
     const plan = await adapter.buildRepay(module, {
       chainId,
       token,
@@ -65,7 +81,12 @@ export default defineCommand<Lending>({
       to: from,
     });
     return report
-      .task(words`Repay ${words.amount(token, parsed)} to ${adapter.name}`)
+      .task(
+        phrase("Repay $amount to $protocol", {
+          amount: tokenAmount(token, parsed),
+          protocol: adapter.name,
+        }),
+      )
       .send("repay", await withApproval(module, plan, token, from, opts), {
         noun: "repayment",
       });

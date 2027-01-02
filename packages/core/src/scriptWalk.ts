@@ -1,5 +1,4 @@
 import type {
-  BarewordNode,
   BlockExpressionNode,
   CommandExpressionNode,
   DestructurePatternNode,
@@ -12,11 +11,15 @@ import {
   BindingsManager,
   BindingsSpace,
   chainIdForName,
-  isNum,
+  chainNames,
   NodeType,
+  parseConfigVarName,
   parseImportList,
   registeredChain,
   resolveChain,
+  resolveChainNode,
+  text,
+  trackChainAssignment,
 } from "@evmcrispr/sdk";
 import type {
   CompletionContext,
@@ -25,8 +28,6 @@ import type {
   HelperResolver,
   ModuleBinding,
   NoNullableBinding,
-  NumericLiteralNode,
-  StringLiteralNode,
 } from "@evmcrispr/sdk/host";
 import {
   defaultTransport,
@@ -34,11 +35,11 @@ import {
   resolveCommand,
   sliceNodeText,
 } from "@evmcrispr/sdk/host";
-import type { Chain, PublicClient, Transport } from "viem";
+import type { PublicClient, Transport } from "viem";
 import { createPublicClient, http } from "viem";
-import * as viemChains from "viem/chains";
 import { mainnet } from "viem/chains";
 
+import { isLoadCommand, loadedAs } from "./astWalk";
 import { type EvmlAST, enclosingBlock } from "./EvmlAST";
 import { createInterpreter, type InterpretCtx } from "./interpreter";
 import { parseScript } from "./parsers/script";
@@ -49,64 +50,6 @@ const { MODULE, USER } = BindingsSpace;
 // Chain resolution for `switch` commands
 // ---------------------------------------------------------------------------
 
-const nameToChainId: Record<string, number> = Object.entries(viemChains).reduce(
-  (acc, [name, chain]) => {
-    acc[name] = (chain as Chain).id;
-    return acc;
-  },
-  {} as Record<string, number>,
-);
-
-function chainIdFromStaticValue(raw: unknown): number | undefined {
-  if (raw === null || raw === undefined) return undefined;
-  if (isNum(raw)) {
-    const n = Number(String(raw));
-    if (Number.isInteger(n) && n > 0) return n;
-  }
-  if (typeof raw === "string") {
-    const n = Number(raw);
-    if (Number.isInteger(n) && n > 0) return n;
-    return chainIdForName(raw);
-  }
-  return undefined;
-}
-
-/** Rhs literals we reuse for `$var` lookups when pre-warming `switch`. */
-function extractLiteralSetRhs(node: Node): string | number | undefined {
-  switch (node.type) {
-    case NodeType.Bareword:
-      return (node as BarewordNode).value;
-    case NodeType.StringLiteral:
-      return (node as StringLiteralNode).value;
-    case NodeType.NumberLiteral: {
-      const nl = node as NumericLiteralNode;
-      if (nl.power != null || (nl.timeUnit != null && nl.timeUnit !== "s")) {
-        return undefined;
-      }
-      const v = Number(String(nl.value));
-      return Number.isInteger(v) && v > 0 ? v : undefined;
-    }
-    default:
-      return undefined;
-  }
-}
-
-/** Record literal `std:set $name <rhs>` for static chain prep. */
-function tryApplyLiteralStdSet(
-  bindings: BindingsManager,
-  c: CommandExpressionNode,
-): void {
-  if ((c.module ?? "std") !== "std" || c.name !== "set") return;
-  const lhs = c.args[0];
-  const rhs = c.args[1];
-  if (!lhs || lhs.type !== NodeType.VariableIdentifier) return;
-  if (!rhs) return;
-  const lit = extractLiteralSetRhs(rhs);
-  if (lit === undefined) return;
-  const bindingValue: string = typeof lit === "number" ? String(lit) : lit;
-  bindings.setBinding(lhs.value, bindingValue, USER, false, undefined, true);
-}
-
 /** Resolve a `switch` command's argument to a chain ID, or return undefined.
  *  Honors USER bindings produced by preceding literal `std:set` commands when
  *  the argument is `$variable`.
@@ -115,18 +58,22 @@ export function resolveSwitchChainId(
   commandNode: CommandExpressionNode,
   bindings: BindingsManager,
 ): number | undefined {
-  if (commandNode.name !== "switch") return undefined;
+  if (commandNode.name !== "switch" || (commandNode.module ?? "std") !== "std")
+    return undefined;
   return resolveChainNode(commandNode.args[0], bindings);
 }
 
-/** The chain a `sim:fork --on <chain>` names, or undefined. The command
- *  is recognized by its qualified name; a renamed import is not followed. */
+/** The chain a `sim:fork --on <chain>` names, including a renamed import. */
 export function resolveForkChainId(
   commandNode: CommandExpressionNode,
   bindings: BindingsManager,
 ): number | undefined {
-  if (commandNode.module !== "sim" || commandNode.name !== "fork")
-    return undefined;
+  const imported =
+    !commandNode.module &&
+    bindings.getBindingValue(commandNode.name, BindingsSpace.IMPORT);
+  const target =
+    imported && imported.kind === "command" ? imported : commandNode;
+  if (target.module !== "sim" || target.name !== "fork") return undefined;
   return resolveChainNode(
     commandNode.opts.find((o) => o.name === "on")?.value,
     bindings,
@@ -136,31 +83,6 @@ export function resolveForkChainId(
 /** Whether a `switch` has a block: its change ends with the block. */
 function hasBlock(commandNode: CommandExpressionNode): boolean {
   return commandNode.args.some((a) => a.type === NodeType.BlockExpression);
-}
-
-function resolveChainNode(
-  argNode: Node | undefined,
-  bindings: BindingsManager,
-): number | undefined {
-  if (!argNode || argNode.type === NodeType.BlockExpression) return undefined;
-
-  if (argNode.type === NodeType.VariableIdentifier) {
-    const key = argNode.value;
-    const bound =
-      bindings.getBindingValue(key, USER) ??
-      (key.startsWith("$")
-        ? undefined
-        : bindings.getBindingValue(`$${key}`, USER));
-    return chainIdFromStaticValue(bound);
-  }
-
-  const raw = argNode.value;
-  if (raw == null) return undefined;
-
-  const asNumber = Number(raw);
-  if (Number.isInteger(asNumber) && asNumber > 0) return asNumber;
-  if (typeof raw === "string") return nameToChainId[raw];
-  return undefined;
 }
 
 /** Walk `EvmlAST.getAllCommandsUntilLine` order: apply literal `set`s,
@@ -180,7 +102,8 @@ export function collectPreparedSwitchTargets(
   let leadingSwitchChainId: number | undefined;
 
   for (const c of allCommands) {
-    tryApplyLiteralStdSet(bindings, c);
+    applyLoadImports(c, bindings);
+    trackChainAssignment(c, bindings);
 
     // Only a bare switch moves the script: a block-form one puts the
     // chain back, so the script still starts where it would without it.
@@ -215,10 +138,9 @@ export function switchArgForChainId(chainId: number): string {
   // several export aliases.
   const declared = registeredChain(chainId);
   if (declared) return declared.key;
-  const aliases: string[] = [];
-  for (const [exportName, id] of Object.entries(nameToChainId)) {
-    if (id === chainId) aliases.push(exportName);
-  }
+  const aliases = chainNames().filter(
+    (name) => chainIdForName(name) === chainId,
+  );
   if (aliases.length === 0) return String(chainId);
   aliases.sort((a, b) => {
     const d = a.length - b.length;
@@ -297,36 +219,6 @@ export async function resolveCommandNode(
   return resolveCommand(commandOrLoader);
 }
 
-/** Parse a script's `load` lines and return its import map: bound name
- *  (`@name` for helpers/constants, bare `name` for commands) → the module
- *  export it is frozen to. Shape errors are skipped (the analyzer reports
- *  them). Used by hover/signature, which don't run a full walk. */
-export function collectScriptImports(
-  script: string,
-): Map<string, { module: string; name: string }> {
-  const imports = new Map<string, { module: string; name: string }>();
-  let commands: CommandExpressionNode[];
-  try {
-    const { ast } = parseScript(script);
-    commands = ast.getAllCommandsUntilLine(Number.POSITIVE_INFINITY);
-  } catch {
-    return imports;
-  }
-  for (const c of commands) {
-    if ((c.module ?? "std") !== "std" || c.name !== "load") continue;
-    const moduleName = c.args[0]?.value as string | undefined;
-    const listNode = c.args[1];
-    if (!moduleName || listNode?.type !== NodeType.ArrayExpression) continue;
-    const { entries } = parseImportList(listNode as any);
-    for (const entry of entries) {
-      const key =
-        entry.kind === "command" ? entry.boundName : `@${entry.boundName}`;
-      imports.set(key, { module: moduleName, name: entry.sourceName });
-    }
-  }
-  return imports;
-}
-
 /** Record the IMPORT bindings a `load <mod> [imports]` line establishes.
  *  Best-effort mirror of the runtime `load` command: shape errors and
  *  unknown exports are skipped (the analyzer reports them), collisions
@@ -335,8 +227,8 @@ export function applyLoadImports(
   c: CommandExpressionNode,
   bindings: BindingsManager,
 ): void {
-  if ((c.module ?? "std") !== "std" || c.name !== "load") return;
-  const moduleName = c.args[0]?.value as string | undefined;
+  if (!isLoadCommand(c)) return;
+  const moduleName = loadedAs(c.args[0]?.value);
   const listNode = c.args[1];
   if (!moduleName || listNode?.type !== NodeType.ArrayExpression) return;
 
@@ -462,9 +354,8 @@ export function leaveSwitchScopes(state: WalkChainState, line: number): void {
 /** If `c` is a `switch <chain>` we can resolve, mutate `state` in place
  *  to point at the new chain. The `chainId` always advances (it comes
  *  from the parser and is what helpers like `@token(DAI)` key off of,
- *  even without RPC). The `client` only swaps when viem knows the
- *  chain — for unknown chains we keep the previous client so calls
- *  that *do* need RPC degrade gracefully instead of hard-failing. */
+ *  even without RPC). An unknown chain has no client: never send its
+ *  reads to the network we just left. */
 export function applySwitch(
   state: WalkChainState,
   c: CommandExpressionNode,
@@ -498,10 +389,7 @@ export function applySwitch(
   state.chainId = switchedChainId;
   // Offline, the walk has no client and a `switch` gives it none.
   if (state.offline) return;
-  const newClient = clientForChain(switchedChainId, state.transports);
-  if (newClient) {
-    state.client = newClient;
-  }
+  state.client = clientForChain(switchedChainId, state.transports);
 }
 
 /**
@@ -537,18 +425,19 @@ export function createNodeResolver(
     onError: "undefined",
     resolveHelper: async (h, interpreters) => {
       if (!resolveHelper) return undefined;
-      // The unified interpreter only invokes us with a synthetic
-      // HelperFunctionNode whose args are pre-resolved StringLiteral nodes
-      // (see `interpretHelperFunction` in ./interpreter). Read those values
-      // back via the passthrough interpreter and forward to the legacy
-      // HelperResolver. Pure helpers like `@num` don't need a client; we
-      // pass `undefined` so they can still run during prewarm. Helpers
-      // that do need a client will throw inside their `run` (when they
-      // call `getClient()`) and we swallow it via `onError: "undefined"`.
+      // Preserve the argument kinds and names when evaluating a completion.
       const resolvedArgs = await interpreters.interpretNodes(h.args);
       return resolveHelper(
-        { module: h.module, name: h.name },
-        resolvedArgs.map(String),
+        {
+          module: h.module,
+          name: h.name,
+          argNames: h.args.map((a) =>
+            a.type === NodeType.NamedArg ? a.name : undefined,
+          ),
+          words: h.args.map((a) => a.type === NodeType.Bareword),
+          byteLiterals: h.args.map((a) => a.type === NodeType.BytesLiteral),
+        },
+        resolvedArgs,
         state.chainId,
         state.client as PublicClient,
         bindings,
@@ -593,6 +482,18 @@ function recordHistory(
   }
 }
 
+/** An editor needs to know that credentials are configured, but never
+ * their values. Keep them out of the walk's checkpoints and history. */
+function sensitiveConfig(bindings: BindingsManager, name: string) {
+  const cfg = parseConfigVarName(name);
+  return (
+    cfg &&
+    bindings
+      .getBindingValue(cfg.module, MODULE)
+      ?.configs?.some((def) => def.name === cfg.key && def.sensitive)
+  );
+}
+
 /** Walk a destructure pattern and bind each named slot to the matching
  *  element of `value`. Mirrors `set`'s runtime `applyDestructure` but
  *  silently skips out-of-bounds slots so the prewarm walker can still
@@ -610,7 +511,7 @@ function applyDestructureToBindings(
     if (slot === null) continue;
     const elem = i < arr.length ? arr[i] : undefined;
     if (typeof slot === "string") {
-      const slotValue = elem ?? slot;
+      const slotValue = sensitiveConfig(bindings, slot) ? null : (elem ?? slot);
       bindings.setBinding(slot, slotValue, USER, false, undefined, true);
       recordHistory(history, slot, slotValue, line);
     } else if (Array.isArray(slot)) {
@@ -628,7 +529,7 @@ function seedDestructureSlots(
   for (const s of slots) {
     if (typeof s === "string") {
       try {
-        bindings.setBinding(s, s, USER);
+        bindings.setBinding(s, text(s), USER);
       } catch {
         // binding already exists
       }
@@ -644,7 +545,12 @@ function seedDestructureSlots(
 
 /** A recorded bindings mutation, replayable via `bindings[method](...args)`. */
 export interface WalkDelta {
-  method: "setBinding" | "setBindings" | "trySetBindings" | "enterScope";
+  method:
+    | "setUnresolved"
+    | "setBinding"
+    | "setBindings"
+    | "trySetBindings"
+    | "enterScope";
   args: unknown[];
 }
 
@@ -673,6 +579,7 @@ export interface PrewarmSnapshot {
 }
 
 const RECORDED_METHODS = new Set<WalkDelta["method"]>([
+  "setUnresolved",
   "setBinding",
   "setBindings",
   "trySetBindings",
@@ -729,7 +636,7 @@ function seedCapturePlaceholders(
     if (typeof s === "string") {
       const key = `$${s}`;
       try {
-        bindings.setBinding(key, key, USER);
+        bindings.setBinding(key, text(key), USER);
       } catch {
         // binding already exists
       }
@@ -752,7 +659,7 @@ function seedCaptureBindings(
     seedCapturePlaceholders(cap.captures, bindings);
     if ("boolVar" in cap && cap.boolVar) {
       try {
-        bindings.setBinding(`$${cap.boolVar}`, `$${cap.boolVar}`, USER);
+        bindings.setBinding(`$${cap.boolVar}`, text(`$${cap.boolVar}`), USER);
       } catch {
         // binding already exists
       }
@@ -786,6 +693,7 @@ export async function walkCommandsForBindings(
   resolveNode: (node: Node) => Promise<any>,
   history?: VariableHistory,
   onCommandDone?: (index: number, c: CommandExpressionNode) => void,
+  warmHelpers = false,
 ): Promise<void> {
   for (let cIndex = 0; cIndex < commandNodes.length; cIndex++) {
     const c = commandNodes[cIndex];
@@ -803,6 +711,20 @@ export async function walkCommandsForBindings(
     // Apply `switch` BEFORE resolving this command's args so the switch
     // itself never runs on the previous chain.
     applySwitch(state, c, bindings);
+
+    // Resolve hover expressions while their inputs are still in scope.
+    // The set walk below already resolves its RHS. Import lists and def
+    // names declare helpers without calling them.
+    if (warmHelpers) {
+      const std = (c.module ?? "std") === "std";
+      if (
+        !(std && (c.name === "set" || c.name === "def")) &&
+        !isLoadCommand(c)
+      ) {
+        for (const arg of c.args) await resolveNode(arg);
+      }
+      for (const opt of c.opts) await resolveNode(opt.value);
+    }
 
     const command = await resolveCommandNode(c, bindings);
     if (!command) {
@@ -847,20 +769,24 @@ export async function walkCommandsForBindings(
         }
         if (argNode.value) {
           let bindingValue: any = argNode.value;
-          if (c.name === "set" && c.args[i + 1]) {
+          if (sensitiveConfig(bindings, argNode.value)) bindingValue = null;
+          else if (c.name === "set" && c.args[i + 1]) {
             bindingValue = await resolveValueNode(resolveNode, c.args[i + 1]);
           }
           // Mirror `set`'s runtime semantics (overwrite=true) so the
           // walker correctly reflects redefinitions like `set $x 1`
           // followed by `set $x 2`.
-          bindings.setBinding(
-            argNode.value,
-            bindingValue,
-            USER,
-            false,
-            undefined,
-            true,
-          );
+          if (bindingValue === c.args[i + 1])
+            bindings.setUnresolved(argNode.value, bindingValue);
+          else
+            bindings.setBinding(
+              argNode.value,
+              bindingValue,
+              USER,
+              false,
+              undefined,
+              true,
+            );
           if (c.name === "set") {
             recordHistory(history, argNode.value, bindingValue, cmdLine);
           }
@@ -952,7 +878,7 @@ export interface WalkResult {
 /**
  * Parse `script` and walk every command up to (and including) `upToLine`,
  * producing the bindings + variable history hover needs to render rich
- * cards. Helper-function results are also written into `moduleCache`'s
+ * cards. Helper-function results are also written into `cache`'s
  * CACHE space (using the same key shape as completions), which is what
  * makes hover's address card visible for `@ens(...)` etc.
  *
@@ -979,6 +905,7 @@ export async function walkScript(
   transports: Record<number, Transport> | undefined,
   initialChainId: number = mainnet.id,
   previous?: PrewarmSnapshot,
+  cache = moduleCache,
 ): Promise<WalkResult> {
   const bindings = new BindingsManager();
   seedBindings(bindings, moduleCache);
@@ -1050,12 +977,20 @@ export async function walkScript(
 
   const checkpoints: PrewarmCheckpoint[] = [];
 
+  const state: WalkChainState = {
+    chainId: initialChainId,
+    client: initialClient,
+    transports,
+  };
+
   // Replay the unchanged prefix: apply each checkpoint's recorded bindings
   // mutations and its history entries (remapped to the command's new line,
   // so inserting blank lines above keeps hover's per-line values right).
   // Pure in-memory — no helper or custom-type resolution runs here.
   for (let i = 0; i < prefixLen; i++) {
     const cp = previous!.checkpoints[i];
+    // Restore the scope stack with the values that the switch actually saw.
+    applySwitch(state, commandNodes[i], bindings);
     for (const delta of cp.deltas) {
       (bindings as any)[delta.method](...delta.args);
     }
@@ -1064,28 +999,6 @@ export async function walkScript(
       recordHistory(variableHistory, entry.name, entry.value, newLine);
     }
     checkpoints.push({ ...cp, startLine: newLine });
-  }
-
-  const state: WalkChainState = {
-    chainId:
-      prefixLen > 0 ? checkpoints[prefixLen - 1].chainIdAfter : initialChainId,
-    client: undefined,
-    transports,
-  };
-  state.client = clientForChain(state.chainId, transports) ?? initialClient;
-  // The scoped switches the reused prefix is still inside of are not in
-  // its checkpoints: replay the prefix's switches (no network, no helper)
-  // to know which chain each one puts back.
-  if (prefixLen > 0) {
-    const replay: WalkChainState = {
-      chainId: initialChainId,
-      client: initialClient,
-      transports,
-    };
-    for (let i = 0; i < prefixLen; i++) {
-      applySwitch(replay, commandNodes[i], bindings);
-    }
-    state.scopes = replay.scopes;
   }
 
   // Record the suffix walk: every bindings mutation goes into the current
@@ -1102,7 +1015,7 @@ export async function walkScript(
 
   const resolveNode = createNodeResolver(
     recordedBindings,
-    moduleCache,
+    cache,
     state,
     resolveHelper,
   );
@@ -1131,78 +1044,20 @@ export async function walkScript(
   await walkCommandsForBindings(
     commandNodes.slice(prefixLen),
     recordedBindings,
-    moduleCache,
+    cache,
     state,
     resolveNode,
     variableHistory,
     onCommandDone,
+    true,
   );
 
-  // Stop recording — the helper-expression pass below memoizes into the
-  // module cache, not the walk bindings.
-  currentDeltas = undefined;
-
-  // Snapshot the end-of-walk chain so callers (EvmlWorkspace.prewarm) can
-  // pair the right client with the chainId in hover requests. The script
-  // is over: every scoped switch has put its chain back.
-  leaveSwitchScopes(state, Number.POSITIVE_INFINITY);
-  const finalChainId = state.chainId;
-  const finalClient = state.client;
-
-  // Second pass: populate the helper cache for *every* command the
-  // user might hover over, including helpers inside non-binding
-  // commands (`print @token(DAI)`) and helpers nested deep inside
-  // `connect myDao { ... }` blocks. Helpers already evaluated during
-  // `walkCommandsForBindings` (or during a previous prewarm — the cache
-  // persists across walks) are cache hits and re-add no network cost.
-  //
-  // The helper cache is keyed by chain id, so we replay switches from
-  // the initial chain and let `applySwitch` advance `state` again as
-  // we revisit each command.
-  state.chainId = initialChainId;
-  state.client = initialClient;
-  state.scopes = undefined;
-  await prewarmHelperExpressions(commandNodes, resolveNode, state, bindings);
-
+  leaveSwitchScopes(state, upToLine);
   return {
     bindings,
-    chainId: finalChainId,
-    client: finalClient,
+    chainId: state.chainId,
+    client: state.client,
     variableHistory,
     snapshot: { initialChainId, checkpoints },
   };
-}
-
-/**
- * Walk every top-level argument of every command node and run it
- * through `resolveNode`. The unified interpreter's helper branch
- * memoises each successful evaluation into the CACHE space (keyed by
- * `helperCacheKey(name, args, chainId)`), which is exactly what
- * hover's `tryRenderAddressFromCache` reads.
- *
- * `resolveNode` is configured with `onError: "undefined"`, so failures
- * (e.g. helpers that need RPC, variables not in scope at this point,
- * unsupported node kinds like `BlockExpression`) silently no-op
- * instead of throwing.
- *
- * `state` is mutated in place when a `switch` command is encountered,
- * so the cache key for `@token(DAI)` after `switch optimism` uses
- * chain 10 — distinct from the same call seen earlier on chain 1.
- */
-async function prewarmHelperExpressions(
-  commandNodes: CommandExpressionNode[],
-  resolveNode: (node: Node) => Promise<any>,
-  state: WalkChainState,
-  bindings: BindingsManager,
-): Promise<void> {
-  for (const c of commandNodes) {
-    applySwitch(state, c, bindings);
-    for (const arg of c.args) {
-      try {
-        await resolveNode(arg);
-      } catch {
-        // resolveNode already swallows; this is belt-and-suspenders.
-      }
-    }
-  }
 }

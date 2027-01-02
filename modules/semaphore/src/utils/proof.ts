@@ -4,7 +4,7 @@
  * (shaped exactly like the on-chain SemaphoreProof struct, with RAW
  * message/scope — the contract hashes them internally when verifying).
  */
-import { ErrorException, Num } from "@evmcrispr/sdk";
+import { ErrorException, Num, unwrap } from "@evmcrispr/sdk";
 import { encodePacked, keccak256, toHex } from "viem";
 
 /** Pinned artifact release from the real Semaphore ceremony. */
@@ -30,6 +30,7 @@ const UINT256_MAX = (1n << 256n) - 1n;
  * the reference SDK's for the same inputs.
  */
 export function parseSignalValue(value: unknown, argName: string): bigint {
+  value = unwrap(value);
   let parsed: bigint | undefined;
   if (typeof value === "boolean") {
     parsed = value ? 1n : 0n;

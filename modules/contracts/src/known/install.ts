@@ -1,9 +1,11 @@
-import type { Action, CommandReport, Module, Words } from "@evmcrispr/sdk";
+import type { Action, CommandReport, Module } from "@evmcrispr/sdk";
 import {
+  chainName,
   ErrorException,
   explorerLink,
   lowerFirst,
-  words,
+  type Phrase,
+  phrase,
 } from "@evmcrispr/sdk";
 import type { Address, PublicClient } from "viem";
 import { concatHex, keccak256, parseTransaction } from "viem";
@@ -162,7 +164,7 @@ const SET_TITLES: Record<KnownSetName, string> = {
 };
 
 /** "Install Permit2 and CreateX on Chiado". */
-function installTitle(names: KnownSetName[], chainId: number): Words {
+function installTitle(names: KnownSetName[], chainId: number): Phrase {
   const sets = [...new Set(names)].map((name) => SET_TITLES[name]);
   const what =
     sets.length > 3
@@ -170,19 +172,24 @@ function installTitle(names: KnownSetName[], chainId: number): Words {
       : sets.length > 1
         ? `${sets.slice(0, -1).join(", ")} and ${sets.at(-1)}`
         : sets[0];
-  return words`Install ${what} on ${words.chain(chainId)}`;
+  return phrase("Install $what on $chain", { what, chain: chainName(chainId) });
 }
 
 /** What an installation did: "9 contracts: 2 were already there, 7
  *  deployed". */
-function installed(total: number, present: number): Words {
+function installed(total: number, present: number): Phrase {
   const all = `${total} contract${total === 1 ? "" : "s"}`;
   if (present === total)
     return total === 1
-      ? words`It was already there`
-      : words`All ${all} were already there`;
-  if (present === 0) return words`${all} deployed`;
-  return words`${all}: ${present} ${present === 1 ? "was" : "were"} already there, ${total - present} deployed`;
+      ? phrase("It was already there")
+      : phrase("All $all were already there", { all });
+  if (present === 0) return phrase("$all deployed", { all });
+  return phrase("$all: $present $were already there, $deployed deployed", {
+    all,
+    present,
+    were: present === 1 ? "was" : "were",
+    deployed: total - present,
+  });
 }
 
 /**
@@ -208,7 +215,7 @@ export async function installKnownSets(
   const total = steps.length;
   task.plan(
     steps.map(({ kind, contract }) => ({
-      title: words`${contract.name}`,
+      title: phrase("$name", { name: contract.name }),
       done: kind === "present",
       href: explorerLink(chainId, "address", contract.address),
     })),
@@ -217,16 +224,22 @@ export async function installKnownSets(
   for (const [i, step] of steps.entries()) {
     if (step.kind === "present") continue;
     const { name, address } = step.contract;
-    const doing = words`Deploying ${name}, ${i + 1} of ${total}`;
+    const doing = phrase("Deploying $name, $turn of $total", {
+      name,
+      turn: i + 1,
+      total,
+    });
     const send = (action: Action) =>
       task.ask("deploy it", action, {
         step: i,
-        say: (status) => words`${doing}: ${words.lower(status)}`,
+        say: (status) => phrase("$doing: $status", { doing, status }),
         failed: (reason) => `${name} was not deployed: ${lowerFirst(reason)}`,
       });
     // The deployer was not asked for, unless it was.
     if (address === ARACHNID_DEPLOYER && added.length)
-      task.note(words`${doing}. The others are deployed through it`);
+      task.note(
+        phrase("$doing. The others are deployed through it", { doing }),
+      );
 
     if (step.kind === "create2")
       await send({
@@ -253,7 +266,7 @@ export async function installKnownSets(
       },
       { step: i },
     );
-    task.note(words`${name} deployed at ${address}`);
+    task.note(phrase("$name deployed at $address", { name, address }));
   }
   const present = steps.filter((step) => step.kind === "present").length;
   task.done(installed(total, present));

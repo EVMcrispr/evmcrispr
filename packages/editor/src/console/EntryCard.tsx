@@ -7,6 +7,7 @@ import {
   NoSymbolIcon,
   XCircleIcon,
 } from "@heroicons/react/24/solid";
+import { Fragment } from "react";
 import { cn } from "../ui/cn";
 import { HexText } from "../ui/HexChip";
 import { PROSE } from "../ui/prose";
@@ -76,7 +77,8 @@ export function EntryCard({ entry, markdown = false }: EntryCardProps) {
     <div
       className={cn(
         "w-full border-2 px-2.5 py-2 font-sans text-fg",
-        frames[entry.state],
+        // What only describes says nothing of how it went.
+        entry.describes ? "border-edge bg-surface-2" : frames[entry.state],
       )}
       data-entry-id={entry.id}
       data-entry-state={entry.state}
@@ -87,19 +89,21 @@ export function EntryCard({ entry, markdown = false }: EntryCardProps) {
             point about a pixel beside its middle whenever it sits on
             whole pixels: measured in Chrome, 2px of travel against
             0.07px. */}
-        <span
-          className={cn(
-            "mt-0.5 block size-4 shrink-0",
-            isActive(entry) && "animate-spin will-change-transform",
-          )}
-        >
-          <IconComp
-            className={`block size-4 ${warned ? "text-warning" : iconClass[entry.state]}`}
-            aria-label={
-              warned ? "Done, with a warning" : stateLabel[entry.state]
-            }
-          />
-        </span>
+        {!entry.describes && (
+          <span
+            className={cn(
+              "mt-0.5 block size-4 shrink-0",
+              isActive(entry) && "animate-spin will-change-transform",
+            )}
+          >
+            <IconComp
+              className={`block size-4 ${warned ? "text-warning" : iconClass[entry.state]}`}
+              aria-label={
+                warned ? "Done, with a warning" : stateLabel[entry.state]
+              }
+            />
+          </span>
+        )}
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-head text-body font-bold wrap-break-word">
@@ -119,9 +123,12 @@ export function EntryCard({ entry, markdown = false }: EntryCardProps) {
               </ConsoleMarkdown>
             </div>
           )}
+          {entry.fields?.length ? (
+            <FieldList fields={entry.fields} chips={markdown} />
+          ) : null}
           {entry.exact && <ExactBlock text={entry.exact} />}
           {entry.listed && entry.steps?.length ? (
-            <StepList steps={entry.steps} />
+            <StepList steps={entry.steps} chips={markdown} />
           ) : entry.steps?.length || entry.amount?.total ? (
             <EntryProgress entry={entry} linked={markdown} />
           ) : null}
@@ -153,9 +160,32 @@ const isActive = ({ state }: Entry) => state === "active";
  *  that is not done. */
 const LISTED_STEPS = 8;
 
-/** Steps that say what they are, one per line with how each went. A title
- *  may be the script's own code, so it is shown as it was written. */
-function StepList({ steps }: { steps: Step[] }) {
+/** Values with their names. They come from the script or the chain, so they are
+ *  shown as the characters they are. */
+function FieldList({
+  fields,
+  chips,
+}: {
+  fields: NonNullable<Entry["fields"]>;
+  chips: boolean;
+}) {
+  return (
+    <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 text-caption">
+      {fields.map(([name, value], index) => (
+        <Fragment key={index}>
+          <dt className="m-0 text-fg-muted">{name}</dt>
+          <dd className="m-0 wrap-anywhere text-fg">
+            {chips ? <HexText>{value}</HexText> : value}
+          </dd>
+        </Fragment>
+      ))}
+    </dl>
+  );
+}
+
+/** Steps that say what they are, one per line with how each went. The script's
+ *  own code is shown as it was written. */
+function StepList({ steps, chips }: { steps: Step[]; chips: boolean }) {
   const listed = steps
     .map((step, index) => ({ step, index }))
     .filter(
@@ -180,9 +210,15 @@ function StepList({ steps }: { steps: Step[] }) {
               className={`mt-0.5 block size-3.5 shrink-0 ${iconClass[how === "pending" ? "stopped" : how]}`}
               aria-label={stateLabel[how]}
             />
-            <code className="min-w-0 font-mono text-caption wrap-anywhere text-fg">
-              {step.title}
-            </code>
+            {step.code ? (
+              <code className="min-w-0 font-mono text-caption wrap-anywhere text-fg">
+                {step.title}
+              </code>
+            ) : (
+              <span className="min-w-0 text-caption wrap-anywhere text-fg">
+                {chips ? <HexText>{step.title ?? ""}</HexText> : step.title}
+              </span>
+            )}
           </li>
         );
       })}

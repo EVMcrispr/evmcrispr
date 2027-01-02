@@ -1,0 +1,11 @@
+def module token (
+  # Transfer $amount to $recipient.
+  # Sends ERC20 tokens of the connected account.
+  def transfer [
+    amount!: uint256 of $token!    # Amount in token units (wei)
+    token!: address                # Token address
+    to recipient!: address         # Recipient
+  ] (
+    exec $token! "transfer(address,uint256) returns (bool)" $recipient! $amount!
+  )
+)

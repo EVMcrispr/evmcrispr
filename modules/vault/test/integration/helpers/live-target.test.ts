@@ -1,5 +1,6 @@
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import "../../setup";
-import { test } from "bun:test";
+import { expect as check, test } from "bun:test";
 import { encodeResolve } from "@evmcrispr/sdk/onchain";
 import { expect, getPublicClient } from "@evmcrispr/test-utils";
 import {
@@ -39,7 +40,7 @@ async function resolved(
   const { operand, ctx } = await compileExpression(expression, {
     module: "vault",
   });
-  if (operand.kind !== "call") throw new Error("expected a live operand");
+  if (!isRuntimeValue(operand)) throw new Error("expected a live operand");
   const { data } = await client.call({
     to: ctx.core,
     data: encodeResolve(operand.param),
@@ -85,4 +86,13 @@ test("vault reads resolve against the address a call returns", async () => {
       bool(true),
     ),
   ).to.equal(true);
+});
+
+test("@claimableDeposit! refuses a live boolean as the numeric request id", async () => {
+  await check(
+    compileExpression(
+      `@vault:claimableDeposit!(${VAULT} ${ACCOUNT} ${REGISTRY}::!{flag()(bool)})`,
+      { module: "vault" },
+    ),
+  ).rejects.toThrow(/uint256.*bool/);
 });

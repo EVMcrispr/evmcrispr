@@ -1,15 +1,15 @@
 import {
   defineCommand,
   encodeAction,
-  fieldItem,
   functionName,
-  words,
+  phrase,
+  unwrap,
 } from "@evmcrispr/sdk";
 import type AragonOS from "..";
-import { getDAOAppIdentifiers } from "../utils";
+import { appItems } from "../utils";
 import { batchForwarderActions } from "../utils/forwarders";
 
-export default defineCommand<AragonOS>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "act",
   description:
@@ -42,15 +42,23 @@ export default defineCommand<AragonOS>({
   ],
   completions: {
     agent: (ctx) =>
-      getDAOAppIdentifiers(ctx.bindings)
-        .filter((id) => id.includes("agent"))
-        .map(fieldItem),
+      appItems(ctx.bindings).filter((item) => item.label.includes("agent")),
   },
-  async run(module, { agent, target, signature, params }, { report }) {
+  async run(
+    module: AragonOS,
+    { agent: { value: agent }, target: targetArg, signature, params },
+    { report },
+  ) {
+    const target = unwrap(targetArg);
+
     const execAction = encodeAction(target, signature, params);
     return report
       .task(
-        words`Call ${functionName(signature)} on ${words.or(target, "a contract")} through ${words.or(agent, "the agent")}`,
+        phrase("Call $fn on $contract through $agent", {
+          fn: functionName(signature),
+          contract: target,
+          agent,
+        }),
       )
       .send(
         "make the call",

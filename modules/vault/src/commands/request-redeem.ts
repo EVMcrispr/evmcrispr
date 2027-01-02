@@ -4,7 +4,9 @@ import {
   encodeAction,
   fieldItem,
   LONGEST_WAIT_SECONDS,
-  words,
+  phrase,
+  tokenAmount,
+  unwrap,
 } from "@evmcrispr/sdk";
 import {
   getSmartCompileContext,
@@ -17,7 +19,7 @@ import { requestReader } from "../follow";
 import { rejectNative } from "../utils/amounts";
 import { vaultShareBalance } from "../utils/smart";
 
-export default defineCommand<Vault>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "request-redeem",
   description:
@@ -48,12 +50,16 @@ export default defineCommand<Vault>({
     },
   ],
   completions: { shares: () => [fieldItem("max")] },
-  async run(module, { shares, vault }, { opts, report }) {
+  async run(
+    module: Vault,
+    { shares, vault: { value: vault } },
+    { opts, report },
+  ) {
     rejectNative(vault);
     const parsed = parseAmountOrMax(shares, module);
     await requireAsyncRedeem(module, vault);
     const owner = await module.getSender();
-    const controller = opts.controller ?? owner;
+    const controller = unwrap(opts.controller) ?? owner;
     const amount =
       parsed === "max" ? await vaultShareBalance(module, vault, owner) : parsed;
     if (!isRuntimeValue(amount) && amount <= 0n) {
@@ -66,7 +72,9 @@ export default defineCommand<Vault>({
     );
     const task = report
       .task(
-        words`Request a redemption of ${words.amount(() => vaultShare(module, vault), amount)} from the vault`,
+        phrase("Request a redemption of $amount from the vault", {
+          amount: tokenAmount(() => vaultShare(module, vault), amount),
+        }),
       )
       .send("request the redemption", action, { noun: "request" });
     // A smart batch may take the controller from the chain.

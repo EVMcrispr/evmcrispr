@@ -1,13 +1,7 @@
 import type { Action } from "@evmcrispr/sdk";
-import type { CompileCtx, Operand } from "@evmcrispr/sdk/onchain";
+import type { Expression, ExpressionInput, Live } from "@evmcrispr/sdk/onchain";
 import type { Address } from "viem";
 import type Lending from "..";
-
-/** An exact fractional rate: `value` divided by 10^`scale`. */
-export interface ScaledRate {
-  value: bigint;
-  scale: number;
-}
 
 /**
  * How an adapter produces its actions:
@@ -17,6 +11,14 @@ export interface ScaledRate {
  *   while a sim fork is active.
  */
 export type LendingAdapterKind = "onchain" | "api";
+
+/** Keep the direct market lookup when the helper already knows its token.
+ * The helper's address argument has been validated before this point. */
+export function knownToken(token: Address | Expression): Address | undefined {
+  if (typeof token === "string") return token;
+  const e = token.expression;
+  return e.kind === "known" ? (String(e.value) as Address) : undefined;
+}
 
 export type RateSide = "supply" | "borrow";
 
@@ -30,9 +32,11 @@ export interface LendingActionRequest {
   /** Connected account (msg.sender). */
   from: Address;
   /** Position owner; equals `from` unless --on-behalf-of. */
-  onBehalfOf: Address;
+  onBehalfOf: Address | Live;
   /** Withdraw recipient; equals `from` unless --to. */
-  to: Address;
+  to: Address | Live;
+  /** A regular batch can change the supplied balance before a withdrawal. */
+  batched?: boolean;
 }
 
 export interface LendingPlan {
@@ -62,14 +66,14 @@ export interface LendingAdapter {
   /** Optional: Compound v3 manages collateral automatically. */
   buildSetCollateral?(
     module: Lending,
-    req: { chainId: number; token: Address; enabled: boolean },
+    req: { chainId: number; token: Address | Live; enabled: boolean },
   ): Promise<LendingPlan>;
   /** Optional: not every protocol has e-mode (Compound v3 doesn't). */
   buildSetEmode?(
     module: Lending,
     req: {
       chainId: number;
-      categoryId: number | import("@evmcrispr/sdk/onchain").RuntimeValue;
+      categoryId: number | import("@evmcrispr/sdk/onchain").Live;
     },
   ): Promise<LendingPlan>;
 
@@ -78,69 +82,38 @@ export interface LendingAdapter {
   healthFactor?(
     module: Lending,
     chainId: number,
-    account: Address,
-  ): Promise<bigint>;
-  /** The on-chain form of {@link healthFactor}, wad-scaled like the read. */
-  compileHealthFactor?(
-    ctx: CompileCtx,
-    module: Lending,
-    chainId: number,
-    account: Operand,
-  ): Promise<Operand>;
-  /**
-   * APY as a scaled integer: the word times 10^-scale is the fraction
-   * (2.04% is 204e23 at scale 27). Scaled rather than a decimal so the
-   * value is exact and so it agrees with {@link compileApy}, which has
-   * only words to work with.
-   */
+    account: ExpressionInput,
+  ): Promise<Expression>;
+  /** APY as a fraction (2.04% is 0.0204), with the decimals the protocol
+   *  keeps its rates in. */
   apy?(
     module: Lending,
     chainId: number,
-    token: Address,
+    token: Address | Expression,
     side: RateSide,
-  ): Promise<ScaledRate>;
-  /**
-   * The on-chain form of {@link apy}: the same rate as an expression
-   * evaluated at assertion time. Optional independently of `apy`, because
-   * an adapter can be readable off-chain and still have no expressible
-   * form — an unbounded loop over collateral assets has no composition,
-   * and saying so beats a face that quietly means something else.
-   */
-  compileApy?(
-    ctx: CompileCtx,
+  ): Promise<Expression>;
+  /** How much of a token can still be borrowed, in its base units, for both
+   *  faces. */
+  maxBorrowValue?(
     module: Lending,
     chainId: number,
-    token: Address,
-    side: RateSide,
-  ): Promise<Operand>;
+    account: ExpressionInput,
+    token: Address | Expression,
+  ): Promise<Expression>;
+  /** The same for a protocol that has it only off-chain. Comet prices
+   *  collateral by walking every listed asset, and a loop has no composition
+   *  at any node count. */
   maxBorrow?(
     module: Lending,
     chainId: number,
     account: Address,
     token: Address,
   ): Promise<bigint>;
-  /** The on-chain form of {@link maxBorrow}, in the token's base units.
-   *  Comet omits it: it prices collateral by walking every listed asset,
-   *  and a loop has no composition at any node count. */
-  compileMaxBorrow?(
-    ctx: CompileCtx,
-    module: Lending,
-    chainId: number,
-    account: Operand,
-    token: Address,
-  ): Promise<Operand>;
+  /** What an account owes of a token, in its base units. */
   debt?(
     module: Lending,
     chainId: number,
-    account: Address,
-    token: Address,
-  ): Promise<bigint>;
-  /** The on-chain form of {@link debt}, in the token's base units. */
-  compileDebt?(
-    ctx: CompileCtx,
-    module: Lending,
-    chainId: number,
-    account: Operand,
-    token: Address,
-  ): Promise<Operand>;
+    account: ExpressionInput,
+    token: Address | Expression,
+  ): Promise<Expression>;
 }

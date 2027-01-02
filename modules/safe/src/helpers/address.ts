@@ -1,18 +1,18 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
-import { isAddressEqual, zeroAddress } from "viem";
+import { address, defineHelper } from "@evmcrispr/sdk";
 import type Safe from "..";
-import { SENTINEL, safeDeployment } from "../addresses";
+import { safeDeployment } from "../addresses";
 import {
+  checkInitialOwners,
   multichainSafe,
   predictSafeAddress,
   SAFE_PROXY_CREATION_CODE,
 } from "../utils/deployment";
 import { safeUint } from "../utils/offline";
 
-export default defineHelper<Safe>({
+export default defineHelper({
   name: "address",
   description:
-    "Predict the single-owner Safe address for safe:new with a deployment salt nonce, without RPC access. The address is the same on every chain.",
+    "Predict the single-owner Safe address for safe:new using the deployment contracts on the selected chain.",
   returnType: "address",
   args: [
     {
@@ -28,17 +28,18 @@ export default defineHelper<Safe>({
         "Deployment salt nonce, matching safe:new --salt (defaults to 0)",
     },
   ],
-  async run(module, { owner, salt }) {
-    if (isAddressEqual(owner, zeroAddress) || isAddressEqual(owner, SENTINEL))
-      throw new ErrorException("owner must be a valid Safe owner");
+  async run(module: Safe, { owner: { value: owner }, salt }) {
+    checkInitialOwners([owner]);
     const deployment = await safeDeployment(await module.getClient());
     const { singleton, initializer } = multichainSafe(deployment, [owner], 1n);
-    return predictSafeAddress(
-      deployment,
-      SAFE_PROXY_CREATION_CODE,
-      initializer,
-      safeUint(salt ?? 0n, "salt nonce"),
-      singleton,
+    return address(
+      await predictSafeAddress(
+        deployment,
+        SAFE_PROXY_CREATION_CODE,
+        initializer,
+        safeUint(salt ?? 0n, "salt nonce"),
+        singleton,
+      ),
     );
   },
 });

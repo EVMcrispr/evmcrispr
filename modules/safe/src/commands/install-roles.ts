@@ -1,4 +1,4 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase } from "@evmcrispr/sdk";
 import type Safe from "..";
 import { ROLES_MASTERCOPIES } from "../addresses";
 import {
@@ -9,7 +9,7 @@ import {
   toBigInt,
 } from "../utils";
 
-export default defineCommand<Safe>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -22,11 +22,12 @@ export default defineCommand<Safe>({
   opts: [
     {
       name: "salt",
+      exactInteger: true,
       type: "number",
       description: "Deployment salt nonce (defaults to 0)",
     },
   ],
-  async run(module, _args, { opts, report }) {
+  async run(module: Safe, _args, { opts, report }) {
     const safe = await module.resolveSafe();
     const salt = opts.salt !== undefined ? toBigInt(opts.salt) : 0n;
     const mastercopy = await pickDeployedMastercopy(
@@ -42,7 +43,7 @@ export default defineCommand<Safe>({
 
     const roles = predictZodiacModuleAddress(mastercopy, initializer, salt);
 
-    report.note(words`Installing Roles modifier at ${roles}`);
+    report.note(phrase("Installing Roles modifier at $roles", { roles }));
 
     return report
       .task("Install the Roles modifier")

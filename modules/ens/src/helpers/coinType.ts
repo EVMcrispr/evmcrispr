@@ -5,7 +5,7 @@ import type Ens from "..";
 // from the chain id per ENSIP-11.
 const ETH_COIN_TYPE = 60;
 
-export default defineHelper<Ens>({
+export default defineHelper({
   name: "coinType",
   description:
     "ENSIP-11 coin type of an EVM chain, for multichain address records.",
@@ -19,7 +19,9 @@ export default defineHelper<Ens>({
         "Chain name or id (e.g. optimism, 10); defaults to the connected chain",
     },
   ],
-  async run(module, { chain }) {
+  async run(module: Ens, { chain: chainArg }) {
+    const chain = chainArg?.toString();
+
     const chainId =
       chain !== undefined
         ? resolveChainId(String(chain))

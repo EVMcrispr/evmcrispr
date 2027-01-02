@@ -56,7 +56,7 @@ function renderRowsTable(value: any[]): string {
   return tableMarkdown(Array(colCount).fill(""), padded);
 }
 
-export default defineCommand<Std>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -81,7 +81,7 @@ export default defineCommand<Std>({
         "Column headers; renders the printed arrays as a table, one array per column",
     },
   ],
-  async run(module, { values }, { opts }) {
+  async run(module: Std, { values }, { opts }) {
     const output = (text: string) => module.context.output(text);
     if (opts.headers !== undefined) {
       output(renderColumnsTable(opts.headers, values as any[]));

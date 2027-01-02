@@ -2,7 +2,7 @@
 title: "token:transfer"
 ---
 
-Transfer ERC20 tokens from the connected account to a recipient.
+Transfer `amount` to `recipient`. Sends ERC20 tokens of the connected account.
 
 Supports runtime fields inside smart blocks. Use explicit `@helper!` expressions or captured outputs; other fields are evaluated at build time.
 

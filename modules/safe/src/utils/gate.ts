@@ -1,4 +1,5 @@
-import type { Address, Report } from "@evmcrispr/sdk";
+import type { Report } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 import type Safe from "..";
 import { approvedResolver } from "./approved";
 import {

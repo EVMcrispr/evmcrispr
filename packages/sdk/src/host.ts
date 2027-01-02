@@ -9,10 +9,16 @@ export {
   DeclaredError,
   type ErrorOptions,
   ExpressionError,
+  failureDiagnostic,
   NodeError,
+  type ProjectionDiagnostic,
+  projectionFailure,
+  type SourcePlace,
 } from "./errors";
 export { IPFS_GATEWAY, IPFSResolver } from "./IPFSResolver";
-export type { Category } from "./onchain/composition";
+export { notePreparedTransaction } from "./Module";
+export type { OperatorKind } from "./onchain/composition";
+export { plannedActions } from "./onchain/smart";
 export type { SmartBatchAction } from "./onchain/smart-types";
 export {
   type AddressLiteralNode,
@@ -66,6 +72,9 @@ export type {
 export {
   type CommandFunction,
   type Commands,
+  type DefinitionBox,
+  type ExecutionOrigin,
+  type GivenValue,
   type HelperFunctions,
   type InterpretOptions,
   type ModuleExports,
@@ -98,6 +107,7 @@ export {
   type TaskOptions,
   type WorkOptions,
 } from "./types/task";
+export { isAbiResponse } from "./utils/abis";
 export {
   isSpecialArgType,
   nodeMatchesSpecialType,
@@ -127,6 +137,7 @@ export {
   transportUrl,
 } from "./utils/chains";
 export { UINT256_MAX } from "./utils/checkedArithmetic";
+export { matchesContractRecord } from "./utils/clients";
 export { categoryOf, comparisonIssue } from "./utils/compare";
 export {
   clearContractSourceCache,
@@ -148,7 +159,12 @@ export {
   findDeclaredError,
   MAX_CAUSE_DEPTH,
 } from "./utils/declaredErrors";
-export { type BatchCall, delegatedBatch } from "./utils/delegated-batch";
+export { facesDifferMessage, noPlainFormMessage } from "./utils/defineHelper";
+export {
+  type BatchCall,
+  delegatedBatch,
+  walletBatchCalls,
+} from "./utils/delegated-batch";
 export { endEntry } from "./utils/endEntry";
 export {
   captureListRequiresFailure,
@@ -178,6 +194,7 @@ export {
   tracesCrossChainProxy,
 } from "./utils/gateway";
 export { ErrorTooLargeToPin, IPFS_PIN_URL, pinToIpfs } from "./utils/ipfsPin";
+export { literalNumber, outOfLimits } from "./utils/literalNumber";
 export { resolveHelperArgDef } from "./utils/namedArgs";
 export { createOffchainOverlay } from "./utils/offchain";
 export {
@@ -187,6 +204,15 @@ export {
   regex,
 } from "./utils/parsers";
 export {
+  fill,
+  type NamedPart,
+  namedIn,
+  readAll,
+  readInTime,
+  readPhrase,
+  shown,
+} from "./utils/phrase";
+export {
   type ArgType,
   type ChainGatewayDef,
   completionsForType,
@@ -195,7 +221,12 @@ export {
   isChainGatewayDef,
   wrongKeyword,
 } from "./utils/schema";
-export { sendInline } from "./utils/sendInline";
+export {
+  checkSubmittedReceipt,
+  isTxHash,
+  sendInline,
+  waitForSubmittedTransaction,
+} from "./utils/sendInline";
 export {
   EvmlRaw,
   EvmlSerializationError,
@@ -211,6 +242,8 @@ export {
   encryptScript,
   fromBase64url,
   isEncryptedEnvelope,
+  LANGUAGE_VERSION,
+  NewerLanguageError,
   SHARE_FALLBACK_SCRIPT,
   SHARE_FALLBACK_TITLE,
   SHARE_MIN_VERSION,
@@ -238,6 +271,8 @@ export {
   suggestionSource,
 } from "./utils/suggestions";
 export { PLAIN_WORD } from "./utils/tokenlist";
+export { assertTransactionFields } from "./utils/transaction-options";
+export { displayAddress, hostValue, toValue } from "./utils/value";
 export {
   type IpfsEntity,
   isCid,
@@ -252,4 +287,3 @@ export {
   parseReadAbiParamTypes,
   parseSignatureParamTypes,
 } from "./utils/web3";
-export { readInTime, readWords } from "./utils/words";

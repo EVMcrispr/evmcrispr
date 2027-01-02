@@ -3,7 +3,7 @@ import {
   activeSimMode,
   chainLabel,
   ErrorException,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import type { Address, Hex } from "viem";
 import {
@@ -14,9 +14,9 @@ import {
   zeroAddress,
 } from "viem";
 import { ACROSS_SPOKE_POOL, USDC } from "../addresses";
-import type { SourceTx } from "../utils/receipts";
+import { txLink } from "../utils/phrases";
+import { type SourceTx, statusReading } from "../utils/receipts";
 import { creditToken } from "../utils/sim";
-import { txLink } from "../utils/words";
 import { fetchDepositStatus, fetchSuggestedFees } from "./lib/acrossApi";
 import type {
   BridgeAdapter,
@@ -152,7 +152,7 @@ const across: BridgeAdapter = {
     );
     if (!outputToken) {
       throw new ErrorException(
-        `no known equivalent of ${req.token} on ${chainLabel(req.dstChainId)} for Across; pass --remote-token <address>`,
+        `no known equivalent of ${req.token} on ${chainLabel(req.dstChainId)} for Across`,
       );
     }
 
@@ -163,7 +163,10 @@ const across: BridgeAdapter = {
       const block = await client.getBlock();
       const tokenFee = (req.amount * SIM_FEE_BPS) / 10_000n;
       report.note(
-        words`Across: using a deterministic ${SIM_FEE_BPS} bps fee estimate inside the simulation`,
+        phrase(
+          "Across: using a deterministic $fee bps fee estimate inside the simulation",
+          { fee: SIM_FEE_BPS },
+        ),
       );
       return {
         tokenFee,
@@ -179,31 +182,37 @@ const across: BridgeAdapter = {
       };
     }
 
-    const fees = await fetchSuggestedFees({
-      inputToken: req.token,
-      outputToken,
-      originChainId: req.srcChainId,
-      destinationChainId: req.dstChainId,
-      amount: req.amount,
-      recipient: req.recipient,
-    });
-    const tokenFee = BigInt(fees.totalRelayFee.total);
+    const fees = await fetchSuggestedFees(
+      {
+        inputToken: req.token,
+        outputToken,
+        originChainId: req.srcChainId,
+        destinationChainId: req.dstChainId,
+        amount: req.amount,
+        recipient: req.recipient,
+      },
+      module.context?.signal,
+    );
     const client = await module.getClient();
     const block = await client.getBlock();
+    const fillDeadline =
+      fees.fillDeadline ?? block.timestamp + FILL_DEADLINE_BUFFER;
+    if (
+      fillDeadline <= block.timestamp ||
+      fillDeadline <= fees.quoteTimestamp ||
+      fillDeadline > 0xffffffffn
+    )
+      throw new ErrorException("Across quote has an invalid fill deadline");
     return {
-      tokenFee,
+      tokenFee: fees.tokenFee,
       nativeFee: 0n,
-      amountOut: fees.outputAmount
-        ? BigInt(fees.outputAmount)
-        : req.amount - tokenFee,
+      amountOut: fees.amountOut,
       route: {
-        outputToken: fees.outputToken ?? outputToken,
-        quoteTimestamp: BigInt(fees.timestamp),
-        fillDeadline: fees.fillDeadline
-          ? BigInt(fees.fillDeadline)
-          : block.timestamp + FILL_DEADLINE_BUFFER,
-        exclusiveRelayer: fees.exclusiveRelayer ?? zeroAddress,
-        exclusivityDeadline: BigInt(fees.exclusivityDeadline ?? 0),
+        outputToken,
+        quoteTimestamp: fees.quoteTimestamp,
+        fillDeadline,
+        exclusiveRelayer: fees.exclusiveRelayer,
+        exclusivityDeadline: fees.exclusivityDeadline,
       },
     };
   },
@@ -247,11 +256,15 @@ const across: BridgeAdapter = {
     };
   },
 
-  async status(_module, src): Promise<BridgeTransferStatus> {
+  async status(module, src): Promise<BridgeTransferStatus> {
     const log = findDepositLog(src);
     if (!log) return "unknown";
     const { depositId, fillDeadline } = decodeDeposit(log as any);
-    const deposit = await fetchDepositStatus(src.chainId, depositId);
+    const deposit = await statusReading(
+      module,
+      fetchDepositStatus(src.chainId, depositId, module.context?.signal),
+    );
+    if (!deposit?.status && !deposit?.depositRefundTxHash) return "unknown";
     if (deposit.status === "filled") return "done";
     // Across refunds a deposit no relayer filled before its deadline, on
     // the source chain, in its next settlement bundle.
@@ -259,7 +272,7 @@ const across: BridgeAdapter = {
       deposit.depositRefundTxHash ||
       deposit.status === "expired" ||
       deposit.status === "refunded" ||
-      fillDeadline * 1000 < Date.now()
+      (deposit.status === "pending" && fillDeadline * 1000 < Date.now())
     ) {
       return "refunded";
     }
@@ -270,18 +283,27 @@ const across: BridgeAdapter = {
     return 1;
   },
 
-  async stage(_module, src, { dstChainId, format }) {
+  async stage(module, src, { dstChainId, format }) {
     const log = findDepositLog(src);
     if (!log) throw new ErrorException("no Across deposit in the transaction");
     const { depositId, fillDeadline, outputAmount } = decodeDeposit(log as any);
-    const deposit = await fetchDepositStatus(src.chainId, depositId);
+    const deposit = await fetchDepositStatus(
+      src.chainId,
+      depositId,
+      module.context?.signal,
+    );
+    if (!deposit?.status && !deposit?.depositRefundTxHash)
+      return {
+        over: 0,
+        detail: phrase("Waiting for Across to report the deposit"),
+      };
     if (deposit.status === "filled") {
       return {
         over: 1,
         end: "done",
         detail: format
-          ? words`Filled. ${format(outputAmount)} received`
-          : words`Filled on ${chainLabel(dstChainId)}`,
+          ? phrase("Filled. $amount received", { amount: format(outputAmount) })
+          : phrase("Filled on $chain", { chain: chainLabel(dstChainId) }),
         links: txLink("Fill", dstChainId, deposit.fillTx),
       };
     }
@@ -290,25 +312,29 @@ const across: BridgeAdapter = {
         over: 0,
         end: "stopped",
         skipped: true,
-        detail: words`Not filled in time. Refunded on ${chainLabel(src.chainId)}`,
+        detail: phrase("Not filled in time. Refunded on $chain", {
+          chain: chainLabel(src.chainId),
+        }),
         links: txLink("Refund", src.chainId, deposit.depositRefundTxHash),
       };
     }
     if (
       deposit.status === "expired" ||
       deposit.status === "refunded" ||
-      fillDeadline * 1000 < Date.now()
+      (deposit.status === "pending" && fillDeadline * 1000 < Date.now())
     ) {
       return {
         over: 0,
         end: "stopped",
         skipped: true,
-        detail: words`Not filled in time. Across refunds it on ${chainLabel(src.chainId)}`,
+        detail: phrase("Not filled in time. Across refunds it on $chain", {
+          chain: chainLabel(src.chainId),
+        }),
       };
     }
     return {
       over: 0,
-      detail: words`Waiting for a relayer`,
+      detail: phrase("Waiting for a relayer"),
       eta: {
         label: "Must be filled in",
         due: "Its time to be filled is over",

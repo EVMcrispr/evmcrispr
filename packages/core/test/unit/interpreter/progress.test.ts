@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { text } from "@evmcrispr/sdk";
 import "../../setup.js";
 
 import { defineCommand, defineHelper, defineModule } from "@evmcrispr/sdk";
@@ -11,7 +12,7 @@ const slow = defineHelper({
   args: [],
   async run(_module, _args, { report }) {
     report.busy("Compiling");
-    return "done";
+    return text("done");
   },
 });
 const work = defineCommand({

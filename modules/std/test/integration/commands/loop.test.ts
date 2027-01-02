@@ -109,6 +109,19 @@ loop $i of @arr(0 2) (
       },
     },
     {
+      name: "keeps the action before break exactly once",
+      script: `
+loop $i of [1 2] (
+  exec ${target} ${fnSig} ${target} $i
+  loop break
+  exec ${target} ${fnSig} ${target} 0
+)`,
+      validate: (actions) => {
+        expect(actions).to.have.length(1);
+        expect(actions[0]).to.have.property("data").that.matches(/01$/);
+      },
+    },
+    {
       name: "should break out of an iteration loop",
       script: `
 loop $i of @arr(0 10) (
@@ -213,7 +226,7 @@ set $items [1 2 3]
 loop of $items (
   print $item
 )`,
-      error: "<variable> must be a $variable",
+      error: '"loop of" expects a loop variable and an array',
     },
     {
       name: "should fail when the until form has a loop variable",
@@ -221,7 +234,7 @@ loop of $items (
 loop $i until true (
   print 1
 )`,
-      error: "until form takes no loop variable",
+      error: '"loop until" expects a condition',
     },
     {
       name: "should fail when iterating a non-array value",
@@ -245,7 +258,7 @@ loop until 42 (
 loop until true extra (
   print 1
 )`,
-      error: "too many arguments",
+      error: '"loop until" expects a condition',
     },
   ],
 });

@@ -1,8 +1,8 @@
-import { defineHelper } from "@evmcrispr/sdk";
+import { defineHelper, text } from "@evmcrispr/sdk";
 import type Ens from "..";
 import { decodeFuses } from "../fuses";
 
-export default defineHelper<Ens>({
+export default defineHelper({
   name: "fuses.decode",
   experimental: true,
   description: "Decode a NameWrapper fuse bitmap into its fuse names.",
@@ -14,7 +14,7 @@ export default defineHelper<Ens>({
       description: "uint32 fuse bitmap (e.g. from @ens:fuses.of)",
     },
   ],
-  async run(_, { fuses }) {
-    return decodeFuses(Number(fuses));
+  async run(_: Ens, { fuses }) {
+    return decodeFuses(Number(fuses)).map(text);
   },
 });

@@ -78,10 +78,7 @@ describe("TWAP > five-network deployment and lifecycle smoke", () => {
           findReference(
             client as any,
             chain.id,
-            interpreter.bindingsManager.getBindingValue(
-              "$order",
-              BindingsSpace.USER,
-            ),
+            interpreter.getBinding("$order", BindingsSpace.USER),
           );
         // A new Safe of the wallet, holding what the order sells.
         const setup = await run(
@@ -94,10 +91,7 @@ describe("TWAP > five-network deployment and lifecycle smoke", () => {
             `exec ${WRAPPED_NATIVE[chain.id]} "transfer(address,uint256)" $safe 2e18`,
           ].join("\n"),
         );
-        const safe = setup.bindingsManager.getBindingValue(
-          "$safe",
-          BindingsSpace.USER,
-        ) as string;
+        const safe = setup.getBinding("$safe", BindingsSpace.USER) as string;
         const fromSafe = (body: string) =>
           `load safe\nsafe:execute ${safe} --allow-fallback-handler-to ${COW_FALLBACK} (\n${body}\n)`;
         const ref = await readRef(await run(fromSafe(create)));

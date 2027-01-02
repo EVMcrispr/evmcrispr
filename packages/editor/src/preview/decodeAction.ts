@@ -1,6 +1,11 @@
 import type { TransactionAction } from "@evmcrispr/core";
-import { lookupFunctionSignature } from "@evmcrispr/sdk";
-import { type AbiFunction, decodeFunctionData, parseAbiItem } from "viem";
+import {
+  decodeLocalCall,
+  getEncodedCall,
+  lookupFunctionSignature,
+  viemChainById,
+} from "@evmcrispr/sdk";
+import { type AbiFunction, formatEther, parseAbiItem } from "viem";
 
 export interface DecodedArg {
   type: string;
@@ -10,6 +15,7 @@ export interface DecodedArg {
 export interface DecodedAction {
   to?: string;
   value: bigint;
+  nativeValue?: string;
   chainId?: number;
   /** Human-readable signature, e.g. `deposit()` — present when the
    *  selector could be resolved and the calldata decoded. */
@@ -31,19 +37,21 @@ function stringifyArg(value: unknown): string {
   return String(value);
 }
 
-/**
- * Best-effort decode of a transaction action for display purposes: the
- * 4-byte selector is resolved against the openchain.xyz signature
- * database and the calldata decoded with viem. Anything that fails to
- * resolve falls back to the raw calldata hex.
- */
+/** Prefer the ABI the action was encoded with. Only raw calldata needs
+ * a best-effort selector lookup. */
 export async function decodeAction(
   action: TransactionAction,
+  chainId = action.chainId,
 ): Promise<DecodedAction> {
+  const value = action.value ?? 0n;
   const base: DecodedAction = {
     to: action.to,
-    value: action.value ?? 0n,
-    chainId: action.chainId,
+    value,
+    nativeValue:
+      value > 0n
+        ? `${formatEther(value)} ${viemChainById(chainId)?.nativeCurrency.symbol ?? "native token"}`
+        : undefined,
+    chainId,
     data: action.data,
     isDeployment: action.to === undefined,
   };
@@ -51,22 +59,24 @@ export async function decodeAction(
   const data = action.data;
   if (base.isDeployment || !data || data.length < 10) return base;
 
-  const selector = data.slice(0, 10);
-  const signature = await lookupFunctionSignature(selector);
-  if (!signature) return base;
-
   try {
-    const abiItem = parseAbiItem(`function ${signature}`) as AbiFunction;
-    const { functionName, args } = decodeFunctionData({
-      abi: [abiItem],
-      data,
+    let abiItem = getEncodedCall(action)?.abi;
+    if (!abiItem) {
+      const signature =
+        action.written ??
+        (await lookupFunctionSignature(data.slice(0, 10).toLowerCase()));
+      if (!signature) return base;
+      abiItem = parseAbiItem(`function ${signature}`) as AbiFunction;
+    }
+    const { signature, args, inputs } = decodeLocalCall([abiItem], data, {
+      exact: true,
     });
     return {
       ...base,
       signature,
-      functionName,
-      args: (args ?? []).map((value, i) => ({
-        type: abiItem.inputs[i]?.type ?? "unknown",
+      functionName: abiItem.name,
+      args: args.map((value, i) => ({
+        type: inputs[i]?.type ?? "unknown",
         value: stringifyArg(value),
       })),
     };

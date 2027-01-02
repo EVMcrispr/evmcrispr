@@ -1,13 +1,17 @@
-import type { Address, Reading, Stage } from "@evmcrispr/sdk";
-import { explorerLink, matchingLogs, words } from "@evmcrispr/sdk";
-import type { Hex } from "viem";
-import { keccak256, toHex } from "viem";
+import type { Reading, Stage } from "@evmcrispr/sdk";
+import {
+  checkLogOrigin,
+  explorerLink,
+  matchingLogs,
+  phrase,
+  webLink,
+} from "@evmcrispr/sdk";
+import type { Address, Hex } from "viem";
+import { isHash } from "viem";
 import type Safe from "..";
 import { safeAbi } from "./reads";
+import { executionEvent } from "./safeTx";
 import { getServiceTransaction } from "./txService";
-
-const EXECUTION_SUCCESS = keccak256(toHex("ExecutionSuccess(bytes32,uint256)"));
-const EXECUTION_FAILURE = keccak256(toHex("ExecutionFailure(bytes32,uint256)"));
 
 /** Poll interval; mutable so tests can shorten it. */
 export const followTiming = { every: 15_000 };
@@ -17,6 +21,7 @@ export const followTiming = { every: 15_000 };
 const LOG_WINDOW = 2_000n;
 
 interface ExecutionLog {
+  removed?: boolean;
   topics: readonly (Hex | null)[];
   data: Hex;
   transactionHash: Hex | null;
@@ -29,11 +34,9 @@ const findExecution = (
   safeTxHash: Hex,
 ): { log: ExecutionLog; success: boolean } | undefined => {
   for (const log of logs) {
-    const topic = log.topics[0]?.toLowerCase();
-    if (topic !== EXECUTION_SUCCESS && topic !== EXECUTION_FAILURE) continue;
-    const hash = log.topics[1] ?? log.data.slice(0, 66);
-    if (hash.toLowerCase() === safeTxHash.toLowerCase())
-      return { log, success: topic === EXECUTION_SUCCESS };
+    const event = executionEvent(log);
+    if (event?.hash === safeTxHash.toLowerCase())
+      return { log, success: event.success };
   }
   return undefined;
 };
@@ -79,16 +82,16 @@ export const proposalReading = (
       // explorer when the chain has one.
       const link = tx && explorerLink(input.chainId, "tx", tx);
       const where = !tx
-        ? words`an unknown transaction`
+        ? phrase("an unknown transaction")
         : link
-          ? words.link(tx, link)
-          : words`${tx}`;
+          ? webLink(link, tx)
+          : phrase("$tx", { tx });
       return {
         end: found.success ? "done" : "failed",
         sure: true,
         detail: found.success
-          ? words`Executed in ${where}`
-          : words`Executed but reverted in ${where}`,
+          ? phrase("Executed in $where", { where })
+          : phrase("Executed but reverted in $where", { where }),
         amount,
         ...(link ? { links: { Transaction: link } } : {}),
         outcome: found.success
@@ -108,18 +111,32 @@ export const proposalReading = (
         input.chainId,
         input.safeTxHash,
       );
-      if (!service.isExecuted || !service.transactionHash) return undefined;
+      if (
+        service.isExecuted !== true ||
+        !service.transactionHash ||
+        !isHash(service.transactionHash)
+      )
+        return undefined;
       const receipt = await client.getTransactionReceipt({
         hash: service.transactionHash,
       });
-      return findExecution(
-        receipt.logs.filter(
-          (l) =>
-            !("address" in l) ||
-            l.address.toLowerCase() === input.safe.toLowerCase(),
-        ),
-        input.safeTxHash,
-      );
+      if (
+        (receipt.status !== undefined && receipt.status !== "success") ||
+        (receipt.transactionHash !== undefined &&
+          receipt.transactionHash.toLowerCase() !==
+            service.transactionHash.toLowerCase())
+      )
+        return undefined;
+      const logs = matchingLogs(receipt.logs, { address: input.safe });
+      for (const log of logs)
+        checkLogOrigin(
+          {
+            transactionHash: service.transactionHash,
+            blockHash: receipt.blockHash,
+          },
+          log,
+        );
+      return findExecution(logs, input.safeTxHash);
     };
 
     return async (): Promise<Stage> => {
@@ -158,7 +175,12 @@ export const proposalReading = (
           // Only the Safe's own events prove its execution, whatever the
           // RPC returned.
           const found = findExecution(
-            matchingLogs(logs, { address: input.safe }),
+            matchingLogs(logs, { address: input.safe }).filter(
+              (log) =>
+                log.blockNumber !== null &&
+                log.blockNumber >= from &&
+                log.blockNumber <= to,
+            ),
             input.safeTxHash,
           );
           if (found) return executed(found);
@@ -169,7 +191,7 @@ export const proposalReading = (
         const reason = `Replaced by another transaction at nonce ${input.nonce}`;
         return {
           end: "failed",
-          detail: words`${reason}`,
+          detail: phrase("$reason", { reason }),
           amount,
           outcome: { kind: "replaced", reason },
         };
@@ -184,7 +206,14 @@ export const proposalReading = (
       const need = service.confirmationsRequired;
       amount = [have, need];
       return {
-        detail: words`${input.asDelegate ? words`Proposed as a delegate. ` : ""}${have}/${need} confirmations, nonce ${input.nonce}`,
+        detail: phrase("$asDelegate$have/$need confirmations, nonce $nonce", {
+          asDelegate: input.asDelegate
+            ? phrase("Proposed as a delegate. ")
+            : "",
+          have,
+          need,
+          nonce: input.nonce,
+        }),
         amount,
       };
     };

@@ -44,6 +44,20 @@ class Sim extends defineModule({
 const evml = createEvml();
 evml.use(Sim);
 
+it("runs one fork for a snippet, a sim import or an explicit renamed fork", async () => {
+  for (const script of [
+    "# load sim\n# sim:fork\nprint hi",
+    'print "load sim and sim:fork"',
+    "print hi\nload sim [fork>try]\nprint ok",
+    "std:load   sim [fork>try]\ntry (\n print hi\n)",
+    'load "sim"\nsim:fork (\n print hi\n)',
+  ]) {
+    const result = await evml.script(script).simulate({ suggest: true });
+    expect(result.error).toBeUndefined();
+    expect(result.suggestions).toEqual([SUGGESTION]);
+  }
+});
+
 it("passes the option to the fork and returns what it reports", async () => {
   const result = await evml
     .script("print hi")
@@ -106,4 +120,17 @@ it("says why there are no suggestions when they could not be given with their gu
   expect(result.error).toBeUndefined();
   expect(result.suggestions).toEqual([]);
   expect(result.suggestionsError).toBe("the node did not trace");
+});
+
+it("simulates off-chain effects before and after an explicit fork too", async () => {
+  const result = await evml
+    .script(`load sim
+set $cid @ipfs("before")
+sim:fork (
+ print @ipfs("inside")
+)
+print @ipfs("after")`)
+    .simulate();
+  expect(result.error).toBeUndefined();
+  expect(result.success).toBe(true);
 });

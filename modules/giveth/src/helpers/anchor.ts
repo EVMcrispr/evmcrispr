@@ -1,8 +1,8 @@
-import { defineHelper } from "@evmcrispr/sdk";
+import { address, defineHelper } from "@evmcrispr/sdk";
 import type Giveth from "..";
 import { fetchProject, getAnchor } from "../utils/graphql";
 
-export default defineHelper<Giveth>({
+export default defineHelper({
   name: "anchor",
   experimental: true,
   description:
@@ -15,8 +15,10 @@ export default defineHelper<Giveth>({
       description: "Giveth project slug",
     },
   ],
-  async run(module, { slug }) {
+  async run(module: Giveth, { slug: slugArg }) {
+    const slug = String(slugArg);
+
     const project = await fetchProject(module, slug);
-    return getAnchor(project, await module.getChainId());
+    return address(await getAnchor(project, await module.getChainId()));
   },
 });

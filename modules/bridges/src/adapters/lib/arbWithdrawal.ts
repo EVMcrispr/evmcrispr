@@ -6,8 +6,8 @@ import {
   ErrorException,
   isNear,
   matchingLogs,
+  phrase,
   utcLabel,
-  words,
 } from "@evmcrispr/sdk";
 import type { Address, Hex, Log, PublicClient } from "viem";
 import {
@@ -25,8 +25,8 @@ import {
 } from "viem";
 import { arbitrum, mainnet } from "viem/chains";
 import { ARB_NODE_INTERFACE, ARB_OUTBOX } from "../../addresses";
+import { received } from "../../utils/phrases";
 import { NotClaimableYet } from "../../utils/wait";
-import { received } from "../../utils/words";
 import type { ClaimPlan, SentTransfer, TransferStage } from "../types";
 
 /**
@@ -390,7 +390,9 @@ const nativeValue = (value: bigint): string | undefined =>
 function confirmationWait(until: number): TransferStage {
   return {
     over: 0,
-    detail: words`Sent. Waiting for its confirmation on ${chainLabel(mainnet.id)}`,
+    detail: phrase("Sent. Waiting for its confirmation on $mainnet", {
+      mainnet: chainLabel(mainnet.id),
+    }),
     eta: { label: "Claimable in", due: "Claimable any moment", until },
   };
 }
@@ -415,18 +417,22 @@ export async function arbWithdrawalStage(
     return {
       over: 1,
       end: "done",
-      detail: words`Ready to claim. Run \`bridges:claim\` on ${on}`,
+      detail: phrase("Ready to claim. Run `bridges:claim` on $chain", {
+        chain: on,
+      }),
     };
   const at = phase.executableAt;
   if (at !== undefined && isNear(at)) return confirmationWait(at);
   return {
     over: 0,
     end: "done",
-    detail: words`Sent. \`bridges:claim\` can receive it on ${on} ${
-      at === undefined
-        ? "once the rollup confirms it"
-        : `from around ${utcLabel(at)}`
-    }`,
+    detail: phrase("Sent. `bridges:claim` can receive it on $chain $when", {
+      chain: on,
+      when:
+        at === undefined
+          ? "once the rollup confirms it"
+          : `from around ${utcLabel(at)}`,
+    }),
   };
 }
 

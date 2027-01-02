@@ -105,6 +105,10 @@ contracts:verify $token --source $build
 
 The compiler itself (~9 MB) is downloaded from [binaries.soliditylang.org](https://binaries.soliditylang.org) on first use and cached for the session.
 
+Within one run, compiling the same source with the same options reuses
+the first build. A new run fetches URL sources and their imports again.
+Keep the returned list if you need to verify exactly what you deployed.
+
 ## See Also
 
 - [deploy](../commands/deploy.md) — deploy the compiled bytecode

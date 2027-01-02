@@ -3,12 +3,14 @@ import { encodeOperator, opsCall } from "@evmcrispr/sdk/onchain";
 import type Receipts from "..";
 import { resolveBlock } from "../utils/blockContext";
 
-export default defineHelper<Receipts>({
+export default defineHelper({
   name: "block.prevrandao",
   batchable: false,
   description:
     "RANDAO mix of a sealed block, as a number, addressed by number or tag (default: latest; pre-merge blocks carry proof-of-work difficulty semantics).",
   compileDescription: "Reads the block being written, and takes no arguments.",
+  facesDiffer:
+    "off-chain it reads a block that is sealed, and on-chain the one being written",
   returnType: "number",
   args: [
     {
@@ -24,7 +26,9 @@ export default defineHelper<Receipts>({
       description: "Chain to look on (default: current chain)",
     },
   ],
-  async run(module, { block, chain }) {
+  async run(module: Receipts, { block, chain: chainArg }) {
+    const chain = chainArg?.toString();
+
     // Post-merge headers seal the previous RANDAO mix in the mixHash
     // field (EIP-4399) — the exact value PREVRANDAO exposes on-chain.
     // Pre-merge blocks carry the proof-of-work mix digest there instead,
@@ -35,6 +39,6 @@ export default defineHelper<Receipts>({
   compile: async (ctx, node) => {
     if (node.args.length > 0)
       throw new ErrorException("@block.prevrandao! takes no arguments");
-    return opsCall(ctx, encodeOperator("prevRandao"), "Uint");
+    return opsCall(ctx, encodeOperator("prevRandao"), "uint256");
   },
 });

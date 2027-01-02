@@ -21,6 +21,7 @@ import {
   type FoundRoute,
   type Hop,
   type Protocol,
+  pathAmounts,
   quotePath,
   type SwapRoute,
   searchRoutes,
@@ -146,22 +147,17 @@ export async function quoteRoute(
   route: SwapRoute,
   req: QuoteRequest,
 ): Promise<RouteQuote> {
-  const total = route.paths.reduce((s, p) => s + (p.share ?? 0n), 0n);
-  let left = req.amount;
+  if (req.kind === "exactOut" && route.paths.length !== 1)
+    throw new ErrorException("an exact-output swap takes one path");
+  const amounts = pathAmounts(route, req.amount);
   let amountIn = 0n;
   let amountOut = 0n;
   for (const [i, path] of route.paths.entries()) {
-    const last = i === route.paths.length - 1;
-    const amount =
-      route.paths.length === 1 || last
-        ? left
-        : (req.amount * (path.share ?? 0n)) / total;
-    left -= amount;
     const quoted = await quotePath(
       module,
       path.hops,
       hopSources(req.chainId),
-      amount,
+      amounts[i],
       req.kind,
     );
     if (!quoted)

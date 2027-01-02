@@ -146,7 +146,12 @@ describe("Clear timeline", () => {
     expect(head(space.timeline.getState())?.text).toBe("exec 666");
     clearTimeline(space, me, 20_000);
     const state = space.timeline.getState();
-    expect(head(state)).toMatchObject({ text: "exec 666", ts: 20_000 });
+    expect(head(state)).toMatchObject({
+      text: "exec 666",
+      ts: 20_000,
+      source: "assistant",
+      author: { kind: "assistant" },
+    });
     expect(
       orderedEntries(state).filter((e) => e.kind === "cleared"),
     ).toHaveLength(1);

@@ -3,31 +3,52 @@ import type { Module } from "../Module";
 import type {
   Action,
   CommandExpressionNode,
+  DestructureSlot,
   TransactionAction,
 } from "../types";
+import type { Data } from "../utils/value";
 import type { ComposableExecution, InputParam } from "./erc8211";
-import type { CompileCtx, Operand } from "./types";
+import type { CompileCtx, OperatorKind, ReadHints } from "./types";
+
+declare const result: unique symbol;
 
 /** A typed value resolved by the executor, never a JavaScript preview. */
-export interface RuntimeValue {
+export interface Live<T extends Data = Data> extends ReadHints {
+  /** Type witness only. The serialized plan still contains just the source. */
+  readonly [result]: T;
   readonly kind: "runtime-value";
-  readonly operand: Operand & { kind: "call" };
+  readonly param: InputParam;
   readonly abiType: AbiParameter;
-  readonly batchId: Hex;
+  /** Direct assertion reads have no batch. Only scoped values can enter a plan. */
+  readonly batchId: Hex | null;
   /** Producer position, retained for typed plans and review. */
   readonly output?: { step: number; word: number };
 }
 
-export function isRuntimeValue(value: unknown): value is RuntimeValue {
+export function isRuntimeValue(value: unknown): value is Live {
+  if (!value || typeof value !== "object") return false;
+  const source = value as Partial<Live>;
   return (
-    !!value &&
-    typeof value === "object" &&
-    (value as RuntimeValue).kind === "runtime-value"
+    source.kind === "runtime-value" &&
+    typeof source.param?.paramData === "string" &&
+    typeof source.abiType?.type === "string" &&
+    (source.batchId === null || typeof source.batchId === "string")
+  );
+}
+
+export function isPlanRead(value: unknown): value is PlanRead {
+  const read = value as Partial<PlanRead> | null;
+  return (
+    read?.kind === "runtime-value" &&
+    read.operand?.kind === "call" &&
+    typeof read.operand.param?.paramData === "string" &&
+    typeof read.abiType?.type === "string" &&
+    typeof read.batchId === "string"
   );
 }
 
 export function hasRuntimeValue(value: unknown): boolean {
-  if (isRuntimeValue(value)) return true;
+  if (isRuntimeValue(value) || isPlanRead(value)) return true;
   if (Array.isArray(value)) return value.some(hasRuntimeValue);
   return (
     !!value &&
@@ -38,14 +59,28 @@ export function hasRuntimeValue(value: unknown): boolean {
 
 /** An unencoded call. Consumed during compilation; never sent to a wallet. */
 export interface PlannedCall {
-  target: Address | RuntimeValue;
+  target: Address | Live;
   /** Exact fixed calldata for a call with a dynamic target/value. */
   rawData?: Hex;
   /** Resolved argument bytes following rawData's fixed selector. */
   rawInput?: InputParam;
   abi: AbiFunction;
   args: unknown[];
-  value?: bigint | RuntimeValue;
+  value?: bigint | Live;
+}
+
+/** Version 1 plan data. The old wire fields exist only at serialization. */
+export interface PlanRead {
+  kind: "runtime-value";
+  batchId: Hex;
+  output?: Live["output"];
+  abiType: AbiParameter;
+  operand: ReadHints & {
+    kind: "call";
+    cat: OperatorKind;
+    param: InputParam;
+    abiType?: AbiParameter;
+  };
 }
 
 /** Serializable ABI values; numeric constants are canonical integer values. */
@@ -53,14 +88,14 @@ export type SmartBatchValue =
   | string
   | bigint
   | boolean
-  | RuntimeValue
+  | PlanRead
   | SmartBatchValue[]
   | { [name: string]: SmartBatchValue };
 export interface SmartBatchCall {
-  target: Address | RuntimeValue;
+  target: Address | PlanRead;
   abi: AbiFunction;
   args: SmartBatchValue[];
-  value: bigint | RuntimeValue;
+  value: bigint | PlanRead;
   rawData?: Hex;
   rawInput?: InputParam;
 }
@@ -73,7 +108,7 @@ export type SmartBatchStep =
       call?: SmartBatchCall;
       dynamicFields?: string[];
       /** A snapshotted predicate; false skips the call and its input reads. */
-      condition?: RuntimeValue;
+      condition?: PlanRead;
       reads?: { name: string; step: number; word: number }[];
       label: string;
       line?: number;
@@ -113,9 +148,30 @@ export interface SmartCommandPlan {
 /** One lexical loop; each flag refers to a frozen boolean in batch storage. */
 export interface SmartLoopFrame {
   parent?: SmartLoopFrame;
-  active?: RuntimeValue;
-  iteration?: RuntimeValue;
+  active?: Live;
+  iteration?: Live;
   runtimeControl?: boolean;
+  /** The depth of the scope of its passes. */
+  scope?: number;
+}
+
+/** The depth of the scope a live branch opened: what is assigned in the
+ *  branch ends with it. Undefined outside one. */
+export function smartBranchScope(state: SmartBatchState): number | undefined {
+  let scope = state.condition ? state.branch : undefined;
+  for (let loop = state.loop; loop; loop = loop.parent)
+    if (loop.active || loop.iteration)
+      scope = Math.max(scope ?? 0, loop.scope ?? 0);
+  return scope;
+}
+
+/** Whether a line of a definition may be skipped by a condition of the
+ *  definition itself, and not only by one around its call. */
+export function isLiveInDefinition(state: SmartBatchState): boolean {
+  if (state.condition !== state.entry) return true;
+  for (let loop = state.loop; loop; loop = loop.parent)
+    if (loop.active || loop.iteration) return true;
+  return false;
 }
 
 export function hasSmartCondition(state: SmartBatchState): boolean {
@@ -128,19 +184,29 @@ export function hasSmartCondition(state: SmartBatchState): boolean {
 /** Interpretation-only state; the finished plan contains no closures or AST. */
 export interface SmartBatchState {
   plan: SmartBatchPlan;
-  condition?: RuntimeValue;
+  condition?: Live;
+  /** The condition around the call of the definition being run. */
+  entry?: Live;
+  /** The depth of the scope that depends on `condition`. */
+  branch?: number;
+  /** The depth of the scope of the smart block. */
+  scope?: number;
   loop?: SmartLoopFrame;
-  snapshots: WeakMap<RuntimeValue, RuntimeValue>;
+  snapshots: WeakMap<Live, Live>;
+  /** Forget reads whose storage writes are about to be removed from the plan. */
+  rollbackSnapshots(firstStep: number): void;
   append(
     module: Module,
     node: CommandExpressionNode,
     result: SmartCommandPlan,
   ): Promise<void>;
+  /** Keeps what the call of a step already in the plan returns. */
+  capture(module: Module, slots: DestructureSlot[], step: number): void;
   snapshot(
     ctx: CompileCtx,
-    value: RuntimeValue,
+    value: Live,
     options?: { control?: boolean },
-  ): Promise<RuntimeValue>;
+  ): Promise<Live>;
 }
 
 export interface SmartBatchAction {

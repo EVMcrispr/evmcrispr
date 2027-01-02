@@ -1,13 +1,8 @@
-import type { AbiFunction, AbiParameter, Address, Hex } from "viem";
+import type { AbiFunction, Address, Hex } from "viem";
 import { parseAbiItem } from "viem";
 import { COLLECTIONS_ADDRESS } from "./addresses";
 import { unwrapBytesParam } from "./collections";
-import {
-  byteLenParamOf,
-  opReadParam,
-  returnWordParam,
-  wordOpParam,
-} from "./compile";
+import { byteLenParamOf, opReadParam, wordOpParam } from "./compile";
 import { type ArgSpec, buildCall, callParam } from "./construct";
 import { encodePick, encodeRead, gatherParam } from "./core";
 import type { InputParam } from "./erc8211";
@@ -15,7 +10,7 @@ import { rawParam, staticCallParam, toWord } from "./erc8211";
 import { GraphBuilder, graphParam } from "./graph";
 import { bytesTail, mergeSegments, type Piece, wordPiece } from "./layout";
 import { OP_SELECTORS } from "./operators";
-import type { Category, CompileCtx, Operand } from "./types";
+import type { CompileCtx } from "./types";
 
 export {
   bytesPayloadParam,
@@ -162,7 +157,7 @@ export function foldParam(
   template: Hex,
   accOffset: bigint,
   elemOffsets: readonly bigint[],
-  init: bigint,
+  init: bigint | InputParam,
   exit: number,
 ): InputParam {
   const templateTail = bytesTail(template);
@@ -178,7 +173,7 @@ export function foldParam(
       wordSpan(224n), // offset_template
       wordSpan(accOffset),
       wordSpan(BigInt(offsetsAt)), // offset_elemOffsets
-      wordSpan(init),
+      wordPiece(init),
       wordSpan(BigInt(exit)),
       templateTail,
       offsetsTail,
@@ -495,35 +490,6 @@ export function unzipParam(
       s,
     ]),
   );
-}
-
-/**
- * A P1 single-read operand: a direct staticcall with build-time calldata,
- * whose returndata encodes `outputs`. `pickWord` unwraps one word of a
- * multi-value return through a core `pick`, so the operand stays a clean
- * single word for the word machine (a single constraint checks word 0,
- * but nested splices carry the full returndata). A word that holds a
- * narrow value (`uint8`, `address`) is read through `nav`, which checks
- * it for its declared type.
- */
-export function directReadOperand(
-  ctx: CompileCtx,
-  target: Address,
-  data: Hex,
-  outputs: readonly AbiParameter[],
-  cat: Category,
-  pickWord?: bigint,
-): Operand {
-  return {
-    kind: "call",
-    param: returnWordParam(
-      ctx,
-      staticCallParam(target, data),
-      outputs,
-      pickWord,
-    ),
-    cat,
-  };
 }
 
 /**

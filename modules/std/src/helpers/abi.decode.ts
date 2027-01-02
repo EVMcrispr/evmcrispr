@@ -1,5 +1,7 @@
 import type { DestructureSlot } from "@evmcrispr/sdk";
 import {
+  abiValues,
+  dataOf,
   defineHelper,
   ErrorException,
   HelperFunctionError,
@@ -7,18 +9,19 @@ import {
 import { staticCallParam } from "@evmcrispr/sdk/onchain";
 import {
   applyValueLens,
-  categoryFromAbiType,
   chainArgWithLens,
   lensPath,
   lensSelectData,
   lensSlots,
   payloadParam,
   requireBytesLike,
+  scalarRead,
   walkNavPath,
 } from "@evmcrispr/sdk/onchain/compiler";
 import type { AbiParameter } from "viem";
 import { decodeAbiParameters, parseAbiParameters } from "viem";
 import type Std from "..";
+import { checkAbiData } from "../utils/abiData";
 
 const LENS_CONTEXT =
   'selecting one decoded value, e.g. @abi.decode!("uint256,address" $data [_ $])';
@@ -43,7 +46,7 @@ function selectDecodedValue(
   return applyValueLens([...decoded], slots);
 }
 
-export default defineHelper<Std>({
+export default defineHelper({
   name: "abi.decode",
   description:
     "Decode ABI-encoded bytes into values given a comma-separated type list; a lens selects one of them.",
@@ -67,7 +70,11 @@ export default defineHelper<Std>({
         "A [_ $] lens selecting one decoded value; without it the whole decoded array is returned",
     },
   ],
-  async run(_, { types, data, lens }, { node }) {
+  async run(
+    _: Std,
+    { types: { value: types }, data: { value: data }, lens },
+    { node },
+  ) {
     let params: readonly AbiParameter[];
     try {
       params = parseTypeList(types);
@@ -78,18 +85,18 @@ export default defineHelper<Std>({
     let decoded: readonly unknown[];
     try {
       decoded = decodeAbiParameters(params, data);
+      checkAbiData(params, data);
     } catch (err) {
       throw new HelperFunctionError(
         node,
         `failed to decode: ${(err as Error).message}`,
       );
     }
-    if (lens === undefined) return [...decoded] as any;
-    return selectDecodedValue(
-      params,
-      lensSlots(lens, LENS_CONTEXT),
-      decoded,
-    ) as any;
+    const values = abiValues(params, decoded);
+    if (lens === undefined) return values;
+    return dataOf(
+      selectDecodedValue(params, lensSlots(lens, LENS_CONTEXT), values),
+    );
   },
   compile: async (ctx, node) => {
     const [typesNode, dataNode, lensNode] = node.args;
@@ -127,10 +134,6 @@ export default defineHelper<Std>({
         `@abi.decode! cannot return an array selection (${terminal.type}); select an element or a string/bytes value`,
       );
     }
-    return {
-      kind: "call",
-      param: staticCallParam(ctx.core, data),
-      cat: categoryFromAbiType(terminal.type),
-    };
+    return scalarRead(staticCallParam(ctx.core, data), terminal);
   },
 });

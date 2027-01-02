@@ -127,6 +127,11 @@ timestamp on). The gas limit is not a cap: a transaction may ask for more.
 On `rpc` the node simulates the blocks after the forked one, so a contract
 reads their number, timestamp and hashes instead.
 
+On these three backends, `@block()` follows the fork's height and clock.
+You can read a previous `wait` block by number. Simulated blocks have no
+canonical hash. A height beyond the fork's head is unavailable even if the
+upstream chain has already reached it.
+
 `ethereumjs` and `revm` run the rules the chain has at the forked block
 (Prague, Osaka or Amsterdam, the execution layer's name for Glamsterdam).
 When `wait` takes the fork past the time the chain activates Amsterdam, they
@@ -165,6 +170,15 @@ sim:fork --using anvil (
 Bridge transfers arrive the way the real ones do. When a bridge transaction executes, the fork scans its receipt for the source event. A transfer that has to be claimed waits for [`bridges:claim`](../../../bridges/src/commands/claim.md) on the destination chain, where the simulation stands in for what only the real chains can give: a mocked Circle attestation drives the real `receiveMessage` mint for CCTP, and a withdrawal to Ethereum is finalized as its portal does once it accepts the proof. The others are delivered when the script switches to the destination chain: an impersonated relayer fill for Across, an impersonated endpoint calling `lzReceive` for LayerZero, a replayed deposit for the canonical bridges. When the block ends on another chain than the one the fork started on, the fork returns to its starting chain, as any block puts its chain back, and transfers bound for it are delivered then. What is left to claim, and a transfer whose destination chain the fork is never on, are reported when the block ends.
 
 On a fork of Arbitrum, `ArbSys` (`0x64`) is a stand-in: the real one is part of Arbitrum's node, not a contract that can be forked. It sends messages to Ethereum, which is what withdrawals use, and answers `arbBlockNumber`, `arbBlockHash` and `arbChainID`. Arbitrum's other built-in contracts (`ArbGasInfo`, `ArbRetryableTx`…) are not there. The `rpc` and Tenderly backends run on nodes of their own, and get no stand-in.
+
+Some Anvil versions implement only `arbBlockNumber` at `0x64`. When the
+local node rejects `arbChainID` with `PrecompileError`, `--using anvil`
+automatically replays the Arbitrum leg through that same node's
+`eth_simulateV1`. Each simulated block overrides the code at `0x64`,
+including for calls made by token gateways. The fork retains its history
+across chain switches. This leg has a 256-block replay limit and uses
+synthetic receipts. Features that require mined transactions, such as
+transaction tracing and same-block composition, are unavailable on it.
 
 Each backend hosts the extra chains differently:
 

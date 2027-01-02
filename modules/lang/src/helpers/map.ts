@@ -1,4 +1,5 @@
 import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { liveArray } from "@evmcrispr/sdk/onchain";
 import {
   arrayValuesParam,
   canonicalArgSpec,
@@ -12,7 +13,7 @@ import {
 import type Lang from "..";
 import { wordCallbackTemplate } from "../utils/wordCallback";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "map",
   description: "Transform each element of an array by applying a helper.",
   compileDescription:
@@ -30,7 +31,7 @@ export default defineHelper<Lang>({
       description: "Transform helper applied to each element",
     },
   ],
-  async run(_, { arr, fn }) {
+  async run(_: Lang, { arr, fn }) {
     const results = [];
     for (const item of arr) {
       results.push(await fn(item));
@@ -40,17 +41,18 @@ export default defineHelper<Lang>({
   compile: async (ctx, node) => {
     if (node.args.length !== 2) {
       throw new ErrorException(
-        '@map! expects (call transform), e.g. @map!($vault::caps() @dbl!) with def @dbl! "$x: number -> number" @calc!($x * 2)',
+        "@map! expects (call transform), e.g. @map!($vault::!{caps()(uint256[])} @dbl!) with def @dbl! [x!: number] number @calc!($x! * 2)",
       );
     }
     const array = await typedArrayArg(ctx, node.args[0], "map!");
-    const { callbackSpec, output } = await compileCollectionCallback(
+    const { callbackSpec, output, operand } = await compileCollectionCallback(
       ctx,
       node.args[1],
       [array.element],
+      { wordTemplate: !!array.words },
     );
     const tpl = array.words
-      ? await wordCallbackTemplate(ctx, node.args[1], [array.element], output)
+      ? wordCallbackTemplate(ctx, operand, [array.element], output)
       : undefined;
     if (!tpl) {
       const values = arrayValuesParam(ctx, array);
@@ -62,26 +64,26 @@ export default defineHelper<Lang>({
       ]);
       return packedArrayOperand(ctx, result, output, { validated: true });
     }
-    return {
-      kind: "call",
-      param: mapWordsParam(
+    return liveArray(
+      mapWordsParam(
         ctx,
         array.words!,
         tpl.target,
         tpl.template,
         tpl.elemOffsets,
       ),
-      cat: "Bytes",
-      collection: {
+      {
         element: output,
         transport: "words",
       },
-      mapOf: {
-        words: array.words!,
-        target: tpl.target,
-        template: tpl.template,
-        elemOffsets: tpl.elemOffsets,
+      {
+        mapOf: {
+          words: array.words!,
+          target: tpl.target,
+          template: tpl.template,
+          elemOffsets: tpl.elemOffsets,
+        },
       },
-    };
+    );
   },
 });

@@ -7,8 +7,9 @@ import {
   many,
   recursiveParser,
 } from "arcsecond";
-import type { AbiFunction, AbiParameter } from "viem";
+import type { AbiFunction } from "viem";
 import { parseAbiItem } from "viem";
+import { formatParamType } from "./abiShape";
 import { regex } from "./parsers";
 import type { ArgType } from "./schema";
 
@@ -71,28 +72,10 @@ export function isReadAbiSignature(value: string): boolean {
   return isFunctionSignature(parts.body);
 }
 
-/** Reconstruct a Solidity type string from an AbiParameter, handling tuples. */
-function formatAbiParamType(param: AbiParameter): string {
-  if (param.type === "tuple" && "components" in param && param.components) {
-    const inner = param.components.map(formatAbiParamType).join(",");
-    return `(${inner})`;
-  }
-  if (
-    param.type.startsWith("tuple[") &&
-    "components" in param &&
-    param.components
-  ) {
-    const inner = param.components.map(formatAbiParamType).join(",");
-    const arraySuffix = param.type.slice("tuple".length);
-    return `(${inner})${arraySuffix}`;
-  }
-  return param.type;
-}
-
 /** Format an AbiFunction as a read-abi string: `balanceOf(address)(uint256)`. */
 export function toReadAbiSignature(func: AbiFunction): string {
-  const inputs = func.inputs.map(formatAbiParamType).join(",");
-  const outputs = func.outputs.map(formatAbiParamType).join(",");
+  const inputs = func.inputs.map(formatParamType).join(",");
+  const outputs = func.outputs.map(formatParamType).join(",");
   return `${func.name}(${inputs})(${outputs})`;
 }
 
@@ -114,7 +97,7 @@ export function parseSignatureParamTypes(sig: string): ArgType[] {
   try {
     const bare = sig.startsWith("function ") ? sig.slice(9) : sig;
     const item = parseAbiItem(`function ${bare}`) as AbiFunction;
-    return item.inputs.map((p) => solidityTypeToArgType(formatAbiParamType(p)));
+    return item.inputs.map((p) => solidityTypeToArgType(formatParamType(p)));
   } catch {
     return [];
   }

@@ -1,6 +1,6 @@
-import type { Abi, Address } from "@evmcrispr/sdk";
+import type { Abi } from "@evmcrispr/sdk";
 import { AddressSet } from "@evmcrispr/sdk";
-import type { AbiFunction } from "viem";
+import type { AbiFunction, Address } from "viem";
 import { keccak256, toFunctionSignature, toHex } from "viem";
 import type {
   App,
@@ -23,7 +23,7 @@ export const buildAppPermissions = (
   currentPermissions: ParsedApp["roles"],
 ): PermissionMap => {
   const appPermissions = appRoles.reduce((roleMap: PermissionMap, role) => {
-    roleMap.set(role.bytes, {
+    roleMap.set(role.bytes.toLowerCase(), {
       manager: undefined,
       grantees: new AddressSet(),
     });
@@ -31,8 +31,7 @@ export const buildAppPermissions = (
   }, new Map());
 
   currentPermissions.forEach((role) => {
-    appPermissions.set(role.roleHash, {
-      ...appPermissions.get(role.roleHash),
+    appPermissions.set(role.roleHash.toLowerCase(), {
       manager: role.manager,
       grantees: new AddressSet(
         role.grantees.map(

@@ -12,31 +12,31 @@ describeCommand("def", {
   docCases: [
     {
       description: "Constant helper - returns a fixed address",
-      code: `def @myAddr "address" 0x44fA8E6f47987339850636F88629646662444217\nset $result @myAddr`,
+      code: `def @myAddr [] address 0x44fA8E6f47987339850636F88629646662444217\nset $result @myAddr`,
     },
     {
       description: "Helper with typed parameters",
-      code: `def @double "$n: number -> number" @num($n * 2)\nset $result @double(5)`,
+      code: `def @double [n: number] number @num($n * 2)\nset $result @double(5)`,
     },
     {
       description: "Boolean helper",
-      code: `def @isPositive "$n: number -> bool" @bool($n > 0)\nset $result @isPositive(5)`,
+      code: `def @isPositive [n: number] bool @bool($n > 0)\nset $result @isPositive(5)`,
     },
     {
       description: "Composition",
-      code: `def @double "$n: number -> number" @num($n * 2)\ndef @quadruple "$n: number -> number" @double(@double($n))\nset $result @quadruple(3)`,
+      code: `def @twice [n: number] number @num($n * 2)\ndef @quadruple [n: number] number @twice(@twice($n))\nset $result @quadruple(3)`,
     },
     {
       description:
         "Inline module - a def of defs, used as if the module was loaded",
       code: `def module math (
-  def @double "$n: number -> number" @num($n * 2)
+  def @double [n: number] number @num($n * 2)
 )
 set $result @math:double(21)`,
     },
     {
       description: "Guard clause - def return exits the command body early",
-      code: `def maybe-print "$n: number" (
+      code: `def maybe-print [n: number] (
   if @bool($n == 0) (
     def return
   )
@@ -406,7 +406,7 @@ set $result @mapTwice($items @double @inc)`,
       name: "should bind a bang def separately from its non-bang twin",
       script: `
 def @double "$x: number -> number" @num($x * 2)
-def @double! "$x: number -> number" @calc!($x * 2)
+def @double! "$x!: number -> number" @calc!($x! * 2)
 set $r @double(3)`,
       validate: (_actions, interpreter) => {
         expect(
@@ -424,7 +424,7 @@ set $r @double(3)`,
       // without this check the call would silently interpret.
       name: "should refuse to run a bang def off-chain",
       script: `
-def @double! "$x: number -> number" @calc!($x * 2)
+def @double! "$x!: number -> number" @calc!($x! * 2)
 set $r @double!(3)`,
       error: "only valid inside an on-chain expression",
     },
@@ -432,12 +432,12 @@ set $r @double!(3)`,
       // An on-chain body compiles rather than runs, so inferTypes cannot
       // learn anything from it. Ask for the signature instead of guessing.
       name: "should require a typed signature on a bang def",
-      script: `def @double! "$x" @calc!($x * 2)`,
+      script: `def @double! "$x!" @calc!($x! * 2)`,
       error: "needs a fully typed signature",
     },
     {
       name: "should require a return type on a bang def",
-      script: `def @double! "$x: number" @calc!($x * 2)`,
+      script: `def @double! "$x!: number" @calc!($x! * 2)`,
       error: "return type is missing",
     },
     {
@@ -445,7 +445,7 @@ set $r @double!(3)`,
       script: `
 def @foo "number" 1
 def @foo "number" 2`,
-      error: "already exists",
+      error: "is already defined in this block",
     },
     {
       name: "should fail when calling a user-defined helper with too few args",

@@ -8,8 +8,17 @@ import type Giveth from "..";
  *  - `locked`   the lm's totalAmountLocked (lock +, unlock −)
  *  - `unlocked` GIV freed by in-script unlocks (unlock +)
  *  - `claimed`  GIV claimed from the GIVstream (claim +)
+ *  - `harvested` staking rewards already collected by a pending claim
+ *  - `round:N`  amount already freed by a pending unlock of round N
  */
-export type VirtualKind = "giv" | "staked" | "locked" | "unlocked" | "claimed";
+export type VirtualKind =
+  | "giv"
+  | "staked"
+  | "locked"
+  | "unlocked"
+  | "claimed"
+  | "harvested"
+  | `round:${bigint}`;
 
 /* Not to be confused with the sdk's `OffchainOverlay` (`module.offchain`):
  * that records simulated OFF-chain effects inside `sim:fork`, where this

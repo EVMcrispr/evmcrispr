@@ -37,7 +37,7 @@ if @bool(1 == 1) (
 set $x 10
 if @bool($x > 0) (
   print "positive"
-) (
+) else (
   print "non-positive"
 )
 ```

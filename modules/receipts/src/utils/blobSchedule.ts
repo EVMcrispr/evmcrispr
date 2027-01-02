@@ -68,14 +68,13 @@ const SCHEDULES: Record<number, ForkPoint[]> = {
   ],
 };
 
-/**
- * The denominator in force on `chainId` at `timestamp`.
- *
- * Callers should skip this entirely when `excessBlobGas` is zero: the
- * exponential is then the floor whatever the denominator, so a quiet chain
- * needs no schedule at all. That is what keeps this from breaking the chains
- * absent from the table, which is most of them.
- */
+/** These chains use Ethereum's one-wei floor. Other chains can set
+ * another minimum even with no excess, so ask for the actual price. */
+export function hasBlobSchedule(chainId: number): boolean {
+  return Object.hasOwn(SCHEDULES, chainId);
+}
+
+/** The denominator in force on `chainId` at `timestamp`. */
 export function blobBaseFeeUpdateFraction(
   chainId: number,
   timestamp: bigint,

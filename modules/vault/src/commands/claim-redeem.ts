@@ -3,7 +3,9 @@ import {
   ErrorException,
   encodeAction,
   fieldItem,
-  words,
+  phrase,
+  tokenAmount,
+  unwrap,
 } from "@evmcrispr/sdk";
 import { isRuntimeValue, parseAmountOrMax } from "@evmcrispr/sdk/onchain";
 import type Vault from "..";
@@ -13,7 +15,7 @@ import { rejectNative } from "../utils/amounts";
 import { parseExact, parseRequestId } from "../utils/requests";
 import { readVault7540Uint } from "../utils/smart";
 
-export default defineCommand<Vault>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "claim-redeem",
   description:
@@ -64,15 +66,19 @@ export default defineCommand<Vault>({
     },
   ],
   completions: { amount: () => [fieldItem("max")] },
-  async run(module, { amount, vault }, { opts, report }) {
+  async run(
+    module: Vault,
+    { amount, vault: { value: vault } },
+    { opts, report },
+  ) {
     rejectNative(vault);
     const exact = parseExact(opts, "shares");
     const requestId = parseRequestId(opts);
     const parsed = parseAmountOrMax(amount, module);
     await requireAsyncRedeem(module, vault);
     const owner = await module.getSender();
-    const controller = opts.controller ?? owner;
-    const receiver = opts.to ?? owner;
+    const controller = unwrap(opts.controller) ?? owner;
+    const receiver = unwrap(opts.to) ?? owner;
     const claimable =
       parsed === "max"
         ? exact === "shares"
@@ -92,8 +98,12 @@ export default defineCommand<Vault>({
     return report
       .task(
         exact === "shares"
-          ? words`Claim the assets of ${words.amount(vault, claimable)} redeemed`
-          : words`Claim ${words.amount(() => vaultAsset(module, vault), claimable)} from the vault`,
+          ? phrase("Claim the assets of $amount redeemed", {
+              amount: tokenAmount(vault, claimable),
+            })
+          : phrase("Claim $amount from the vault", {
+              amount: tokenAmount(() => vaultAsset(module, vault), claimable),
+            }),
       )
       .send(
         "claim",

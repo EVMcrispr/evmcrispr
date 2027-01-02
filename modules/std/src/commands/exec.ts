@@ -1,14 +1,19 @@
 import {
+  applyTransactionOptions,
   defineCommand,
   encodeAction,
   functionName,
-  words,
+  phrase,
+  tokenAmount,
+  transactionFeeOpts,
+  transactionValue,
+  unwrap,
 } from "@evmcrispr/sdk";
-import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import { zeroAddress } from "viem";
 import type Std from "..";
+import { fromOpt, nonceOpt } from "../utils/transaction-options";
 
-export default defineCommand<Std>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "exec",
   description:
@@ -40,70 +45,35 @@ export default defineCommand<Std>({
       type: "number",
       description: "ETH to send with the call (in wei)",
     },
-    {
-      name: "from",
-      type: "address",
-      description:
-        "Deprecated: run the command inside `switch --as <address> ( … )`. Sender address (requires simulation or connected wallet)",
-      deprecated: "Wrap the command in `switch --as <address> ( … )` instead.",
-    },
-    { name: "gas", type: "number", description: "Gas limit" },
-    {
-      name: "max-fee-per-gas",
-      type: "number",
-      description: "Max fee per gas (EIP-1559)",
-    },
-    {
-      name: "max-priority-fee-per-gas",
-      type: "number",
-      description: "Max priority fee per gas (EIP-1559)",
-    },
-    {
-      name: "nonce",
-      type: "number",
-      description: "Transaction nonce override",
-    },
+    fromOpt,
+    ...transactionFeeOpts,
+    nonceOpt,
   ],
-  async run(_module, { contractAddress, signature, params }, { opts, report }) {
+  async run(
+    _module: Std,
+    { contractAddress: contractAddressArg, signature, params },
+    { opts, report },
+  ) {
+    const contractAddress = unwrap(contractAddressArg);
+
+    const value = transactionValue(opts.value);
     const execAction = encodeAction(contractAddress, signature, params, {
-      value:
-        opts.value === undefined
-          ? undefined
-          : isRuntimeValue(opts.value)
-            ? opts.value
-            : BigInt(opts.value),
+      value,
     });
-
-    if (opts.from) {
-      execAction.from = opts.from;
-    }
-
-    if (opts.gas !== undefined) {
-      execAction.gas = BigInt(opts.gas);
-    }
-
-    if (opts["max-fee-per-gas"] !== undefined) {
-      execAction.maxFeePerGas = BigInt(opts["max-fee-per-gas"]);
-    }
-
-    if (opts["max-priority-fee-per-gas"] !== undefined) {
-      execAction.maxPriorityFeePerGas = BigInt(
-        opts["max-priority-fee-per-gas"],
-      );
-    }
-
-    if (opts.nonce !== undefined) {
-      execAction.nonce = Number(opts.nonce);
-    }
-
-    const { value } = opts;
+    applyTransactionOptions(execAction, opts);
     const sent =
       value === undefined
         ? ""
-        : words` with ${words.amount(zeroAddress, isRuntimeValue(value) ? value : BigInt(value))}`;
+        : phrase(" with $amount", {
+            amount: tokenAmount(zeroAddress, value),
+          });
     return report
       .task(
-        words`Call ${functionName(signature)} on ${words.or(contractAddress, "a contract")}${sent}`,
+        phrase("Call $fn on $contract$sent", {
+          fn: functionName(signature),
+          contract: contractAddress,
+          sent,
+        }),
       )
       .send("make the call", execAction, { noun: "call" });
   },

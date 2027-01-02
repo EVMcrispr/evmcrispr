@@ -1,9 +1,9 @@
-import { defineCommand, words } from "@evmcrispr/sdk";
+import { defineCommand, phrase } from "@evmcrispr/sdk";
 import { zeroAddress } from "viem";
 import type Safe from "..";
 import { encodeGuardChange } from "../utils";
 
-export default defineCommand<Safe>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -21,7 +21,7 @@ export default defineCommand<Safe>({
         "Remove the module guard instead of the transaction guard (Safe v1.5.0 or later, or upgraded by safe:upgrade earlier in the block)",
     },
   ],
-  async run(module, _args, { opts, report }) {
+  async run(module: Safe, _args, { opts, report }) {
     const change = await encodeGuardChange(
       module,
       "safe:remove-guard",
@@ -32,7 +32,7 @@ export default defineCommand<Safe>({
     const kind = opts.module ? "module" : "transaction";
     const safe = await module.resolveSafe();
     return report
-      .task(words`Remove the ${kind} guard of Safe ${safe}`)
+      .task(phrase("Remove the $kind guard of Safe $safe", { kind, safe }))
       .send("remove the guard", change, { noun: "change" });
   },
 });

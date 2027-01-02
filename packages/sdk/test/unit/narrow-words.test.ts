@@ -10,6 +10,7 @@ import { returnWordParam } from "../../src/onchain/compile";
 import { CORE_ABI } from "../../src/onchain/core";
 import { type InputParam, staticCallParam } from "../../src/onchain/erc8211";
 import {
+  firstWordOf,
   uncheckedWord,
   wordLeaf,
   wordRange,
@@ -75,8 +76,12 @@ describe("returnWordParam", () => {
   const ctx = { core: CORE };
   const base = staticCallParam(TARGET, "0x12345678");
 
-  it("leaves a full-word read raw", () => {
-    expect(returnWordParam(ctx, base, outputs("(uint256)"))).toBe(base);
+  it("cuts a full-word read to one word, and keeps the read for who looks at the first only", () => {
+    const cut = returnWordParam(ctx, base, outputs("(uint256)"));
+    expect(coreCall(cut).functionName).toBe("pick");
+    expect(coreCall(cut).args?.[1]).toBe(0n);
+    expect(firstWordOf(cut)).toBe(base);
+    expect(uncheckedWord(cut)).toBeUndefined();
     const picked = returnWordParam(
       ctx,
       base,

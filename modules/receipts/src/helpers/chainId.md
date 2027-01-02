@@ -21,7 +21,7 @@ The chain id of the chain the script runs against.
 ```evml
 load receipts
 
-assert @chainId! == 100 "wrong chain"
+assert @receipts:chainId! == 100 "wrong chain"
 ```
 
 ## See Also

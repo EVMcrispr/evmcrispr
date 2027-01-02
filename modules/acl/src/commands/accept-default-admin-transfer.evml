@@ -1,0 +1,9 @@
+def module acl (
+  # Accept the admin role of $contract.
+  # Must be sent by the pending admin, once the schedule of the transfer has passed.
+  def accept-default-admin-transfer [
+    contract!: address    # AccessControlDefaultAdminRules contract address
+  ] (
+    exec $contract! "acceptDefaultAdminTransfer()"
+  )
+)

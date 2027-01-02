@@ -2,14 +2,14 @@ import { progressOf } from "@evmcrispr/test-utils/evml";
 import "../../setup";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { Action } from "@evmcrispr/sdk";
-import { words } from "@evmcrispr/sdk";
+import { phrase } from "@evmcrispr/sdk";
 import type { Entry } from "@evmcrispr/sdk/host";
 import type { Log } from "viem";
 import { base, mainnet } from "viem/chains";
 import native from "../../../src/adapters/native";
 import type { TransferStage } from "../../../src/adapters/types";
 import { claimTiming } from "../../../src/commands/claim";
-import { holdsSeveral, transferTiming } from "../../../src/utils/follow";
+import { ambiguousTransfer, transferTiming } from "../../../src/utils/follow";
 import { NotClaimableYet } from "../../../src/utils/wait";
 import { USDC_MAINNET } from "../../fixtures";
 import {
@@ -178,8 +178,8 @@ describe("Bridges > following a transfer", () => {
     expect(ids(snapshots).size).toBe(1);
     expect(snapshots[0]).toMatchObject({
       title: "Claim 100 USDC Ethereum → Base (CCTP)",
-      detail: "Waiting for wallet…",
     });
+    expect(snapshots[0].detail).toBe("Waiting for wallet…");
     expect(progressOf(snapshots[0])).toEqual([2, 3]);
     expect(snapshots.at(-1)).toMatchObject({
       state: "done",
@@ -189,7 +189,11 @@ describe("Bridges > following a transfer", () => {
   });
 
   it("does not guess when a transaction holds several transfers", () => {
-    const log = (topic: string) => ({ topics: [topic] }) as unknown as Log;
+    const log = (topic: string) =>
+      ({
+        topics: [topic],
+        address: "0x4200000000000000000000000000000000000016",
+      }) as unknown as Log;
     const passed =
       "0x02a52367d10742d8032712c1bb8e0144ff1ec5ffda1ed7d70bb05a2744955054";
     const src = (logs: Log[]) => ({
@@ -197,8 +201,10 @@ describe("Bridges > following a transfer", () => {
       hash: BURN_HASH,
       logs,
     });
-    expect(holdsSeveral(native, src([log(passed)]))).toBe(false);
-    expect(holdsSeveral(native, src([log(passed), log(passed)]))).toBe(true);
+    expect(ambiguousTransfer(native, src([log(passed)]))).toBe(false);
+    expect(ambiguousTransfer(native, src([log(passed), log(passed)]))).toBe(
+      true,
+    );
   });
 });
 
@@ -207,7 +213,7 @@ describe("Bridges > a claim made too early", () => {
   const CLAIM = `bridges:claim ${BURN_HASH} --from-chain mainnet --using NativeBridge`;
   const soon = (seconds: number): TransferStage => ({
     over: 0,
-    detail: words`Proven. Waiting to finalize`,
+    detail: phrase("Proven. Waiting to finalize"),
     eta: {
       label: "Finalizable in",
       due: "Finalizable any moment",
@@ -234,7 +240,7 @@ describe("Bridges > a claim made too early", () => {
     native.stage = async () => ({
       over: 1,
       end: "done",
-      detail: words`Finalized. 2.5 ETH received`,
+      detail: phrase("Finalized. 2.5 ETH received"),
     });
   }
   beforeEach(() => {

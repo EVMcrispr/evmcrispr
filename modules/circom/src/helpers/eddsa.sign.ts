@@ -3,7 +3,7 @@ import type Circom from "..";
 import { parseSecret, signMessage } from "../utils/eddsa";
 import { parseFieldInput } from "../utils/field";
 
-export default defineHelper<Circom>({
+export default defineHelper({
   name: "eddsa.sign",
   description:
     "Sign a field-element message with EdDSA over Baby Jubjub (Poseidon variant), returning the signature as [R8x R8y S]; destructure it or pass it whole to @circom:eddsa.verify or into circuit inputs.",
@@ -20,7 +20,7 @@ export default defineHelper<Circom>({
       description: "Field-element message to sign (hash larger data first)",
     },
   ],
-  async run(_, { secret, message }) {
+  async run(_: Circom, { secret: { value: secret }, message }) {
     const { r8, s } = await signMessage(
       parseSecret(secret, "secret"),
       parseFieldInput(message, "message"),

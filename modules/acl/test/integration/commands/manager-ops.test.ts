@@ -13,6 +13,20 @@ describeCommand("schedule", {
     "AccessControl > commands > schedule <manager> <target> <signature> [params] [--when]",
   module: "acl",
   preamble: "load acl",
+  errorCases: [
+    {
+      name: "does not discard a live argument when scheduling a zero-argument call",
+      script: `batch !(
+  acl:schedule ${MANAGER} ${TOKEN_DISTRO} "pause()" ${TOKEN_DISTRO}::!{duration()(uint256)}
+)`,
+      error: "pause expects 0 arguments, got 1",
+    },
+    {
+      name: "does not turn a negative fraction into the earliest execution time",
+      script: `acl:schedule ${MANAGER} ${TOKEN_DISTRO} setDuration(uint256) 1 --when @num(-1 / 2)`,
+      error: "--when must not round to zero",
+    },
+  ],
   cases: [
     {
       name: "should encode a schedule action with when = 0 by default",

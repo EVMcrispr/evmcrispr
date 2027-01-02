@@ -1,4 +1,4 @@
-import { defineCommand, ErrorException, words } from "@evmcrispr/sdk";
+import { defineCommand, ErrorException, phrase } from "@evmcrispr/sdk";
 import { isAddressEqual } from "viem";
 import type Safe from "..";
 import {
@@ -14,7 +14,7 @@ import { resolveOwnerPath } from "../utils/nested";
 import { confirmThroughPath } from "../utils/queue";
 import { kindLabel, signableHashes, signableSigners } from "../utils/signables";
 
-export default defineCommand<Safe>({
+export default defineCommand({
   smartSupport: {
     kind: "incompatible",
     reason:
@@ -46,7 +46,11 @@ export default defineCommand<Safe>({
     },
     ...ALLOW_OPTS,
   ],
-  async run(module, { safe, hash }, { opts, interpreters, report }) {
+  async run(
+    module: Safe,
+    { safe: { value: safe }, hash: { value: hash } },
+    { opts, interpreters, report },
+  ) {
     const chainId = await module.getChainId();
     const input = classifySafeInput(hash, {
       chainId,
@@ -74,7 +78,7 @@ export default defineCommand<Safe>({
       module,
       safe,
       await module.getConnectedAccount(true),
-      opts.via,
+      opts.via?.value,
     );
     // The owner slot this confirmation fills: yours, or your owner Safe's.
     const owner = path[1] ?? (await module.getConnectedAccount(true));
@@ -91,7 +95,10 @@ export default defineCommand<Safe>({
       )
     ) {
       report.note(
-        words`${owner} already confirmed this ${kindLabel(signable)}`,
+        phrase("$owner already confirmed this $kind", {
+          owner,
+          kind: kindLabel(signable),
+        }),
       );
       return;
     }

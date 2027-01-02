@@ -38,6 +38,16 @@ describeHelper(
       {
         name: "should fail for a non-integer base-unit amount",
         input: '@token:format(DAI "1.5")',
+        error: "<amount> takes a whole number",
+      },
+      {
+        name: "rejects a fraction returned as text",
+        input: '@token:format(DAI @str("1.5"))',
+        error: "expected an integer base-unit amount",
+      },
+      {
+        name: "rejects a calculated fraction smaller than the display precision",
+        input: "@token:format(XDAI @num(1 + 1 / 1e20))",
         error: "expected an integer base-unit amount",
       },
     ],

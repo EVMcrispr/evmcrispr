@@ -269,7 +269,7 @@ describeCommand("assert (superfluid on-chain faces)", {
         );
         expect(segments).to.have.lengthOf(2);
         d.expectRawWord(segments[0], BigInt(POOL));
-        expect(d.staticCallOf(segments[1]).target).to.equal(POOL);
+        expect(d.staticCallOf(d.cutReadOf(segments[1])).target).to.equal(POOL);
       },
     },
     {
@@ -287,7 +287,7 @@ describeCommand("assert (superfluid on-chain faces)", {
         expect(selector).to.equal(
           selectorOf("getFlowrate(address,address,address)"),
         );
-        expect(d.staticCallOf(segments[0]).target).to.equal(USDCX);
+        expect(d.staticCallOf(d.cutReadOf(segments[0])).target).to.equal(USDCX);
       },
     },
   ],

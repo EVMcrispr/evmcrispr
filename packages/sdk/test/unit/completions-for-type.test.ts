@@ -1,8 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import { BindingsManager } from "../../src/BindingsManager";
-import { BindingsSpace } from "../../src/types";
+import { BindingsSpace, type Node } from "../../src/types";
 import { Num } from "../../src/utils/Num";
 import { type ArgType, completionsForType } from "../../src/utils/schema";
+import { dataOf } from "../../src/utils/value";
 
 const ADDRESS = "0x0000000000000000000000000000000000000001";
 const variables = {
@@ -19,7 +20,9 @@ const variables = {
 const offered = async (type: ArgType, more: object = {}) => {
   const bindings = new BindingsManager();
   for (const [name, value] of Object.entries(variables))
-    bindings.setBinding(name, value as any, BindingsSpace.USER);
+    if (typeof value === "object" && "type" in value)
+      bindings.setUnresolved(name, value as Node);
+    else bindings.setBinding(name, dataOf(value), BindingsSpace.USER);
   const items = await completionsForType(type, {
     bindings,
     cache: new BindingsManager(),

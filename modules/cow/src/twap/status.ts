@@ -2,7 +2,7 @@ import type { Hex, PublicClient } from "viem";
 import { erc20Abi } from "viem";
 import { COW_VAULT_RELAYER, explorerLink, explorerTxLink } from "../order/api";
 import { orderbookOrders } from "./api";
-import { readOrderState } from "./cow";
+import { readOrderState, windowEnd } from "./cow";
 import { collectEvidence, type ObservationBlock } from "./evidence";
 import { partOrder, partUid } from "./parts";
 import type { TwapReadOptions, TwapReference, TwapStatus } from "./types";
@@ -25,6 +25,7 @@ export async function twapSnapshot(
     throw new Error(
       "TWAP offset must fit uint32 and limit must be between 1 and 128",
     );
+  options.signal?.throwIfAborted();
   const block =
     options.block ?? ((await client.getBlock()) as ObservationBlock);
   const state = await readOrderState(client, ref, block.number);
@@ -37,7 +38,7 @@ export async function twapSnapshot(
   );
   const start = evidence.registration?.start ?? state.start;
   const s = state.schedule;
-  const end = start + s.n * s.t;
+  const end = windowEnd(start, s);
   const [balance, allowance, finalized] = await Promise.all([
     client.readContract({
       address: s.sellToken,
@@ -82,34 +83,41 @@ export async function twapSnapshot(
       const orders = await orderbookOrders(
         ref.chainId,
         entries.map((entry) => entry.uid),
+        options.signal,
       );
       for (const row of orders) {
-        const entry = entries.find(
-          (entry) => entry.uid === String(row.uid).toLowerCase(),
-        );
+        if (typeof row.uid !== "string") continue;
+        const uid = row.uid.toLowerCase();
+        const entry = entries.find((entry) => entry.uid === uid);
         if (
           !entry ||
-          String(row.owner).toLowerCase() !== ref.owner.toLowerCase() ||
+          typeof row.owner !== "string" ||
+          row.owner.toLowerCase() !== ref.owner.toLowerCase() ||
           row.signingScheme !== "eip1271" ||
-          !["open", "fulfilled", "expired", "cancelled"].includes(
-            String(row.status),
-          )
+          typeof row.status !== "string" ||
+          !["open", "fulfilled", "expired", "cancelled"].includes(row.status)
         )
           continue;
         const expected = entry.order;
         if (
-          Object.entries(expected).some(
-            ([key, value]) =>
-              String(row[key]).toLowerCase() !== String(value).toLowerCase(),
-          )
+          Object.entries(expected).some(([key, value]) => {
+            const actual = row[key];
+            if (typeof value === "bigint") return actual !== value.toString();
+            if (typeof value !== "string") return actual !== value;
+            return (
+              typeof actual !== "string" ||
+              actual.toLowerCase() !== value.toLowerCase()
+            );
+          })
         )
           continue;
-        accepted.set(entry.uid, String(row.status));
+        accepted.set(entry.uid, row.status);
       }
     } catch {
       submissionState = "unavailable";
     }
   }
+  options.signal?.throwIfAborted();
   const canonicalHead = await client.getBlock({ blockNumber: block.number });
   const reorganized = canonicalHead.hash !== block.hash;
   if (reorganized) {

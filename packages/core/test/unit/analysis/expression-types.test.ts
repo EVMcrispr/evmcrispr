@@ -22,6 +22,23 @@ describe("expressions that fail whatever their values are", () => {
     expect(line.slice(issue.col, issue.endCol)).toBe('"2" == 2');
   });
 
+  it("reports a tolerance that the assertion cannot use", async () => {
+    const price = `${target}::!{price()(uint256)}`;
+    for (const comparison of [
+      `${price} >= 5`,
+      `${price} "==" 5`,
+      `${target}::!{ready()(bool)}`,
+    ]) {
+      expect(await messages(`assert ${comparison} --delta 1`)).toContain(
+        "--delta requires the ~= operator",
+      );
+    }
+    expect(await messages(`assert ${price} ~= 5 --delta 1`)).toEqual([]);
+    expect(
+      await messages(`set $op "~="\nassert ${price} $op 5 --delta 1`),
+    ).toEqual([]);
+  });
+
   it("knows a variable by every value the script gives it", async () => {
     expect(
       await messages('set $x "a"\nset $y $x\nprint @bool($y > 1)'),
@@ -96,4 +113,12 @@ describe("expressions that fail whatever their values are", () => {
     for (const script of ["print @bool(1 ==)", "print @bool((1 > 2)"])
       expect(await messages(script), script).toEqual([]);
   });
+});
+
+it("treats a quoted odd number of hex digits as text, like the interpreter", async () => {
+  expect(await messages('set $x "0x1"\nprint @bool($x == "hello")')).toEqual(
+    [],
+  );
+  expect(await messages('print @bool("0x1" == 0x01)')).toHaveLength(1);
+  expect(await messages('print @bool("0x01" == 0x01)')).toEqual([]);
 });

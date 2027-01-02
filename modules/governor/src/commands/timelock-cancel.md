@@ -2,7 +2,7 @@
 title: "governor:timelock-cancel"
 ---
 
-Cancel a pending TimelockController operation. The sender needs the CANCELLER_ROLE.
+Cancel scheduled operation `operationId`. The operation is pending in a TimelockController, and the sender needs its CANCELLER_ROLE.
 
 ⚗️ **Experimental** — available at [next.evmcrispr.com](https://next.evmcrispr.com).
 

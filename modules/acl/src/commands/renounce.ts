@@ -1,9 +1,8 @@
-import { defineCommand, encodeAction } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase, unwrap } from "@evmcrispr/sdk";
 import type AccessControl from "..";
-import { named } from "../named";
 import { resolveSmartRole } from "../utils";
 
-export default defineCommand<AccessControl>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "renounce",
   description:
@@ -12,7 +11,7 @@ export default defineCommand<AccessControl>({
     {
       name: "role",
       runtime: true,
-      type: ["number", "string"],
+      type: ["number", "string", "bytes32"],
       description:
         "Role name (e.g. MINTER_ROLE), bytes32 value, or AccessManager role id; runtime roles must be bytes32 or integers",
     },
@@ -24,33 +23,35 @@ export default defineCommand<AccessControl>({
       description: "AccessControl contract or AccessManager address",
     },
   ],
-  async run(module, { role, target }, { report }) {
+  async run(module: AccessControl, { role, target: targetArg }, { report }) {
+    const target = unwrap(targetArg);
+
     const resolved = resolveSmartRole(role);
     // v5 renounceRole takes the caller's own address as confirmation
     const account = await module.getSender();
 
     if (resolved.system === "access-control") {
-      return named(
-        report,
-        encodeAction(target, "renounceRole(bytes32,address)", [
-          resolved.role,
-          account,
-        ]),
-        "Renounce a role on",
-        target,
-        { does: "renounce the role", noun: "renunciation" },
-      );
+      return report
+        .task(phrase("Renounce a role on $contract", { contract: target }))
+        .send(
+          "renounce the role",
+          encodeAction(target, "renounceRole(bytes32,address)", [
+            resolved.role,
+            account,
+          ]),
+          { noun: "renunciation" },
+        );
     }
 
-    return named(
-      report,
-      encodeAction(target, "renounceRole(uint64,address)", [
-        resolved.roleId,
-        account,
-      ]),
-      "Renounce a role on",
-      target,
-      { does: "renounce the role", noun: "renunciation" },
-    );
+    return report
+      .task(phrase("Renounce a role on $contract", { contract: target }))
+      .send(
+        "renounce the role",
+        encodeAction(target, "renounceRole(uint64,address)", [
+          resolved.roleId,
+          account,
+        ]),
+        { noun: "renunciation" },
+      );
   },
 });

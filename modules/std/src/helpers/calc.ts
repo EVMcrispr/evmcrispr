@@ -1,9 +1,12 @@
-import { defineHelper, evaluateCheckedExpression } from "@evmcrispr/sdk";
-import { compileCheckedExpr } from "@evmcrispr/sdk/onchain/compiler";
+import { defineHelper } from "@evmcrispr/sdk";
 import type Std from "..";
+import { checkedArithmetic } from "./_expr";
+
+const arithmetic = checkedArithmetic("trunc");
 
 export default defineHelper<Std>({
   name: "calc",
+  inTitles: true,
   description:
     "Evaluate whole-number arithmetic as Solidity does: 256 bits, checked for overflow, with // for truncating division.",
   compileDescription: "The same checked arithmetic evaluated on-chain.",
@@ -16,6 +19,6 @@ export default defineHelper<Std>({
       description: "Integer arithmetic expression",
     },
   ],
-  run: async (_, { tokens }) => evaluateCheckedExpression(tokens, "trunc"),
-  compile: (ctx, node) => compileCheckedExpr(ctx, node.args, "trunc"),
+  run: arithmetic.run,
+  compile: arithmetic.compile,
 });

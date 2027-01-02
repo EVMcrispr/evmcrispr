@@ -193,15 +193,14 @@ describe("Num", () => {
       expect(Num(3n, 2n).isInteger()).to.be.false;
     });
 
-    it("toBigInt should drop decimals that hardly count, and refuse the rest", () => {
+    it("toBigInt should cut the decimals, whatever they are worth", () => {
       expect(Num(8n, 2n).toBigInt()).to.equal(4n);
       expect(Num("1000000.1").toBigInt()).to.equal(1000000n);
       expect(Num("-1000000.9").toBigInt()).to.equal(-1000000n);
       expect(Num(0n).toBigInt()).to.equal(0n);
-      for (const value of ["2.5", "-2.5", "0.5", "1234.56"])
-        expect(() => Num(value).toBigInt()).to.throw(
-          `@token:amount(<token> ${value})`,
-        );
+      expect(Num("2.5").toBigInt()).to.equal(2n);
+      expect(Num("-2.5").toBigInt()).to.equal(-2n);
+      expect(Num("0.5").toBigInt()).to.equal(0n);
     });
   });
 });

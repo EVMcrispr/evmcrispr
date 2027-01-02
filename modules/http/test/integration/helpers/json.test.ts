@@ -44,6 +44,31 @@ describeHelper(
         validate: (result) => expect(result).to.be.instanceOf(Num),
       },
       {
+        name: "reads every digit written by json.format",
+        input: `@json(@http:json.format("{amount: number}" [1234567890123456789012]) "amount")`,
+        validate: (result) =>
+          expect(result.eq(Num(1234567890123456789012n))).to.be.true,
+      },
+      {
+        name: "retains decimal and exponent values through wildcards",
+        input: `@json('[{"v":1.0000000000000000001},{"v":-1.23e-8},{"v":9E+22}]' "[*].v")`,
+        validate: (result) => {
+          expect(result[0].eq(Num("1.0000000000000000001"))).to.be.true;
+          expect(result[1].eq(Num("-0.0000000123"))).to.be.true;
+          expect(result[2].eq(Num(9n * 10n ** 22n))).to.be.true;
+        },
+      },
+      {
+        name: "preserves numbers in extracted objects without changing strings or keys",
+        input: `@json('{"a":55,"row":{"v":[9007199254740993,"100","2e7"],"123":4}}' "row")`,
+        expected: '{"123":4,"v":[9007199254740993,"100","2e7"]}',
+      },
+      {
+        name: "keeps array lengths independent of the numbers in the array",
+        input: `@json('[42,130,9,99]' "length")`,
+        validate: (result) => expect(result.eq(Num(4n))).to.be.true,
+      },
+      {
         name: "should navigate nested objects",
         input: `@json($data "nested.x")`,
         validate: (result) => expect(result).to.be.instanceOf(Num),
@@ -71,6 +96,16 @@ describeHelper(
         name: "should stringify an object value",
         input: `@json($data "nested")`,
         expected: '{"x":1}',
+      },
+      {
+        name: "accepts a root array marker with chained and negative indices",
+        input: `@json('[[{"name":"first"},{"name":"last"}]]' "$[0][-1].name")`,
+        expected: "last",
+      },
+      {
+        name: "accepts the root marker on its own",
+        input: `@json('{"amount":1234567890123456789}' "$")`,
+        expected: '{"amount":1234567890123456789}',
       },
       {
         name: "should handle leading bracket path",
@@ -116,6 +151,21 @@ describeHelper(
       },
     ],
     errorCases: [
+      {
+        name: "rejects a missing wildcard field instead of returning null",
+        input: `@json('[{"v":2},{}]' "[*].v")`,
+        error: "undefined",
+      },
+      {
+        name: "refuses an empty array index instead of choosing the first item",
+        input: `@json('[2,8]' "[]")`,
+        error: "invalid index",
+      },
+      {
+        name: "rejects an excessive exponent",
+        input: `@json('{"v":1e-999999999}' "v")`,
+        error: "exponent",
+      },
       {
         name: "should fail when wildcard is used on a non-array",
         input: `@json($data "name[*]")`,
@@ -167,6 +217,12 @@ describeHelper(
           '{"amount":"1234567890123456789012","parts":["1",["1234567890123456789"]]}',
       },
       {
+        name: "writes quoted decimals more precise than the display format",
+        input: `@json.format("{values}" [[@num(1 / 10 ^ 21) -1.0000000000000000001]])`,
+        expected:
+          '{"values":["0.000000000000000000001","-1.0000000000000000001"]}',
+      },
+      {
         name: "should format a nested object",
         input: `@json.format("{name, job: {title, company}}" ["Alice" ["Engineer" "Acme"]])`,
         expected:
@@ -205,6 +261,21 @@ describeHelper(
       },
     ],
     errorCases: [
+      {
+        name: "refuses to truncate a repeating fraction inside a quoted array",
+        input: `@json.format("{values}" [[@num(1 / 3)]])`,
+        error: "decimals that never end",
+      },
+      {
+        name: "does not silently overwrite a duplicate key",
+        input: `@json.format("{amount, amount}" [1 2])`,
+        error: "duplicate key",
+      },
+      {
+        name: "does not discard a value inside a nested object",
+        input: `@json.format("{a: {b}}" [[1 2]])`,
+        error: "expected 1 value but got 2",
+      },
       {
         name: "should fail when template is not wrapped in braces",
         input: `@json.format("name, age" ["a" "b"])`,

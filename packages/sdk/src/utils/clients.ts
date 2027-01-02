@@ -7,6 +7,40 @@ import { resolveChain } from "./chains";
 
 const cache = new WeakMap<Module, Map<number, PublicClient>>();
 
+/** Some explorers omit identity fields from single-contract responses.
+ * Any they supply must describe the contract that was requested. */
+export function matchesContractRecord(
+  record: unknown,
+  chainId: number | string,
+  address: string,
+): boolean {
+  if (!record || typeof record !== "object" || Array.isArray(record))
+    return false;
+  const fields = record as Record<string, unknown>;
+  if (
+    fields.chainId !== undefined &&
+    ((typeof fields.chainId !== "number" &&
+      typeof fields.chainId !== "string") ||
+      String(fields.chainId) !== String(chainId))
+  )
+    return false;
+  for (const key of [
+    "Address",
+    "address",
+    "ContractAddress",
+    "contractAddress",
+  ]) {
+    const value = fields[key];
+    if (
+      value !== undefined &&
+      (typeof value !== "string" ||
+        value.toLowerCase() !== address.toLowerCase())
+    )
+      return false;
+  }
+  return true;
+}
+
 /**
  * Public client for an arbitrary chain, built from the interpreter's
  * configured transports. Used for foreign-chain reads (bridge status,

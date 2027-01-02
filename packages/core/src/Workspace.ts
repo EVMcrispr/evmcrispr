@@ -1,19 +1,24 @@
-import Std from "@evmcrispr/module-std";
+import Std, {
+  checkModuleDeclaration,
+  IPFS_FROM_RE,
+  isModuleDefNode,
+  moduleDeclaration,
+  validModuleName,
+} from "@evmcrispr/module-std";
 import type {
   Binding,
   BlockExpressionNode,
   CommandExpressionNode,
   CompletionItem,
-  HelperFunctionNode,
   IModuleConstructor,
   ImportValue,
   ModuleContext,
-  Node,
-  Param,
+  Value,
 } from "@evmcrispr/sdk";
 import {
   BindingsManager,
   BindingsSpace,
+  dataOf,
   ErrorException,
   ExperimentalDisabledError,
   NodeType,
@@ -32,10 +37,8 @@ import {
 import type { Chain, PublicClient, Transport } from "viem";
 import { createPublicClient, http } from "viem";
 import { mainnet } from "viem/chains";
-import {
-  getSemanticDiagnostics as getSemanticDiagnosticsImpl,
-  synthesizeModuleData,
-} from "./analysis";
+import { getSemanticDiagnostics as getSemanticDiagnosticsImpl } from "./analysis";
+import { isLoadCommand, isLoadLiteral, splitLoadTarget } from "./astWalk";
 import {
   collectQualifiedModules,
   getAutoImportEdits as getAutoImportEditsImpl,
@@ -45,6 +48,7 @@ import {
   getCompletions as getCompletionsImpl,
   getKeywords as getKeywordsImpl,
 } from "./completions";
+import { synthesizeModuleData } from "./definitions";
 import {
   getDiagnostics as getDiagnosticsImpl,
   type ParseDiagnostic,
@@ -57,6 +61,8 @@ import type { EvmlAST } from "./EvmlAST";
 import type { ModuleRegistry } from "./evml/registry";
 import type { EvmlConfig } from "./evml/types";
 import { getHoverInfo as getHoverInfoImpl, type HoverInfo } from "./hover";
+import { passthroughInterpreters, syntheticHelperNode } from "./interpreter";
+import { readDefinition } from "./interpreter/moduleFiles";
 import { parseScript } from "./parsers/script";
 import {
   getRenameEdits as getRenameEditsImpl,
@@ -66,6 +72,7 @@ import {
   type RenameResult,
 } from "./rename";
 import {
+  clientForChain,
   type PrewarmSnapshot,
   type VariableHistory,
   walkScript,
@@ -91,26 +98,24 @@ export class EvmlWorkspace {
   #transports?: Record<number, Transport>;
   #ipfsResolver: IPFSResolver;
 
-  /** Internal module cache for completions / keywords. */
+  /** Registry schemas outlive a script. Only its own loads are in scope. */
   #moduleCache: BindingsManager;
-  /** Names currently bound from script-derived modules (inline `module`
-   *  blocks and `load --from` aliases) — refreshed per analysis call. */
-  #syntheticModuleNames = new Set<string>();
-  /** Fetched external module schemas keyed by CID (immutable → cached
-   *  forever; failures are never cached). */
-  #remoteModuleData = new Map<string, ModuleData>();
+  /** Helper, ABI and completion results shared until the next flush. */
+  #results = new BindingsManager();
+  /** A schema belongs to the whole source link, including the share key.
+   * Keep the declared name so every load can check it independently. */
+  #remoteModuleData = new Map<
+    string,
+    { declaredName: string; data: ModuleData }
+  >();
   /** USER bindings produced by the most recent `prewarm(script)` call. */
   #scriptBindings?: BindingsManager;
   /** Per-variable `(line, value)` history from the most recent
    *  `prewarm(script)` call. Used by hover to render a variable's value
    *  as it stood at a specific line. */
   #variableHistory?: VariableHistory;
-  /** Effective chain id observed during the most recent `prewarm(script)`. */
-  #scriptChainId?: number;
-  /** Effective PublicClient for the chain reached at the end of the most
-   *  recent `prewarm(script)` call. May differ from `#client` when the
-   *  script `switch`ed chains. Always paired with `#scriptChainId`. */
-  #scriptClient?: PublicClient;
+  /** Exact text the snapshot's lines and variable values belong to. */
+  #prewarmedScript?: string;
   /** Whether a `load --from ipfs://…` module not fetched before is fetched
    *  to learn its schema, asked of the script being analysed. See
    *  `setRemoteModules`. */
@@ -155,6 +160,7 @@ export class EvmlWorkspace {
    *  their command/helper metadata, never used to execute a script. */
   #createModuleContext(): ModuleContext {
     return {
+      preview: true,
       bindingsManager: new BindingsManager(),
       nonces: {},
       offchain: createOffchainOverlay(),
@@ -195,6 +201,8 @@ export class EvmlWorkspace {
       },
       getAvailableModuleNames: () => this.registry.names(),
       parseEvml: (script) => parseScript(script),
+      readDefinition: (module, source) =>
+        readDefinition(module, source, () => {}),
       getSource: () => undefined,
     };
   }
@@ -210,8 +218,8 @@ export class EvmlWorkspace {
       return loadCommands
         .filter(
           (c: CommandExpressionNode) =>
-            c.name === "load" &&
-            c.args[0]?.value &&
+            isLoadCommand(c) &&
+            isLoadLiteral(c.args[0]) &&
             // `--from` loads bind script-derived modules — the registry
             // must not seed (and thereby shadow) those names.
             !c.opts?.some((o) => o.name === "from"),
@@ -222,15 +230,6 @@ export class EvmlWorkspace {
     }
   }
 
-  /**
-   * Populate the module cache with data for the given module names only.
-   * Modules already in the cache are skipped.
-   */
-  /** Refresh script-derived module schemas: inline `module` blocks
-   *  (synthesized from their def signatures) and `load <alias> --from`
-   *  externals (fetched by CID and cached forever — CIDs are immutable;
-   *  fetch failures bind an opaque placeholder and are NOT cached). Stale
-   *  synthetic names from earlier edits are nulled out. */
   /**
    * Whether analysing a script may fetch the external modules it names
    * (`load <alias> --from ipfs://<cid>`), which is a request to an address
@@ -263,10 +262,31 @@ export class EvmlWorkspace {
     return [...this.#unfetchedModules];
   }
 
-  async #ensureScriptDerivedModules(script: string): Promise<void> {
+  /** Give every request its own module bindings. An older asynchronous
+   * lookup can then finish without changing what a newer script sees. */
+  async #modulesForScript(
+    script: string,
+    diagnostics?: ParseDiagnostic[],
+  ): Promise<BindingsManager> {
+    const names = new Set(this.#extractLoadModuleNames(script));
+    await this.#ensureModulesInCache([...names]);
+    names.add("std");
+    const cache = new BindingsManager(
+      this.#moduleCache
+        .getAllBindings({
+          spaceFilters: [BindingsSpace.MODULE],
+        })
+        .filter((b) => names.has(b.identifier)),
+    );
     const unfetched: string[] = [];
     try {
-      await this.#bindScriptDerivedModules(script, unfetched);
+      await this.#bindScriptDerivedModules(
+        script,
+        unfetched,
+        cache,
+        diagnostics,
+      );
+      return cache;
     } finally {
       this.#unfetchedModules = unfetched;
     }
@@ -275,6 +295,8 @@ export class EvmlWorkspace {
   async #bindScriptDerivedModules(
     script: string,
     unfetched: string[],
+    cache: BindingsManager,
+    diagnostics?: ParseDiagnostic[],
   ): Promise<void> {
     // Asked once, of this very text, before anything is awaited.
     const mayFetch = this.#mayFetchRemoteModules(script);
@@ -286,7 +308,6 @@ export class EvmlWorkspace {
     }
     const lines = script.split("\n");
     const nodes = ast.getCommandsUntilLine(lines.length, ["load", "def"]);
-    const current = new Set<string>();
 
     // Names the script binds via plain `load` — those keep the registry
     // schema; every other script-derived name shadows the registry (local
@@ -295,56 +316,80 @@ export class EvmlWorkspace {
       nodes
         .filter(
           (c) =>
-            c.name === "load" &&
-            c.args[0]?.value &&
+            isLoadCommand(c) &&
+            isLoadLiteral(c.args[0]) &&
             !c.opts?.some((o) => o.name === "from"),
         )
         .map((c) => String(c.args[0].value)),
     );
 
     for (const c of nodes) {
-      if (
-        c.name === "def" &&
-        c.args[0]?.type === NodeType.Bareword &&
-        c.args[0].value === "module"
-      ) {
+      if (isModuleDefNode(c)) {
         const nameArg = c.args[1];
         const block = c.args.find((a) => a.type === NodeType.BlockExpression) as
           | BlockExpressionNode
           | undefined;
         if (nameArg?.type !== NodeType.Bareword || !block) continue;
         const name = nameArg.value as string;
-        if (plainLoaded.has(name)) continue;
-        current.add(name);
-        this.#moduleCache.setBinding(
+        if (name === "std" || !validModuleName(name) || plainLoaded.has(name))
+          continue;
+        cache.setBinding(
           name,
-          synthesizeModuleData(block),
+          synthesizeModuleData(block.body, lines),
           BindingsSpace.MODULE,
           false,
           undefined,
           true,
         );
-        this.#syntheticModuleNames.add(name);
-      } else if (c.name === "load") {
+      } else if (isLoadCommand(c)) {
         const fromVal = c.opts?.find((o) => o.name === "from")?.value;
         const aliasArg = c.args[0];
-        if (!fromVal || aliasArg?.type !== NodeType.Bareword) continue;
-        // `name>alias` renames bind under the alias.
-        const alias = String(aliasArg.value).split(">").pop() as string;
-        if (!alias) continue;
-        if (plainLoaded.has(alias)) continue;
-        current.add(alias);
-        const from = String((fromVal as any).value ?? "");
-        const m = from.match(/^ipfs:\/\/([a-zA-Z0-9]+)(?:#([A-Za-z0-9_-]+))?$/);
-        const cid = m?.[1];
-        let data = cid ? this.#remoteModuleData.get(cid) : undefined;
-        if (!data && cid) {
-          if (mayFetch) {
-            data = await this.#fetchRemoteModule(cid, m?.[2]);
-            if (data) this.#remoteModuleData.set(cid, data);
-          } else unfetched.push(alias);
+        if (!fromVal || !isLoadLiteral(aliasArg)) continue;
+        const target = splitLoadTarget(aliasArg.value);
+        if (!target) continue;
+        const alias = target.alias ?? target.canonical;
+        if (
+          alias === "std" ||
+          !validModuleName(alias) ||
+          plainLoaded.has(alias)
+        )
+          continue;
+        const from = isLoadLiteral(fromVal) ? String(fromVal.value) : "";
+        const match = from.match(IPFS_FROM_RE);
+        let data: ModuleData | undefined;
+        if (match) {
+          const [, cid, key] = match;
+          try {
+            let remote = this.#remoteModuleData.get(from);
+            if (!remote && mayFetch) {
+              remote = await this.#fetchRemoteModule(cid, key);
+              if (remote) this.#remoteModuleData.set(from, remote);
+            } else if (!remote) unfetched.push(alias);
+            if (remote) {
+              checkModuleDeclaration(
+                remote.declaredName,
+                target.canonical,
+                `ipfs://${cid}`,
+              );
+              data = remote.data;
+            }
+          } catch (error) {
+            diagnostics?.push({
+              line: fromVal.loc?.start.line ?? 1,
+              col: fromVal.loc?.start.col ?? 0,
+              endLine: fromVal.loc?.end.line,
+              endCol: fromVal.loc?.end.col,
+              message:
+                error instanceof ErrorException
+                  ? error.message
+                  : "Could not read the external module.",
+              code: "invalid-module-source",
+              severity: "error",
+              source: "semantic",
+            });
+          }
         }
-        this.#moduleCache.setBinding(
+        cache.setBinding(
           alias,
           data ?? { commands: {}, helpers: {}, opaque: true, synthetic: true },
           BindingsSpace.MODULE,
@@ -352,80 +397,55 @@ export class EvmlWorkspace {
           undefined,
           true,
         );
-        this.#syntheticModuleNames.add(alias);
-      }
-    }
-
-    for (const name of [...this.#syntheticModuleNames]) {
-      if (!current.has(name)) {
-        this.#moduleCache.setBinding(
-          name,
-          null,
-          BindingsSpace.MODULE,
-          false,
-          undefined,
-          true,
-        );
-        this.#syntheticModuleNames.delete(name);
       }
     }
   }
 
-  /** Fetch + parse an external module file into a ModuleData schema.
-   *  Bounded by a timeout so headless validate never hangs; undefined on
-   *  any failure (offline, bad content, no module block). */
-  async #fetchRemoteModule(
-    cid: string,
-    decryptionKey?: string,
-  ): Promise<ModuleData | undefined> {
+  /** Network failures leave the schema unknown. A file we did fetch
+   * but execution cannot load is a validation error. */
+  async #fetchRemoteModule(cid: string, decryptionKey?: string) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let raw: string;
     try {
-      const raw = await Promise.race([
+      raw = await Promise.race([
         this.#ipfsResolver.evml(cid),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error("timeout")), 5_000),
-        ),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("timeout")), 5_000);
+        }),
       ]);
-      const source = await resolveModuleSource(raw, { decryptionKey });
-      const { ast } = parseScript(source);
-      const moduleNode = ast.body.find(
-        (n) =>
-          n?.type === NodeType.CommandExpression &&
-          n.name === "def" &&
-          n.args[0]?.type === NodeType.Bareword &&
-          n.args[0].value === "module",
-      );
-      const block = moduleNode?.args.find(
-        (a) => a.type === NodeType.BlockExpression,
-      ) as BlockExpressionNode | undefined;
-      if (!block) return undefined;
-      return synthesizeModuleData(block);
     } catch {
       return undefined;
+    } finally {
+      clearTimeout(timer);
     }
+    const source = await resolveModuleSource(raw, { decryptionKey });
+    const { ast, errors } = parseScript(source);
+    if (errors.length)
+      throw new ErrorException(`Module file ipfs://${cid} has parse errors.`);
+    const { declaredName, blockNode } = moduleDeclaration(ast, `ipfs://${cid}`);
+    return {
+      declaredName,
+      data: synthesizeModuleData(blockNode.body, source.split("\n")),
+    };
   }
 
   async #ensureModulesInCache(names: string[]): Promise<void> {
+    const missing = [...new Set(names)].filter(
+      (name) => !this.#moduleCache.hasBinding(name, BindingsSpace.MODULE),
+    );
+    if (!missing.length) return;
     const ctx = this.#createModuleContext();
     // Every module's code is fetched at once; the cache is still filled in
     // order below. One after another, each fetch waited for the last.
     const fetched = new Map(
-      names.map((name) => {
+      missing.map((name) => {
         const loader = this.registry.get(name);
         const loading = loader?.();
         loading?.catch(() => undefined);
         return [name, loading] as const;
       }),
     );
-    for (const name of names) {
-      // Skip only when a real schema is cached: synthetic entries (from a
-      // previous edit's `def module` / `--from`) and nulled tombstones are
-      // replaced by the registry module now that the script plain-loads it.
-      const existing = this.#moduleCache.getBindingValue(
-        name,
-        BindingsSpace.MODULE,
-      );
-      if (existing && !existing.synthetic) continue;
-      const loading = fetched.get(name);
+    for (const [name, loading] of fetched) {
       if (!loading) continue;
       try {
         const { default: Ctor } = await loading;
@@ -438,7 +458,6 @@ export class EvmlWorkspace {
           undefined,
           true,
         );
-        this.#syntheticModuleNames.delete(name);
       } catch {
         // Module failed to load — skip it
       }
@@ -452,12 +471,12 @@ export class EvmlWorkspace {
    */
   #createHelperResolver(): HelperResolver {
     return async (
-      helper: { module?: string; name: string },
-      resolvedArgs: string[],
+      helper: Parameters<HelperResolver>[0],
+      resolvedArgs: Value[],
       chainId: number,
       client: PublicClient,
       bindings: BindingsManager,
-    ): Promise<Param> => {
+    ): Promise<Value> => {
       // Same resolution order as execution: qualified module → import
       // bindings (recorded by the walk) → std prelude.
       let ownerModuleName: string;
@@ -478,7 +497,7 @@ export class EvmlWorkspace {
         }
       }
 
-      const data = this.#moduleCache.getBindingValue(
+      const data = bindings.getBindingValue(
         ownerModuleName,
         BindingsSpace.MODULE,
       ) as ModuleData | undefined;
@@ -488,7 +507,7 @@ export class EvmlWorkspace {
           resolvedArgs.length === 0 &&
           data?.constants?.[localName] !== undefined
         ) {
-          return data.constants[localName];
+          return dataOf(data.constants[localName]);
         }
         throw new ErrorException(
           `helper @${helper.module ? `${helper.module}:` : ""}${helper.name} not found`,
@@ -511,6 +530,7 @@ export class EvmlWorkspace {
       }
 
       const ctx: ModuleContext = {
+        preview: true,
         bindingsManager: bindings,
         nonces: {},
         offchain: createOffchainOverlay(),
@@ -518,7 +538,13 @@ export class EvmlWorkspace {
         modules: [],
         getClient: () => Promise.resolve(client),
         getChainId: () => Promise.resolve(chainId),
-        getChain: () => Promise.resolve(this.#chain),
+        getChain: () =>
+          Promise.resolve(
+            client?.chain ??
+              (chainId === this.#chainId
+                ? this.#chain
+                : resolveChain(chainId, this.#transports?.[chainId])),
+          ),
         switchChainId: () => {
           throw new ErrorException(
             "switchChainId not available during completions",
@@ -546,31 +572,30 @@ export class EvmlWorkspace {
         },
         getAvailableModuleNames: () => this.registry.names(),
         parseEvml: (script) => parseScript(script),
+        readDefinition: (module, source) =>
+          readDefinition(module, source, () => {}),
         getSource: () => undefined,
       };
 
       const instance = new Ctor(ctx);
 
-      // Build a synthetic HelperFunctionNode with StringLiteral args,
-      // dispatching on the module-local name.
-      const syntheticNode: HelperFunctionNode = {
-        type: NodeType.HelperFunctionExpression,
-        name: localName,
-        args: resolvedArgs.map((value) => ({
-          type: NodeType.StringLiteral as any,
-          value,
-        })),
-      };
-
-      // Passthrough interpreters — args are already resolved
-      const interpreters = {
-        interpretNode: async (n: Node) => (n as any).value,
-        interpretNodes: async (nodes: Node[]) =>
-          nodes.map((n) => (n as any).value),
-      };
-
+      const syntheticNode = syntheticHelperNode(
+        localName,
+        resolvedArgs,
+        undefined,
+        helper.argNames,
+        helper.words,
+        helper.byteLiterals,
+      );
       const helperFn = await resolveHelperFn(instance.helpers[localName]);
-      return helperFn(instance, syntheticNode, interpreters);
+      const result = await helperFn(
+        instance,
+        syntheticNode,
+        passthroughInterpreters,
+      );
+      if (result === undefined)
+        throw new ErrorException("Helper returned no value");
+      return result;
     };
   }
 
@@ -582,12 +607,11 @@ export class EvmlWorkspace {
     script: string,
     position: Position,
   ): Promise<CompletionItem[]> {
-    await this.#ensureModulesInCache(this.#extractLoadModuleNames(script));
-    await this.#ensureScriptDerivedModules(script);
+    const moduleCache = await this.#modulesForScript(script);
 
     // Store the current list of available module names in the cache so
     // the `load` command can suggest them during autocompletion.
-    this.#moduleCache.setMetadata(
+    moduleCache.setMetadata(
       "__available_modules__",
       JSON.stringify(
         this.registry.names().map((name) => ({
@@ -600,7 +624,7 @@ export class EvmlWorkspace {
     return getCompletionsImpl(
       script,
       position,
-      this.#moduleCache,
+      moduleCache,
       this.#createHelperResolver(),
       this.#transports,
       this.#chainId,
@@ -608,45 +632,49 @@ export class EvmlWorkspace {
       // (see `prewarm`): helpers, a module's own suggestions and the
       // chain may all ask the network for what the text names.
       !this.#mayFetchRemoteModules(script),
+      this.#results,
     );
   }
 
   async getKeywords(
     script: string,
   ): Promise<{ commands: string[]; helpers: string[] }> {
-    await this.#ensureModulesInCache(this.#extractLoadModuleNames(script));
-    await this.#ensureScriptDerivedModules(script);
-    return getKeywordsImpl(script, this.#moduleCache);
+    const moduleCache = await this.#modulesForScript(script);
+    return getKeywordsImpl(script, moduleCache);
   }
 
   async getHoverInfo(
     script: string,
     position: Position,
   ): Promise<HoverInfo | null> {
-    await this.#ensureModulesInCache(this.#extractLoadModuleNames(script));
-    await this.#ensureScriptDerivedModules(script);
-    // Pair the chainId with the matching client so on-chain hover calls
-    // (eth_getCode etc.) hit the same chain we report in the card. After a
-    // `switch` in the script, `#scriptClient` points at the switched-to
-    // chain even though `#client` still points at the constructor chain.
-    const chainId = this.#scriptChainId ?? this.#chainId;
+    const moduleCache = await this.#modulesForScript(script);
+    // Each command records its active chain, including nested switches.
+    // A pending edit has no values until its own walk completes.
+    const current = script === this.#prewarmedScript;
+    const checkpoint = current
+      ? this.#prewarmSnapshot?.checkpoints.findLast(
+          (cp) => cp.startLine <= position.line,
+        )
+      : undefined;
+    const chainId = checkpoint?.chainIdAfter ?? this.#chainId;
     const client =
-      this.#scriptChainId != null && this.#scriptClient
-        ? this.#scriptClient
-        : this.#client;
+      chainId === this.#chainId
+        ? this.#client
+        : clientForChain(chainId, this.#transports);
     // A text the host does not let fetch is described from the schemas
     // alone: no chain or explorer is read, and no value another text
     // resolved is shown as its own.
     if (!this.#mayFetchRemoteModules(script))
       return getHoverInfoImpl(script, position, {
-        moduleCache: this.#moduleCache,
+        moduleCache,
         chainId: this.#chainId,
         offline: true,
       });
     return getHoverInfoImpl(script, position, {
-      moduleCache: this.#moduleCache,
-      scriptBindings: this.#scriptBindings,
-      variableHistory: this.#variableHistory,
+      moduleCache,
+      helperCache: this.#results,
+      scriptBindings: current ? this.#scriptBindings : undefined,
+      variableHistory: current ? this.#variableHistory : undefined,
       client,
       chainId,
     });
@@ -673,29 +701,22 @@ export class EvmlWorkspace {
       this.#scriptBindings = undefined;
       this.#variableHistory = undefined;
       this.#prewarmSnapshot = undefined;
-      this.#scriptChainId = undefined;
-      this.#scriptClient = undefined;
+      this.#prewarmedScript = undefined;
       return;
     }
     try {
-      await this.#ensureModulesInCache(this.#extractLoadModuleNames(script));
-      await this.#ensureScriptDerivedModules(script);
+      const moduleCache = await this.#modulesForScript(script);
       if (sequence !== this.#prewarmSequence) return;
 
-      const {
-        bindings,
-        chainId,
-        client: effectiveClient,
-        variableHistory,
-        snapshot,
-      } = await walkScript(
+      const { bindings, variableHistory, snapshot } = await walkScript(
         script,
         Number.POSITIVE_INFINITY,
-        this.#moduleCache,
+        moduleCache,
         this.#createHelperResolver(),
         this.#transports,
         this.#chainId,
         this.#prewarmSnapshot,
+        this.#results,
       );
 
       if (sequence !== this.#prewarmSequence) return;
@@ -708,14 +729,7 @@ export class EvmlWorkspace {
       if (snapshot.checkpoints.length > 0) {
         this.#prewarmSnapshot = snapshot;
       }
-      this.#scriptChainId = chainId || undefined;
-      // Only retain the prewarmed client when the script switched to a
-      // different chain than the constructor client; otherwise we'd shadow
-      // any future `setClient(...)` call with a stale instance.
-      this.#scriptClient =
-        effectiveClient && effectiveClient !== this.#client
-          ? effectiveClient
-          : undefined;
+      this.#prewarmedScript = snapshot.checkpoints.length ? script : undefined;
     } catch {
       // best-effort — never throw from prewarm
     }
@@ -725,9 +739,8 @@ export class EvmlWorkspace {
     script: string,
     position: Position,
   ): Promise<SignatureHelp | null> {
-    await this.#ensureModulesInCache(this.#extractLoadModuleNames(script));
-    await this.#ensureScriptDerivedModules(script);
-    return getSignatureHelpImpl(script, position, this.#moduleCache);
+    const moduleCache = await this.#modulesForScript(script);
+    return getSignatureHelpImpl(script, position, moduleCache);
   }
 
   /** Return document symbols for the outline view.
@@ -793,13 +806,14 @@ export class EvmlWorkspace {
     const parse = getDiagnosticsImpl(script);
     let semantic: ParseDiagnostic[] = [];
     try {
-      await this.#ensureModulesInCache(this.#extractLoadModuleNames(script));
-      await this.#ensureScriptDerivedModules(script);
-      semantic = await getSemanticDiagnosticsImpl(
-        script,
-        this.#moduleCache,
-        this.registry.names(),
-        this.registry.experimentalNames(),
+      const cache = await this.#modulesForScript(script, semantic);
+      semantic.push(
+        ...(await getSemanticDiagnosticsImpl(
+          script,
+          cache,
+          this.registry.names(),
+          this.registry.experimentalNames(),
+        )),
       );
     } catch {
       semantic = [];
@@ -811,10 +825,13 @@ export class EvmlWorkspace {
 
   /** Flush the helper result cache.  Call after a transaction is executed. */
   flushCache(): void {
-    this.#moduleCache.clearSpace(BindingsSpace.CACHE);
-    // Checkpoints replay values resolved through the (now flushed) cache
-    // — drop them so the next prewarm recomputes from live state.
+    this.#results = new BindingsManager();
+    // Discard pending reads too, so they cannot republish old values.
+    this.#prewarmSequence++;
+    this.#prewarmedScript = undefined;
     this.#prewarmSnapshot = undefined;
+    this.#scriptBindings = undefined;
+    this.#variableHistory = undefined;
   }
 
   setClient(client: PublicClient): void {
@@ -824,10 +841,7 @@ export class EvmlWorkspace {
       this.#chain = chain;
       this.#chainId = chain.id;
     }
-    // Invalidate any prewarmed switched-to client, since the caller is
-    // explicitly choosing a new base client.
-    this.#scriptClient = undefined;
-    this.#prewarmSnapshot = undefined;
+    this.flushCache();
   }
 
   switchChainId(chainId: number): void {
@@ -840,9 +854,6 @@ export class EvmlWorkspace {
           transport: transport ?? http(),
         }) as PublicClient)
       : undefined;
-    // Drop any prewarmed switched-to client; the next prewarm will
-    // recompute from the new base client.
-    this.#scriptClient = undefined;
-    this.#prewarmSnapshot = undefined;
+    this.flushCache();
   }
 }

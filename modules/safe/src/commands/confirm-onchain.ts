@@ -1,9 +1,10 @@
-import type { Action, Words } from "@evmcrispr/sdk";
+import type { Action } from "@evmcrispr/sdk";
 import {
   defineCommand,
   ErrorException,
   encodeAction,
-  words,
+  type Phrase,
+  phrase,
 } from "@evmcrispr/sdk";
 import { isAddressEqual } from "viem";
 import type Safe from "..";
@@ -42,7 +43,7 @@ import {
   transactionSignable,
 } from "../utils/signables";
 
-export default defineCommand<Safe>({
+export default defineCommand({
   smartSupport: {
     kind: "static",
     reason:
@@ -75,6 +76,7 @@ export default defineCommand<Safe>({
     },
     {
       name: "nonce",
+      exactInteger: true,
       type: "number",
       description:
         "Safe nonce of the transaction a command block composes (defaults to the on-chain nonce, after the executions the script already collected)",
@@ -82,7 +84,11 @@ export default defineCommand<Safe>({
     HASH_OPT,
     ...ALLOW_OPTS,
   ],
-  async run(module, { safe, target }, { opts, interpreters, report }) {
+  async run(
+    module: Safe,
+    { safe: { value: safe }, target },
+    { opts, interpreters, report },
+  ) {
     const chainId = await module.getChainId();
     const input = classifySafeInput(target, {
       chainId,
@@ -149,7 +155,7 @@ export default defineCommand<Safe>({
     // approveHash counts for whoever sends it: the connected account, or an
     // enclosing Safe's block — directly or through an owner Safe.
     const account = await module.getSender();
-    const path = await resolveOwnerPath(module, safe, account, opts.via);
+    const path = await resolveOwnerPath(module, safe, account, opts.via?.value);
     const approver = path[1] ?? account;
     const approved = isApproved(pending, approver, hash)
       ? 1n
@@ -160,12 +166,19 @@ export default defineCommand<Safe>({
           args: [approver, hash],
         });
     if (approved > 0n) {
-      report.note(words`${approver} already confirmed ${hash} on-chain`);
+      report.note(
+        phrase("$approver already confirmed $hash on-chain", {
+          approver,
+          hash,
+        }),
+      );
       return;
     }
     const approve = encodeAction(safe, "approveHash(bytes32)", [hash]);
-    const title = words`Confirm ${signableTitle(signable)}`;
-    const confirm = (title: Words, action: Action) =>
+    const title = phrase("Confirm $signable", {
+      signable: signableTitle(signable),
+    });
+    const confirm = (title: Phrase, action: Action) =>
       report
         .task(title)
         .send("approve its hash", action, { noun: "confirmation" });
@@ -224,7 +237,7 @@ export default defineCommand<Safe>({
     recordApproval(module, interpreters, chainId, safe, approver, hash);
     recordExecution(module, interpreters, chainId, ownerSafe);
     return confirm(
-      words`${title} as owner Safe ${ownerSafe}`,
+      phrase("$title as owner Safe $ownerSafe", { title, ownerSafe }),
       encodeExecTransaction(
         ownerSafe,
         confirmation.tx,

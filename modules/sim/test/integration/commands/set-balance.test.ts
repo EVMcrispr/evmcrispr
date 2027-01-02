@@ -15,6 +15,11 @@ describeCommand("set-balance", {
     },
   ],
   errorCases: [
+    ...["-1", String(1n << 256n)].map((amount) => ({
+      name: `rejects a balance outside uint256 (${amount})`,
+      script: `sim:fork --using ethereumjs (\n  sim:set-balance ${addr} ${amount}\n)`,
+      error: /does not fit uint256/,
+    })),
     {
       name: "should fail when used outside a fork block",
       script: `sim:set-balance ${addr} 100e18`,

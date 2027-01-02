@@ -1,7 +1,7 @@
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase, unwrap } from "@evmcrispr/sdk";
 import type Safe from "..";
 
-export default defineCommand<Safe>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "set-fallback-handler",
   description: "Set the fallback handler contract of the Safe.",
@@ -13,12 +13,17 @@ export default defineCommand<Safe>({
       description: "Fallback handler contract address",
     },
   ],
-  async run(module, { handler }, { report }) {
+  async run(module: Safe, { handler: handlerArg }, { report }) {
+    const handler = unwrap(handlerArg);
+
     const safe = await module.resolveSafe();
 
     return report
       .task(
-        words`Set the fallback handler of Safe ${safe} to ${words.or(handler, "a contract")}`,
+        phrase("Set the fallback handler of Safe $safe to $contract", {
+          safe,
+          contract: handler,
+        }),
       )
       .send(
         "set the fallback handler",

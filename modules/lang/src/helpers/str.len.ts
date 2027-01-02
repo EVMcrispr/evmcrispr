@@ -1,13 +1,10 @@
-import { defineHelper, ErrorException, Num } from "@evmcrispr/sdk";
-import { byteLenParamOf, lensedDataOperand } from "@evmcrispr/sdk/onchain";
-import {
-  chainArgWithLens,
-  requireBytesLike,
-} from "@evmcrispr/sdk/onchain/compiler";
+import { defineHelper, Num } from "@evmcrispr/sdk";
 import type Lang from "..";
+import { byteOperation } from "../utils/onchain";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "str.len",
+  inTitles: true,
   description: "Length of a string in UTF-8 bytes.",
   compileDescription:
     "Counts bytes, so a multi-byte UTF-8 character counts more than once.",
@@ -15,25 +12,13 @@ export default defineHelper<Lang>({
   args: [
     {
       name: "value",
+      compileType: ["string", "bytes"],
       type: "string",
       description: "Source string",
     },
   ],
-  async run(_, { value }) {
-    return Num(BigInt(new TextEncoder().encode(String(value)).length));
+  async run(_: Lang, { value: { value } }) {
+    return Num(BigInt(new TextEncoder().encode(value).length));
   },
-  // Same splice as @bytes.len!: the measured quantity on-chain is the
-  // payload byte length.
-  compile: async (ctx, node) => {
-    if (node.args.length !== 1) {
-      throw new ErrorException("@str.len! expects a single call argument");
-    }
-    const arg = await chainArgWithLens(ctx, "str.len!", node.args[0]);
-    requireBytesLike(arg, "str.len!");
-    return {
-      kind: "call",
-      param: byteLenParamOf(ctx, lensedDataOperand(ctx, arg)),
-      cat: "Uint",
-    };
-  },
+  compile: byteOperation("length"),
 });

@@ -1,4 +1,5 @@
 import {
+  dataOf,
   decodeLocalCall,
   ErrorException,
   type Module,
@@ -68,6 +69,7 @@ import {
   exportSafeTransaction,
   importSafeTransaction,
   normalizeSafeSignature,
+  parseSafeJson,
   safeUint,
   stringifySafeTransaction,
 } from "./offline";
@@ -147,16 +149,29 @@ export function messageContentHash(content: SafeMessageContent): Hex {
     );
   return hashTypedData(content as any);
 }
+// A simulated confirmation has no signature bytes. Only the exact bound
+// text carries that provenance, never matching JSON from another input.
+const simulatedConfirmations = new WeakSet<object>();
+export function hasSimulatedConfirmation(value: unknown) {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    simulatedConfirmations.has(value)
+  );
+}
 export function bindSafeOutput(
   module: Module,
   name: string | undefined,
   value: unknown,
+  simulatedConfirmation = false,
 ) {
-  if (name)
-    module.setVariable(
-      name,
-      typeof value === "string" ? value : stringifySafeTransaction(value),
-    );
+  if (!name) return;
+  const bound = dataOf(
+    typeof value === "string" ? value : stringifySafeTransaction(value),
+  );
+  if (simulatedConfirmation && typeof bound === "object" && bound !== null)
+    simulatedConfirmations.add(bound);
+  module.setVariable(name, bound);
 }
 function bytes(value: unknown): Hex {
   if (typeof value !== "string" || !/^0x(?:[a-fA-F0-9]{2})*$/.test(value))
@@ -382,8 +397,9 @@ export function parseSafeSignable(
   let raw: unknown = input;
   if (typeof input === "string") {
     try {
-      raw = JSON.parse(input);
-    } catch {
+      raw = parseSafeJson(input);
+    } catch (error) {
+      if (error instanceof ErrorException) throw error;
       throw new ErrorException(
         "expected Safe transaction or Safe message JSON; a hash or nonce cannot recover transaction data without the Safe Transaction Service",
       );
@@ -539,7 +555,7 @@ export async function mergeSafeSignables(
   const signable = parseSafeSignable(base);
   for (let input of additions) {
     if (typeof input === "string" && input.trim().startsWith("{"))
-      input = JSON.parse(input);
+      input = parseSafeJson(input);
     if (input && typeof input === "object" && "chainId" in input) {
       const other = parseSafeSignable(input);
       if (other.chainId !== signable.chainId)
@@ -657,7 +673,7 @@ export function decodeSafeTxCalls(
         decoded = {
           status: "decoded",
           source: "supplied-abi",
-          ...decodeLocalCall(abi, data),
+          ...decodeLocalCall(abi, data, { exact: true }),
         };
       } catch (e) {
         decoded = { status: "unverified", reason: (e as Error).message };
@@ -671,10 +687,10 @@ export function decodeSafeTxCalls(
         decoded = {
           status: "decoded",
           source: "safe",
-          ...decodeLocalCall(SAFE_SELF_ABI, data),
+          ...decodeLocalCall(SAFE_SELF_ABI, data, { exact: true }),
         };
       } catch {}
-    } else if (operation === 0 && approvedHashOf(data)) {
+    } else if (operation === 0 && size(data) === 36 && approvedHashOf(data)) {
       // Another Safe's approveHash: what it approves is reviewed by
       // reviewSafeSignable, which looks the hash up.
       decoded = {
@@ -686,7 +702,7 @@ export function decodeSafeTxCalls(
     // Either v1.5.0 deployment's SafeMigration is Safe's own.
     if (operation === 1 && isDeployment("migration", to)) {
       const method = MIGRATION_METHODS.find(
-        (m) => toFunctionSelector(`${m}()`) === data,
+        (m) => toFunctionSelector(`${m}()`) === data.toLowerCase(),
       );
       if (method)
         decoded = {
@@ -731,7 +747,7 @@ export function decodeSafeTxCalls(
           args: [packed],
         } = decodeFunctionData({
           abi: parseAbi(["function multiSend(bytes transactions)"]),
-          data,
+          data: data.toLowerCase() as Hex,
         });
         const calls: DecodedCall[] = [];
         let offset = 0;

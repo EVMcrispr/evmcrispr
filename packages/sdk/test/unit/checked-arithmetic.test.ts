@@ -7,7 +7,9 @@ import {
 import { compileCheckedExpr, operandNode } from "../../src/onchain/compile";
 import { CORE_ABI } from "../../src/onchain/core";
 import { rawParam, toWord } from "../../src/onchain/erc8211";
-import type { CompileCtx, Operand } from "../../src/onchain/types";
+import { kindOf, liveRead } from "../../src/onchain/live";
+import { isRuntimeValue } from "../../src/onchain/smart-types";
+import type { CompileCtx, Scalar } from "../../src/onchain/types";
 import { type Node, NodeType } from "../../src/types";
 import {
   checkedBinary,
@@ -19,6 +21,7 @@ import {
   roundExactInteger,
   UINT256_MAX,
 } from "../../src/utils/checkedArithmetic";
+import { rpow } from "../../src/utils/fixed";
 import { Num } from "../../src/utils/Num";
 
 const n = (value: bigint) => Num(value);
@@ -27,6 +30,17 @@ const calc = (tokens: unknown[]) =>
   evaluateCheckedExpression(tokens).toBigInt();
 
 describe("checked arithmetic", () => {
+  it("keeps zero exponents and the full unsigned scale in fixed-point power", () => {
+    expect(rpow(0n, 0n, UINT256_MAX)).toBe(UINT256_MAX);
+    expect(rpow(0n, 3n, 10n)).toBe(0n);
+    expect(rpow(15n, 2n, 10n)).toBe(22n);
+    expect(() => rpow(0n, 0n, UINT256_MAX + 1n)).toThrow();
+  });
+  it("rounds a negative fraction down but leaves a negative integer alone", () => {
+    expect(Num("-1.9").floorBigInt()).toBe(-2n);
+    expect(Num("-2").floorBigInt()).toBe(-2n);
+  });
+
   it("checks each intermediate, while exact evaluation only checks its rounded output", () => {
     expect(() => calc([n(UINT256_MAX), "*", n(2n), "//", n(2n)])).toThrow(
       "overflow",
@@ -110,12 +124,7 @@ const ctx = {
   core: "0x0000000000000000000000000000000000000001",
   operators: "0x0000000000000000000000000000000000000002",
 } as unknown as CompileCtx;
-const node = (value: bigint): Node =>
-  operandNode({
-    kind: "const",
-    cat: value < 0n ? "Int" : "Uint",
-    value: n(value),
-  });
+const node = (value: bigint): Node => operandNode(n(value));
 const op = (value: string): Node =>
   ({ type: NodeType.Bareword, value }) as Node;
 describe("checked compilation", () => {
@@ -128,15 +137,12 @@ describe("checked compilation", () => {
       [node(-7n), op("/"), node(3n)],
       "floor",
     );
-    expect(out.kind === "const" && (out.value as Num).toBigInt()).toBe(-3n);
+    expect(!isRuntimeValue(out) && (out as Num).toBigInt()).toBe(-3n);
   });
   it("rejects scaled operands and ordinary slash", async () => {
-    const live: Operand = {
-      kind: "call",
-      cat: "Uint",
+    const live: Scalar = liveRead(rawParam(toWord(1n)), "uint256", {
       scale: 18,
-      param: rawParam(toWord(1n)),
-    };
+    });
     await expect(compileCheckedExpr(ctx, [operandNode(live)])).rejects.toThrow(
       "unscaled",
     );
@@ -164,16 +170,14 @@ describe("modular fusion", () => {
         node(7n),
       ];
       const folded = await compileCheckedExpr(ctx, nodes);
-      expect(folded.kind === "const" && (folded.value as Num).toBigInt()).toBe(
+      expect(!isRuntimeValue(folded) && (folded as Num).toBigInt()).toBe(
         expected,
       );
-      nodes[1] = operandNode({
-        kind: "call",
-        cat: "Uint",
-        param: rawParam(toWord(UINT256_MAX)),
-      });
+      nodes[1] = operandNode(
+        liveRead(rawParam(toWord(UINT256_MAX)), "uint256"),
+      );
       const out = await compileCheckedExpr(ctx, nodes);
-      if (out.kind !== "call") throw new Error("Expected call");
+      if (!isRuntimeValue(out)) throw new Error("Expected call");
       const [target, data] = decodeAbiParameters(
         [{ type: "address" }, { type: "bytes" }],
         out.param.paramData,
@@ -228,18 +232,14 @@ describe("signed modular fusion", () => {
         node(-7n),
       ];
       const folded = await compileCheckedExpr(ctx, nodes);
-      expect(folded.cat).toBe("Int");
-      expect(folded.kind === "const" && (folded.value as Num).toBigInt()).toBe(
+      expect(kindOf(folded)).toBe("Int");
+      expect(!isRuntimeValue(folded) && (folded as Num).toBigInt()).toBe(
         expected,
       );
-      nodes[1] = operandNode({
-        kind: "call",
-        cat: "Int",
-        param: rawParam(toWord(INT256_MIN)),
-      });
+      nodes[1] = operandNode(liveRead(rawParam(toWord(INT256_MIN)), "int256"));
       const out = await compileCheckedExpr(ctx, nodes);
-      expect(out.cat).toBe("Int");
-      if (out.kind !== "call") throw new Error("Expected call");
+      expect(kindOf(out)).toBe("Int");
+      if (!isRuntimeValue(out)) throw new Error("Expected call");
       const [, data] = decodeAbiParameters(
         [{ type: "address" }, { type: "bytes" }],
         out.param.paramData,

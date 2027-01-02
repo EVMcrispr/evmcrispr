@@ -38,7 +38,14 @@ const tag = createEvml().use(Safe);
 const onlyHolding = (holds: SafeDeployment | null) =>
   custom({
     request: async ({ method, params }) => {
-      if (method !== "eth_getCode") throw new Error("RPC forbidden");
+      if (method === "eth_chainId") return "0x1";
+      if (method === "eth_getBlockByNumber")
+        return {
+          number: "0x10",
+          hash: `0x${"ab".repeat(32)}`,
+          timestamp: "0x65000000",
+        };
+      if (method !== "eth_getCode") throw new Error(`RPC forbidden: ${method}`);
       const [address] = params as [string];
       return holds && address.toLowerCase() === holds.singleton.toLowerCase()
         ? "0x6080"
@@ -153,21 +160,66 @@ print @safe:address(${other} 42)`;
   });
 
   it("rejects invalid deployment nonces instead of truncating them", async () => {
-    for (const nonce of ["-1", "1.5", String(1n << 256n)]) {
+    for (const [nonce, message] of [
+      ["-1", "salt nonce"],
+      ["1.5", "takes a whole number"],
+      [String(1n << 256n), "salt nonce"],
+    ]) {
       await expect(
         compile(`print @safe:address(${owner} ${nonce})`),
-      ).rejects.toThrow("salt nonce");
+      ).rejects.toThrow(message);
       await expect(
         compile(`safe:new ${owner} --salt ${nonce}`),
-      ).rejects.toThrow("salt nonce");
+      ).rejects.toThrow(message);
     }
   });
 
   it("rejects zero and sentinel owners", async () => {
-    for (const invalid of [zeroAddress, SENTINEL])
+    for (const invalid of [zeroAddress, SENTINEL]) {
       await expect(
         compile(`print @safe:address(${invalid} 42)`),
       ).rejects.toThrow("valid Safe owner");
+      await expect(compile(`safe:new ${owner} ${invalid}`)).rejects.toThrow(
+        "valid Safe owner",
+      );
+    }
+  });
+
+  it("rejects duplicate owners even with different casing", async () => {
+    const mixed = CANONICAL_DEPLOYMENT.singleton;
+    await expect(
+      compile(
+        `safe:new ${mixed} ${other} ${mixed.toLowerCase()} --threshold 2`,
+      ),
+    ).rejects.toThrow("duplicate owner");
+  });
+
+  it("never rounds a calculated salt or lowers the requested signature threshold", async () => {
+    await expect(
+      compile(`safe:new ${owner} ${other} --threshold @num(3 / 2)`),
+    ).rejects.toThrow("--threshold");
+    await expect(
+      compile(`safe:new ${owner} --salt @num(3 / 2)`),
+    ).rejects.toThrow("--salt");
+  });
+
+  it("refuses to dispatch to an absent factory even if its singleton exists", async () => {
+    const interpreter = new Interpreter(tag.registry, {
+      chainId: 1,
+      account: owner,
+      transports: { 1: onlyHolding(CANONICAL_DEPLOYMENT) },
+    });
+    let sends = 0;
+    await expect(
+      interpreter.interpret(
+        `load safe\nsafe:new ${owner}\nsend ${other} --value 1`,
+        async () => {
+          sends++;
+          return { status: "success", blockNumber: 1n, logs: [] };
+        },
+      ),
+    ).rejects.toThrow(/factory/i);
+    expect(sends).toBe(0);
   });
 
   it("can use the Governor's timelock via @sender in a proposal", async () => {
@@ -179,6 +231,12 @@ print @safe:address(${other} 42)`;
         transports: {
           1: custom({
             request: async ({ method, params }) => {
+              if (method === "eth_getBlockByNumber")
+                return {
+                  number: "0x10",
+                  hash: `0x${"ab".repeat(32)}`,
+                  timestamp: "0x65000000",
+                };
               if (method === "eth_getCode")
                 return (params as [string])[0].toLowerCase() ===
                   CANONICAL_DEPLOYMENT.singleton.toLowerCase()

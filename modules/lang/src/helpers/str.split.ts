@@ -1,19 +1,22 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
-import { lensedDataOperand, rawParam, toWord } from "@evmcrispr/sdk/onchain";
+import { defineHelper, ErrorException, text } from "@evmcrispr/sdk";
+import { liveArray, liveRead, rawParam, toWord } from "@evmcrispr/sdk/onchain";
 import {
   buildCall,
   callParam,
   canonicalArgSpec,
-  chainArgWithLens,
-  requireBytesLike,
 } from "@evmcrispr/sdk/onchain/compiler";
 import { type AbiFunction, parseAbiItem } from "viem";
 import type Lang from "..";
-import { indexedNav, indexParam } from "../utils/genericCollections";
-import { stringArg } from "../utils/onchain";
+import {
+  indexedNav,
+  indexParam,
+  indexValue,
+} from "../utils/genericCollections";
+import { byteSource, stringArg } from "../utils/onchain";
 
-export default defineHelper<Lang>({
+export default defineHelper({
   name: "str.split",
+  inTitles: true,
   description:
     "Split a string by a delimiter into an array of strings, or select one segment when an index is given.",
   compileDescription:
@@ -22,6 +25,7 @@ export default defineHelper<Lang>({
   args: [
     {
       name: "s",
+      compileType: ["string", "bytes"],
       type: "string",
       description: "Source string",
     },
@@ -38,19 +42,19 @@ export default defineHelper<Lang>({
         "Segment to select instead of the whole array: zero-based from the start, or negative from the end (-1 = last, -2 = second-last, and so on)",
     },
   ],
-  async run(_, { s, delim, index }) {
+  async run(_: Lang, { s: { value: s }, delim: { value: delim }, index }) {
     if (String(delim).length === 0)
       throw new ErrorException("@str.split delimiter must be non-empty");
     const parts = String(s).split(String(delim));
-    if (index === undefined) return parts;
-    const i = Number(index);
+    if (index === undefined) return parts.map(text);
+    const i = Number(indexValue(index));
     const at = i < 0 ? parts.length + i : i;
-    if (!Number.isInteger(i) || at < 0 || at >= parts.length) {
+    if (at < 0 || at >= parts.length) {
       throw new ErrorException(
         `@str.split index ${index} is out of range for ${parts.length} segments`,
       );
     }
-    return parts[at];
+    return text(parts[at]);
   },
   compile: async (ctx, node) => {
     if (node.args.length < 2 || node.args.length > 3) {
@@ -58,8 +62,7 @@ export default defineHelper<Lang>({
         "@str.split! expects (call delimiter index), e.g. @str.split!($pool::!{name()(string)} ` ` 1) — segment indexes count from the start (0, 1, …) or from the end (-1, -2, …)",
       );
     }
-    const arg = await chainArgWithLens(ctx, "str.split!", node.args[0]);
-    requireBytesLike(arg, "str.split!");
+    const source = await byteSource(ctx, "str.split!", node.args[0]);
     const { part: delimiter, text: delimiterText } = await stringArg(
       ctx,
       node.args[1],
@@ -84,7 +87,7 @@ export default defineHelper<Lang>({
               "param" in delimiter ? delimiter.param : delimiter,
             );
       const call = buildCall(ctx, fn, [
-        canonicalArgSpec(ctx, { type: "bytes" }, lensedDataOperand(ctx, arg)),
+        canonicalArgSpec(ctx, { type: "bytes" }, source),
         delim,
       ]);
       const param = callParam(
@@ -93,23 +96,20 @@ export default defineHelper<Lang>({
         call,
       );
       if (node.args[2])
-        return {
-          kind: "call",
-          cat: "String",
-          param: indexedNav(
+        return liveRead(
+          indexedNav(
             ctx,
             param,
             "(string[])",
             [0n],
             await indexParam(ctx, node.args[2]),
           ),
-        };
-      return {
-        kind: "call",
-        cat: "Bytes",
-        param,
-        collection: { element: { type: "string" }, transport: "abi" },
-      };
+          "string",
+        );
+      return liveArray(param, {
+        element: { type: "string" },
+        transport: "abi",
+      });
     }
   },
 });

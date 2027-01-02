@@ -52,6 +52,9 @@ proxies:clone $vesting $vestingImplementation --salt 0x0000000000000000000000000
   implementation. Clones are cheap but not upgradeable.
 - The predicted address is bound to the variable before deployment, so later
   commands in the same script can use it.
+- If another transaction takes the predicted nonce, the plain CREATE
+  receipt shows a different address. The script stops before calling
+  that clone. Check the receipt before retrying.
 - Plain CREATE clones cannot run inside a batch (the nonce-based prediction
   would drift) — use `--salt` there.
 - A plain CREATE clone is predicted from the acting account: the connected

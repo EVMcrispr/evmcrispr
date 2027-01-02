@@ -171,7 +171,7 @@ describeCommand("assert (acl on-chain faces)", {
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const { a, b } = d.expectOpJudge(param, "ne(uint256,uint256)");
-        const call = d.staticCallOf(a);
+        const call = d.staticCallOf(d.cutReadOf(a));
         expect(call.target).to.equal(MANAGER);
         expect(
           call.data.startsWith(

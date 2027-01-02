@@ -1,11 +1,11 @@
 import type { Action } from "@evmcrispr/sdk";
-import { defineCommand, encodeAction, words } from "@evmcrispr/sdk";
+import { defineCommand, encodeAction, phrase, unwrap } from "@evmcrispr/sdk";
 import type Ens from "..";
 import { nameWrapperMap, registryMap, requireAddress } from "../addresses";
 import { v2Name } from "../ethRegistry";
 import { assertSupportedChain, getNode, isWrapped } from "../utils";
 
-export default defineCommand<Ens>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "set-resolver",
   description: "Set the resolver contract of an ENS name.",
@@ -18,7 +18,13 @@ export default defineCommand<Ens>({
       description: "Resolver address",
     },
   ],
-  async run(module, { name, resolver }, { report }) {
+  async run(
+    module: Ens,
+    { name: { value: name }, resolver: resolverArg },
+    { report },
+  ) {
+    const resolver = unwrap(resolverArg);
+
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     const client = await module.getClient();
@@ -26,7 +32,10 @@ export default defineCommand<Ens>({
     const send = (actions: Action | Action[]) =>
       report
         .task(
-          words`Set the resolver of ${words.or(name, "the name")} to ${words.or(resolver, "a contract")}`,
+          phrase("Set the resolver of $name to $contract", {
+            name,
+            contract: resolver,
+          }),
         )
         .send("set the resolver", actions, { noun: "change" });
 

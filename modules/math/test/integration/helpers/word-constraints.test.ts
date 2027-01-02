@@ -15,6 +15,8 @@ import {
   encodeResolve,
   type HelperCompile,
   type InputParam,
+  isRuntimeValue,
+  liveRead,
   operandNode,
   rawParam,
   staticCallParam,
@@ -179,11 +181,7 @@ async function compile(
   value: bigint,
   check: Constraint,
 ) {
-  const node = operandNode({
-    kind: "call",
-    cat: "Uint",
-    param: scalar(value, [check]),
-  });
+  const node = operandNode(liveRead(scalar(value, [check]), "uint256"));
   if (name === "index") {
     const param = await indexParam(ctx, node);
     return { param, guarded: param };
@@ -196,7 +194,7 @@ async function compile(
     name: `${name}!`,
     args: [node],
   } as HelperFunctionNode);
-  if (result.kind !== "call") throw new Error("expected runtime math");
+  if (!isRuntimeValue(result)) throw new Error("expected runtime math");
   const [, data] = decodeAbiParameters(
     [{ type: "address" }, { type: "bytes" }],
     result.param.paramData,

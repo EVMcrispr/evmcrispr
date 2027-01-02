@@ -16,6 +16,7 @@ const run = async (
   let current: string | undefined = A;
   const seen = {} as { batch: BatchContext; sender?: string };
   const module = {
+    getChainId: async () => 1,
     getSender: async () => current,
     context: {
       setSender: (to: string) => {
@@ -42,6 +43,21 @@ const run = async (
 };
 
 describe("a block whose calls its command sends", () => {
+  it("checks each transaction against the account and chain that execute the block", async () => {
+    const valid = { ...call, from: B, chainId: 1 } as const;
+    expect((await run([valid], undefined, B)).result).toEqual([valid]);
+    await expect(run([call, valid])).rejects.toThrow("sender");
+    await expect(run([{ ...call, chainId: 10 }])).rejects.toThrow("chain");
+    for (const extra of [
+      { nonce: 0 },
+      { gas: 0n },
+      { maxFeePerGas: 0n },
+      { maxPriorityFeePerGas: 0n },
+      { rpcUrl: "https://example.org" },
+    ])
+      await expect(run([{ ...call, ...extra }])).rejects.toThrow("per-call");
+  });
+
   it("runs as the account that makes them, and only inside the block", async () => {
     const { seen, after } = await run([call], undefined, B);
     expect(seen.sender).toBe(B);

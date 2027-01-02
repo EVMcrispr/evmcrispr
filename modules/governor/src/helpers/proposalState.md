@@ -61,5 +61,5 @@ set $governor 0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2
 set $proposalId 42
 
 # Succeeded = 4
-assert @proposalState!($governor $proposalId) == 4 "proposal not succeeded"
+assert @governor:proposalState!($governor $proposalId) == 4 "proposal not succeeded"
 ```

@@ -1,15 +1,17 @@
-import { defineHelper, ErrorException } from "@evmcrispr/sdk";
+import { address, defineHelper, ErrorException } from "@evmcrispr/sdk";
 import { encodeOperator, opsCall } from "@evmcrispr/sdk/onchain";
 import { getAddress } from "viem";
 import type Receipts from "..";
 import { resolveBlock } from "../utils/blockContext";
 
-export default defineHelper<Receipts>({
+export default defineHelper({
   name: "block.coinbase",
   batchable: false,
   description:
     "Fee recipient address of a sealed block, addressed by number or tag (default: latest).",
   compileDescription: "Reads the block being written, and takes no arguments.",
+  facesDiffer:
+    "off-chain it reads a block that is sealed, and on-chain the one being written",
   returnType: "address",
   args: [
     {
@@ -25,13 +27,15 @@ export default defineHelper<Receipts>({
       description: "Chain to look on (default: current chain)",
     },
   ],
-  async run(module, { block, chain }) {
+  async run(module: Receipts, { block, chain: chainArg }) {
+    const chain = chainArg?.toString();
+
     const sealed = await resolveBlock(module, block, chain);
-    return getAddress(sealed.miner);
+    return address(getAddress(sealed.miner));
   },
   compile: async (ctx, node) => {
     if (node.args.length > 0)
       throw new ErrorException("@block.coinbase! takes no arguments");
-    return opsCall(ctx, encodeOperator("coinbase"), "Address");
+    return opsCall(ctx, encodeOperator("coinbase"), "address");
   },
 });

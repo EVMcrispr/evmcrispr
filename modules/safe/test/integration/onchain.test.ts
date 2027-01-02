@@ -1,3 +1,4 @@
+import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 import "../setup";
 import { CORE_ABI, CORE_ADDRESS } from "@evmcrispr/sdk/onchain";
 import {
@@ -280,7 +281,7 @@ test("Safe owners remain typed through nested collection consumers", async () =>
       module: "lang",
       preamble: "load safe",
     });
-    if (operand.kind !== "call") throw new Error("expected call");
+    if (!isRuntimeValue(operand)) throw new Error("expected call");
     const { data } = await client.call({
       to: ctx.core,
       data: encodeResolve(operand.param),
@@ -406,7 +407,7 @@ test("Safe reads resolve against the address a call returns", async () => {
       module: "lang",
       preamble: "load safe",
     });
-    if (operand.kind !== "call") throw new Error("expected call");
+    if (!isRuntimeValue(operand)) throw new Error("expected call");
     const { data } = await client.call({
       to: ctx.core,
       data: encodeResolve(operand.param),

@@ -5,7 +5,7 @@ import {
   encodeAction,
   Num,
   normalizeEnsName,
-  words,
+  phrase,
 } from "@evmcrispr/sdk";
 import { labelhash } from "viem";
 import type Ens from "..";
@@ -19,7 +19,7 @@ import {
   isWrapped,
 } from "../utils";
 
-export default defineCommand<Ens>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "set-fuses",
   experimental: true,
@@ -51,7 +51,13 @@ export default defineCommand<Ens>({
         "New expiry timestamp (parent-controlled fuses only; defaults to the current expiry)",
     },
   ],
-  async run(module, { name, fuse, moreFuses }, { opts, report }) {
+  async run(
+    module: Ens,
+    { name: { value: name }, fuse: fuseArg, moreFuses },
+    { opts, report },
+  ) {
+    const fuse = String(fuseArg);
+
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     await refuseV2(await module.getClient(), chainId, name, "ens:set-fuses");
@@ -64,10 +70,10 @@ export default defineCommand<Ens>({
       );
     }
 
-    const fuses = encodeFuses([fuse, ...moreFuses]);
+    const fuses = encodeFuses([fuse, ...moreFuses.map(String)]);
     const send = (actions: Action | Action[]) =>
       report
-        .task(words`Burn fuses of ${words.or(name, "the name")}`)
+        .task(phrase("Burn fuses of $name", { name }))
         .send("burn the fuses", actions, { noun: "change" });
 
     const { fuses: currentFuses } = await getWrappedData(client, chainId, node);

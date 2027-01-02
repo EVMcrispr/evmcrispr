@@ -1,5 +1,6 @@
 import {
   chainLabel,
+  dataOf,
   defineHelper,
   ErrorException,
   type Node,
@@ -8,8 +9,10 @@ import {
   CORE_ADDRESS,
   compileOperand,
   encodeResolve,
+  isRuntimeValue,
+  liveRead,
   markCrossChain,
-  type Operand,
+  type Scalar,
   staticCallParam,
 } from "@evmcrispr/sdk/onchain";
 import type Eez from "..";
@@ -22,7 +25,7 @@ import {
   resolveRollup,
 } from "../utils/eez";
 
-export default defineHelper<Eez>({
+export default defineHelper({
   name: "on",
   batchable: false,
   switchesChain: true,
@@ -46,7 +49,9 @@ export default defineHelper<Eez>({
         "Expression evaluated as if the script had switched to that chain",
     },
   ],
-  async run(module, { chain, expression }, { interpreters }) {
+  async run(module: Eez, { chain: chainArg, expression }, { interpreters }) {
+    const chain = String(chainArg);
+
     const node = expression as Node | undefined;
     if (!node) {
       throw new ErrorException(
@@ -55,9 +60,12 @@ export default defineHelper<Eez>({
     }
     const target = eezChainId(chain);
     const current = await module.getChainId();
-    if (target === current) return interpreters.interpretNode(node);
+    if (target === current)
+      return dataOf(await interpreters.interpretNode(node));
 
-    return onChain(module, target, () => interpreters.interpretNode(node));
+    return dataOf(
+      await onChain(module, target, () => interpreters.interpretNode(node)),
+    );
   },
   compile: async (ctx, node) => {
     const [chainNode, exprNode] = node.args;
@@ -83,23 +91,22 @@ export default defineHelper<Eez>({
       );
     }
 
-    const inner: Operand = await onChain(module, target, () =>
+    const inner: Scalar = await onChain(module, target, () =>
       compileOperand(ctx, exprNode),
     );
-    if (inner.kind === "const") return inner;
+    if (!isRuntimeValue(inner)) return inner;
 
     // `resolve(param)` on the far core raw-returns the resolved bytes, and
     // a STATICCALL to the proxy returns them inline: the same bytes the
-    // inner operand would have produced, so the category carries over.
+    // inner operand would have produced, so the ABI and packed layout carry over.
     // Composed only inside a transaction, which crosses chains: its
     // gateway prices it.
     if (ctx.hints) ctx.hints.transact = true;
     markCrossChain(ctx);
-    return {
-      kind: "call",
-      cat: inner.cat,
-      scale: inner.scale,
-      param: staticCallParam(proxy, encodeResolve(inner.param)),
-    };
+    return liveRead(
+      staticCallParam(proxy, encodeResolve(inner.param)),
+      inner.abiType,
+      { scale: inner.scale, collection: inner.collection },
+    );
   },
 });

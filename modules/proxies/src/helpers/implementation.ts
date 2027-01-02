@@ -1,19 +1,17 @@
 import {
   defineHelper,
+  address as evmlAddress,
   HelperFunctionError,
   rethrowUnanswered,
 } from "@evmcrispr/sdk";
 import {
-  coreCall,
-  encodeChain,
-  encodeOrElse,
-  rawParam,
+  compileValue,
+  orElse,
+  read,
   readTarget,
-  staticCallParam,
-  targetCallParam,
-  toWord,
+  targetValue,
 } from "@evmcrispr/sdk/onchain";
-import { type Address, encodeFunctionData, parseAbi } from "viem";
+import { parseAbi } from "viem";
 import type Proxies from "..";
 import {
   BEACON_SLOT,
@@ -24,16 +22,20 @@ import {
   reportingAdmin,
 } from "../utils";
 
-export default defineHelper<Proxies>({
+const proxyAbi = parseAbi(["function beacon() view returns (address)"]);
+
+export default defineHelper({
   name: "implementation",
   batchable: false,
   description:
     "Implementation address of an ERC-1967 proxy, following the beacon when the proxy is a beacon proxy.",
   compileDescription:
     "Resolves through the proxy's ProxyAdmin when one reports it, else an `implementation()` call or the beacon hop, so a slot-only proxy with no such admin reverts.",
+  facesDiffer:
+    "off-chain it reads the storage of the proxy, and on-chain it asks the contracts",
   returnType: "address",
   args: [{ name: "proxy", type: "address", description: "Proxy address" }],
-  async run(module, { proxy }, { node }) {
+  async run(module: Proxies, { proxy: { value: proxy } }, { node }) {
     const client = await module.getClient();
 
     const implementation = await readSlotAddress(
@@ -41,15 +43,17 @@ export default defineHelper<Proxies>({
       proxy,
       IMPLEMENTATION_SLOT,
     );
-    if (implementation) return implementation;
+    if (implementation) return evmlAddress(implementation);
 
     const beacon = await readSlotAddress(client, proxy, BEACON_SLOT);
     if (beacon) {
-      return client.readContract({
-        address: beacon,
-        abi: beaconAbi,
-        functionName: "implementation",
-      });
+      return evmlAddress(
+        await client.readContract({
+          address: beacon,
+          abi: beaconAbi,
+          functionName: "implementation",
+        }),
+      );
     }
 
     throw new HelperFunctionError(
@@ -58,28 +62,14 @@ export default defineHelper<Proxies>({
     );
   },
   compile: async (ctx, node) => {
-    const proxy = await readTarget(ctx, "implementation!", node.args[0]);
-    const implementationData = encodeFunctionData({
-      abi: beaconAbi,
-      functionName: "implementation",
-    });
-    const beaconData = encodeFunctionData({
-      abi: parseAbi(["function beacon() view returns (address)"]),
-      functionName: "beacon",
-    });
-    // orElse: a call-exposed implementation() wins; otherwise hop
-    // through the beacon. ERC-1967 slot-only proxies revert on both
-    // branches — those reads stay off-chain (the plain face).
-    const exposed = encodeOrElse(
-      targetCallParam(ctx, proxy, implementationData),
-      staticCallParam(
-        ctx.core,
-        // The chain starts at the proxy: its address, fixed or live.
-        encodeChain(
-          typeof proxy === "string" ? rawParam(toWord(BigInt(proxy))) : proxy,
-          [beaconData, implementationData],
-        ),
-      ),
+    const target = await readTarget(ctx, "implementation!", node.args[0]);
+    const proxy = targetValue(target);
+    // A proxy that answers implementation() wins; otherwise its beacon is
+    // asked. One that only has the ERC-1967 slot reverts on both: a contract
+    // cannot read it, so that stays with the plain face.
+    const asked = orElse(
+      read(proxy, beaconAbi, "implementation"),
+      read(read(proxy, proxyAbi, "beacon"), beaconAbi, "implementation"),
     );
     // A transparent proxy shows implementation() only to its admin. When
     // that admin is a ProxyAdmin that reports it (read while the script
@@ -87,30 +77,23 @@ export default defineHelper<Proxies>({
     // the admin, at assertion time. A proxy handed to another admin since
     // makes it revert, and the reads above are tried instead.
     const admin =
-      typeof proxy === "string"
+      typeof target === "string"
         ? await ctx.module
             .getClient()
-            .then((client) => reportingAdmin(client, proxy as Address))
+            .then((client) => reportingAdmin(client, target))
             .catch((err) => {
               rethrowUnanswered(err);
               return undefined;
             })
         : undefined;
-    if (!admin) return coreCall(ctx, exposed, "Address");
-    return coreCall(
+    return compileValue(
       ctx,
-      encodeOrElse(
-        staticCallParam(
-          admin,
-          encodeFunctionData({
-            abi: proxyAdminAbi,
-            functionName: "getProxyImplementation",
-            args: [proxy as Address],
-          }),
-        ),
-        staticCallParam(ctx.core, exposed),
-      ),
-      "Address",
+      admin
+        ? orElse(
+            read(admin, proxyAdminAbi, "getProxyImplementation", [proxy]),
+            asked,
+          )
+        : asked,
     );
   },
 });

@@ -1,4 +1,4 @@
-import { beforeEach, expect, test } from "bun:test";
+import { beforeEach, expect, mock, test } from "bun:test";
 import type { EvmlTag } from "@evmcrispr/core";
 import { EvmcrisprProvider } from "@evmcrispr/editor";
 import type { Action } from "@evmcrispr/sdk";
@@ -16,6 +16,7 @@ import { ExecuteButton } from "../../src/components/execution/ExecuteButton";
 import ShareScriptButton from "../../src/components/scripts/ShareScriptButton";
 import { ReviewDialog } from "../../src/review/ReviewDialog";
 import { closeReview, showReview, surfaceNow } from "../../src/review/surface";
+import { type Review, useReview } from "../../src/review/useReview";
 import type { LiveSpace } from "../../src/space/live-space";
 import { ORIGIN } from "../../src/space/undo";
 import { WalletContext } from "../../src/wallet/WalletContext";
@@ -224,7 +225,10 @@ test("Approve is allowed when the simulation fails, and does not wait for it", a
   const evml = fakeEvml([], async () => ({}), {
     simulation: { success: false, error: "reverted: no funds" },
   });
-  const app = browser.tab({ evml: () => evml });
+  const app = browser.tab({
+    evml: () => evml,
+    wallet: async () => ({ client: evml.wallet, address: to }),
+  });
   const id = await app.spaces.create({ text: "print 1", source: "user" });
   const space = (await app.spaces.acquire(id))!;
   app.spaces.show(id);
@@ -424,6 +428,79 @@ test("a review that something other than the user's asking opened shows no chang
   expect(reviewed(t.space)).toBe(true);
 });
 
+async function checking(
+  validate: () => Promise<{ valid: boolean; diagnostics: [] }>,
+) {
+  const t = await setup();
+  const recording = { script: () => ({ validate }) } as unknown as EvmlTag;
+  const start = mock(async () => ({ ok: false, reason: "changed" }));
+  t.app.runs.start = start as unknown as typeof t.app.runs.start;
+  let review!: Review;
+  const Check = () => {
+    review = useReview();
+    return null;
+  };
+  const { unmount } = renderInSpace(
+    <EvmcrisprProvider evml={recording}>
+      <WalletContext.Provider value={wallet}>
+        <Check />
+      </WalletContext.Provider>
+    </EvmcrisprProvider>,
+    t,
+  );
+  return { start, unmount, current: () => review, space: t.space };
+}
+
+for (const reason of ["closed", "superseded", "edited"]) {
+  test(`a check that finishes after the review is ${reason} cannot start a simulation`, async () => {
+    const pending = Promise.withResolvers<{
+      valid: boolean;
+      diagnostics: [];
+    }>();
+    let first = true;
+    const t = await checking(async () => {
+      if (!first) return { valid: true, diagnostics: [] };
+      first = false;
+      return pending.promise;
+    });
+    let done!: Promise<void>;
+    act(() => {
+      done = t.current().simulate();
+    });
+    if (reason === "closed") t.unmount();
+    if (reason === "superseded") await act(() => t.current().validate());
+    if (reason === "edited") act(() => void turn(t.space, "t2", "print 55"));
+    await act(async () => {
+      pending.resolve({ valid: reason === "edited", diagnostics: [] });
+      await done;
+    });
+    expect(t.start).not.toHaveBeenCalled();
+  });
+}
+
+test("a validation failure leaves the review out of its busy state", async () => {
+  const t = await checking(async () => {
+    throw new Error("validation unavailable");
+  });
+  await act(() => t.current().simulate());
+  expect(t.current().simulation).toMatchObject({
+    status: "error",
+    message: "validation unavailable",
+  });
+  expect(t.start).not.toHaveBeenCalled();
+});
+
+test("a simulation that fails to start leaves the review out of its busy state", async () => {
+  const t = await checking(async () => ({ valid: true, diagnostics: [] }));
+  t.start.mockRejectedValueOnce(new Error("worker unavailable"));
+  await act(() => t.current().simulate());
+  expect(t.current().simulation).toMatchObject({
+    status: "error",
+    message: "worker unavailable",
+  });
+  expect(t.current().canExecute).toBe(false);
+});
+
 test("checking an unreviewed script fetches no module it names and says which were left unchecked; once approved the check fetches as before", async () => {
   const asked: { source: string; remoteModules: boolean | undefined }[] = [];
   const recording = {
@@ -439,7 +516,6 @@ test("checking an unreviewed script fetches no module it names and says which we
     }),
   } as unknown as EvmlTag;
   const t = await setup();
-  const { useReview } = await import("../../src/review/useReview");
   const Check = () => {
     const review = useReview();
     return (

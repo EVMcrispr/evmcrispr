@@ -1,4 +1,5 @@
 import { beforeAll, describe, it } from "bun:test";
+import { dataOf } from "@evmcrispr/sdk";
 import "../../setup.js";
 
 import { BindingsSpace, NodeType, Num, timeUnits } from "@evmcrispr/sdk";
@@ -245,7 +246,7 @@ describe("Interpreter - primaries", async () => {
       const core = await import("@evmcrispr/core");
       const evm = new core.Interpreter(core.evml.registry);
       const res = await evm.interpretNode(node);
-      expect(res).to.deep.equal(["a", "b"]);
+      expect(res).to.deep.equal(dataOf(["a", "b"]));
     });
   });
 });

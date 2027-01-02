@@ -4,7 +4,8 @@ import {
   described,
   ErrorException,
   encodeAction,
-  words,
+  phrase,
+  unwrap,
 } from "@evmcrispr/sdk";
 
 import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
@@ -26,7 +27,7 @@ import {
   isWrapped,
 } from "../utils";
 
-export default defineCommand<Ens>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "transfer",
   description:
@@ -41,16 +42,20 @@ export default defineCommand<Ens>({
       description: "New owner address",
     },
   ],
-  async run(module, { name, newOwner }, { report }) {
+  async run(
+    module: Ens,
+    { name: { value: name }, newOwner: newOwnerArg },
+    { report },
+  ) {
+    const newOwner = unwrap(newOwnerArg);
+
     const chainId = await module.getChainId();
     assertSupportedChain(chainId);
     const client = await module.getClient();
     const node = getNode(name);
     const send = (actions: Action | Action[]) =>
       report
-        .task(
-          words`Transfer ${words.or(name, "the name")} to ${words.or(newOwner, "an account")}`,
-        )
+        .task(phrase("Transfer $name to $account", { name, account: newOwner }))
         .send("transfer the name", actions, { noun: "transfer" });
 
     const v2 = await v2Name(client, chainId, name);

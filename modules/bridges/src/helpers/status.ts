@@ -3,15 +3,16 @@ import {
   ErrorException,
   ErrorNotFound,
   resolveChainId,
-  simulatedTransfer,
+  text,
 } from "@evmcrispr/sdk";
 import type Bridges from "..";
 import { ADAPTERS } from "../adapters/registry";
 import type { BridgeAdapter } from "../adapters/types";
-import { detectAdapter } from "../utils/detect";
+import { detectAdapter, simulatedAdapter } from "../utils/detect";
+import { ambiguousTransfer } from "../utils/follow";
 import { assertTxHash, findSourceReceipt } from "../utils/receipts";
 
-export default defineHelper<Bridges>({
+export default defineHelper({
   name: "status",
   batchable: false,
   description:
@@ -38,16 +39,27 @@ export default defineHelper<Bridges>({
         "Source chain of the transfer (default: probed across supported chains)",
     },
   ],
-  async run(module, { transferId, adapter, fromChain }) {
-    const hash = assertTxHash(String(transferId));
-    const simulated = simulatedTransfer(module, hash);
-    if (simulated) return simulated.state;
+  async run(
+    module: Bridges,
+    {
+      transferId: { value: transferId },
+      adapter: adapterArg,
+      fromChain: fromChainArg,
+    },
+  ) {
+    const adapter = adapterArg?.toString();
+    const fromChain =
+      fromChainArg !== undefined ? resolveChainId(fromChainArg) : undefined;
 
-    const src = await findSourceReceipt(
-      module,
-      hash,
-      fromChain !== undefined ? resolveChainId(fromChain) : undefined,
-    );
+    const hash = assertTxHash(String(transferId));
+    const simulated = simulatedAdapter(module, hash, fromChain, adapter);
+    if (simulated) {
+      if (ambiguousTransfer(simulated.adapter, simulated.src))
+        return text("unknown");
+      return text(simulated.transfer.state);
+    }
+
+    const src = await findSourceReceipt(module, hash, fromChain);
 
     // Status is a pure lookup on an existing transfer: the adapter is named
     // directly rather than resolved against a lane, because the script is
@@ -73,6 +85,7 @@ export default defineHelper<Bridges>({
       );
     }
 
-    return bridge.status(module, src);
+    if (ambiguousTransfer(bridge, src)) return text("unknown");
+    return text(await bridge.status(module, src));
   },
 });

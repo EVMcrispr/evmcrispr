@@ -37,6 +37,12 @@ aragonos:connect 0x1fc7e8d8e4bbbef77a4d035aec189373b52125a8 (
 
 <!-- HAND-WRITTEN -->
 
+## Initializer selection
+
+When an app declares several `initialize` functions, the number of arguments
+must select exactly one. If two accept the same number of arguments,
+installation stops before assigning the app address.
+
 ## See Also
 
 - [upgrade](upgrade.md) — upgrade an installed app

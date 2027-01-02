@@ -1,10 +1,15 @@
-import { activeSimMode, defineHelper, ErrorException } from "@evmcrispr/sdk";
+import {
+  activeSimMode,
+  defineHelper,
+  ErrorException,
+  text,
+} from "@evmcrispr/sdk";
 import type Cow from "..";
 import { integer } from "../twap/cow";
 import { resolveReference } from "../twap/reference";
 import { twapSnapshot } from "../twap/status";
 
-export default defineHelper<Cow>({
+export default defineHelper({
   name: "twapParts",
   description:
     "JSON page of TWAP parts with exact UIDs, trading windows, submission observations and verified settlement receipts. Offset defaults to 0; limit defaults to 100 (maximum 128).",
@@ -29,7 +34,7 @@ export default defineHelper<Cow>({
       description: "Parts to return (default: 100, maximum: 128)",
     },
   ],
-  async run(module, { order, offset, limit }) {
+  async run(module: Cow, { order: { value: order }, offset, limit }) {
     const ref = await resolveReference(module, order);
     const start = integer(offset ?? "0", "offset");
     const count = integer(limit ?? "100", "limit");
@@ -40,15 +45,17 @@ export default defineHelper<Cow>({
     const snapshot = await twapSnapshot(
       await module.getClient(),
       ref,
-      { external: !activeSimMode(module) },
+      { external: !activeSimMode(module), signal: module.context.signal },
       { offset: Number(start), limit: Number(count) },
     );
-    return JSON.stringify({
-      items: snapshot.items,
-      offset: snapshot.offset,
-      nextOffset: snapshot.nextOffset,
-      totalParts: snapshot.status.totalParts,
-      evidence: snapshot.status.evidence,
-    });
+    return text(
+      JSON.stringify({
+        items: snapshot.items,
+        offset: snapshot.offset,
+        nextOffset: snapshot.nextOffset,
+        totalParts: snapshot.status.totalParts,
+        evidence: snapshot.status.evidence,
+      }),
+    );
   },
 });

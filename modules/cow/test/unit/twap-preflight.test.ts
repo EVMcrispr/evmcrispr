@@ -5,7 +5,12 @@ import { createFail, findDeclaredError } from "@evmcrispr/sdk/host";
 import { expectDeclaredFailure } from "@evmcrispr/test-utils/evml";
 import { HttpResponse, http } from "@evmcrispr/test-utils/msw/server";
 import { zeroHash } from "viem";
-import { CowApiError, cowJson, orderbookOrders } from "../../src/twap/api";
+import {
+  accountTrades,
+  CowApiError,
+  cowJson,
+  orderbookOrders,
+} from "../../src/twap/api";
 import { TWAP_ERRORS } from "../../src/twap/errors";
 import { TWAP_CREATION_CHAINS, TWAP_NETWORKS } from "../../src/twap/networks";
 import {
@@ -40,7 +45,7 @@ const fail = createFail(TWAP_ERRORS, 'command "twap"');
 const quoteUrl = "https://api.cow.fi/xdai/api/v1/quote";
 const preflight = (
   changes: Partial<TwapSchedule> = {},
-  options?: { allowSmallParts?: boolean },
+  options?: { allowSmallParts?: boolean; signal?: AbortSignal },
 ) =>
   twapPreflight(
     100,
@@ -169,6 +174,44 @@ describe("TWAP > live preflight", () => {
     expect(declared.fields.minimum).toBe(TWAP_NETWORKS[100].minimumUsdc);
   });
 
+  it("compares the exact JSON price with the per-part minimum", async () => {
+    cowState.reset();
+    server.use(
+      http.get(
+        `https://api.cow.fi/xdai/api/v1/token/${WXDAI}/native_price`,
+        () => new HttpResponse('{"price":0.99999999999999999999}'),
+      ),
+    );
+    await expectDeclaredFailure(
+      () => preflight({ partSellAmount: 10n ** 18n }),
+      { name: "BelowMinimum", fields: { minimum: 1_000000n } },
+      "a part just short of one USDC",
+    );
+  });
+
+  it("sends no quote request if the run has stopped", async () => {
+    cowState.reset();
+    const signal = AbortSignal.abort(new Error("cancelled quote"));
+    await expect(preflight({}, { signal })).rejects.toThrow("cancelled quote");
+    expect(cowState.quoteRequests).toHaveLength(0);
+  });
+
+  it("cancels a request already waiting on the service", async () => {
+    const controller = new AbortController();
+    const aborted = Promise.withResolvers<boolean>();
+    server.use(
+      http.post(quoteUrl, ({ request }) => {
+        controller.abort(new Error("stop waiting"));
+        aborted.resolve(request.signal.aborted);
+        return HttpResponse.json(response());
+      }),
+    );
+    await expect(preflight({}, { signal: controller.signal })).rejects.toThrow(
+      "stop waiting",
+    );
+    expect(await aborted.promise).toBe(true);
+  });
+
   it("allows a part below the network minimum when the script waives it, still quoted and valued", async () => {
     cowState.reset();
     const result = await preflight(
@@ -216,6 +259,8 @@ describe("TWAP > live preflight", () => {
     ["QuoteNotVerified", 400, "a verification failure"],
     ["Forbidden", 403, "a deny-listed owner"],
     ["InternalServerError", 500, "an upstream outage"],
+    ["NoLiquidity", 503, "an outage carrying a stale rejection code"],
+    ["UnsupportedToken", 429, "a rate limit"],
     ["TokenTemporarilySuspended", 400, "a transient suspension"],
     ["SomeFutureCode", 400, "an unknown code"],
   ])("keeps %s undeclared", async (code, status, _what) => {
@@ -327,6 +372,20 @@ describe("TWAP > live preflight", () => {
       TWAP_CREATION_CHAINS.add(137);
     }
     expect(TWAP_NETWORKS[1].minimumUsdc).toBe(1000_000000n);
+  });
+
+  it("accepts a full trade page and rejects an oversized one", async () => {
+    let count = 100;
+    server.use(
+      http.get("https://api.cow.fi/xdai/api/v2/trades", () =>
+        HttpResponse.json(Array(count).fill({})),
+      ),
+    );
+    expect(await accountTrades(100, SOME_ADDRESS, 0)).toHaveLength(100);
+    count++;
+    await expect(accountTrades(100, SOME_ADDRESS, 0)).rejects.toThrow(
+      "Invalid CoW trade page",
+    );
   });
 
   it("bounds API response bodies and lookup batches", async () => {

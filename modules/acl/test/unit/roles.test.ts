@@ -47,8 +47,9 @@ describe("AccessControl > unit > resolveRole", () => {
   });
 
   it("rejects out-of-range and fractional role ids", () => {
-    expect(() => resolveManagerRoleId(Num.fromBigInt(MAX_UINT64 + 1n))).to
-      .throw;
-    expect(() => resolveManagerRoleId("1.5")).to.throw;
+    expect(() =>
+      resolveManagerRoleId(Num.fromBigInt(MAX_UINT64 + 1n)),
+    ).to.throw();
+    expect(() => resolveManagerRoleId("1.5")).to.throw();
   });
 });

@@ -5,8 +5,8 @@ import { useState } from "react";
 import { Link } from "react-router";
 import type { Connector } from "wagmi";
 import { useConnect, useConnectors, useDisconnect } from "wagmi";
-
 import logo from "../../assets/logo.svg";
+import { shortenAddress } from "../../utils/web3";
 import { useWallet } from "../../wallet/WalletContext";
 import TypeWriter from "../animations/TypeWriter";
 import SelectWalletModal from "../wallet/SelectWalletModal";
@@ -26,8 +26,7 @@ export default function TerminalHeader() {
   const [isWalletModalOpen, setWalletModalOpen] = useState(false);
 
   const onDisconnect = () => disconnect();
-  const addressShortened =
-    address && `${address.slice(0, 6)}..${address.slice(-4)}`;
+  const addressShortened = address && shortenAddress(address, "..");
 
   return (
     <>

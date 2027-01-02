@@ -1,8 +1,14 @@
-import type { Address } from "@evmcrispr/sdk";
-import { chainLabel, ErrorException, ErrorNotFound } from "@evmcrispr/sdk";
+import {
+  chainLabel,
+  ErrorException,
+  ErrorNotFound,
+  requireLive,
+} from "@evmcrispr/sdk";
+import type { Address } from "viem";
 import { getAddress, isAddressEqual, type PublicClient } from "viem";
 import type Safe from "..";
 import { CHAIN_SHORT_NAMES, TX_SERVICE_SLUGS } from "../addresses";
+import { parseSafeJson, parseSafeTxFields, safeUint } from "./offline";
 import { getSafeNonce } from "./reads";
 import type { SafeTx } from "./safeTx";
 import {
@@ -16,6 +22,7 @@ import {
   transactionSignable,
 } from "./signables";
 import {
+  delegationKey,
   type SimulatedTransaction,
   simulatedItem,
   simulatedTransactions,
@@ -61,11 +68,21 @@ const serviceFetch = async (
   init?: RequestInit,
 ): Promise<any> => {
   const url = `${getServiceBaseUrl(module, chainId)}${path}`;
+  const signal = module.context?.signal;
+  signal?.throwIfAborted();
+  if (init?.method)
+    requireLive(
+      module,
+      "Writing to the Safe Transaction Service",
+      "Execute the script to submit it",
+    );
+  const timeout = AbortSignal.timeout(30_000);
   const res = await fetch(url, {
-    signal: AbortSignal.timeout(30_000),
     ...init,
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     headers: { ...getServiceHeaders(module), ...init?.headers },
   });
+  signal?.throwIfAborted();
   if (res.status === 404) {
     throw new ErrorNotFound(`Safe Transaction Service: not found (${url})`);
   }
@@ -77,7 +94,11 @@ const serviceFetch = async (
   }
   // POSTs answer 201 with an empty body.
   const text = await res.text();
-  return text ? JSON.parse(text) : undefined;
+  signal?.throwIfAborted();
+  if (!text) return undefined;
+  // Validate numbers before JSON.parse loses a fraction of a nonce or
+  // typed message. A successful write can return unrelated metadata.
+  return init?.method ? JSON.parse(text) : parseSafeJson(text);
 };
 
 /** Next free nonce: the on-chain nonce, skipping past any pending queued
@@ -93,7 +114,7 @@ export const getNextNonce = async (
   // What the simulation queued counts like what the service lists.
   let next = simulatedTransactions(module, chainId, safe)
     .filter((t) => !t.executed)
-    .reduce((n, t) => maxOf(n, t.signable.tx.nonce + 1n), chainNonce);
+    .reduce((n, t) => maxOf(n, afterNonce(t.signable.tx.nonce)), chainNonce);
   if (!isServed(module, chainId)) return next;
   try {
     const queue = await serviceFetch(
@@ -101,10 +122,20 @@ export const getNextNonce = async (
       chainId,
       `/api/v1/safes/${getAddress(safe)}/multisig-transactions/?executed=false&trusted=true&limit=1&ordering=-nonce`,
     );
-    const maxQueued = queue?.results?.[0]?.nonce;
-    if (maxQueued !== undefined && maxQueued !== null)
-      next = maxOf(next, BigInt(maxQueued) + 1n);
+    const results = serviceResults<Partial<ServiceTransaction>>(
+      queue,
+      "transaction",
+    );
+    if (results.length > 1)
+      throw new ErrorException("Expected only the highest queued nonce");
+    const tx = results[0];
+    if (results.length) {
+      // Some services return just the nonce for this query.
+      checkListedTransaction({ safe, isExecuted: false, ...tx }, safe, true);
+      next = maxOf(next, afterNonce(safeUint(tx.nonce, "queued nonce")));
+    }
   } catch (err) {
+    module.context?.signal?.throwIfAborted();
     // It does not know this Safe (not indexed yet), so nothing is queued.
     if (err instanceof ErrorNotFound) return next;
     throw new ErrorException(
@@ -115,6 +146,7 @@ export const getNextNonce = async (
 };
 
 const maxOf = (a: bigint, b: bigint) => (a > b ? a : b);
+const afterNonce = (nonce: bigint) => safeUint(nonce + 1n, "next nonce");
 
 /** A transaction queued on the simulated service, as the real one would
  *  list it. It lists no confirmations: they are on-chain approvals, which
@@ -144,11 +176,13 @@ const simulatedServiceTx = ({
 /** What the real service lists, with what the simulation queued. A service
  *  that cannot be asked is only an error when the simulation has nothing. */
 const withSimulated = async (
+  module: Safe,
   simulated: ServiceTransaction[],
   real: () => Promise<ServiceTransaction[]>,
 ): Promise<ServiceTransaction[]> => {
   if (!simulated.length) return real();
   const listed = await real().catch(() => []);
+  module.context?.signal?.throwIfAborted();
   const known = new Set(simulated.map((t) => t.safeTxHash.toLowerCase()));
   return [
     ...listed.filter((t) => !known.has(t.safeTxHash.toLowerCase())),
@@ -231,9 +265,21 @@ export interface ServiceTransaction {
   safeTxHash: `0x${string}`;
   confirmationsRequired: number;
   isExecuted: boolean;
+  trusted?: boolean;
   /** The executing transaction, once the service saw it. */
   transactionHash?: `0x${string}` | null;
   confirmations: { owner: Address; signature: `0x${string}` }[];
+}
+
+function checkServiceHash(field: string, requested: string, received?: string) {
+  if (
+    received !== undefined &&
+    (typeof received !== "string" ||
+      received.toLowerCase() !== requested.toLowerCase())
+  )
+    throw new ErrorException(
+      `${field} mismatch: the Safe Transaction Service returned a different item for ${requested}`,
+    );
 }
 
 export const getServiceTransaction = async (
@@ -244,14 +290,106 @@ export const getServiceTransaction = async (
   const simulated = simulatedTransactions(module, chainId).find(
     (t) => t.signable.safeTxHash.toLowerCase() === safeTxHash.toLowerCase(),
   );
-  return simulated
-    ? simulatedServiceTx(simulated)
-    : serviceFetch(
-        module,
-        chainId,
-        `/api/v1/multisig-transactions/${safeTxHash}/`,
-      );
+  if (simulated) return simulatedServiceTx(simulated);
+  const tx = await serviceFetch(
+    module,
+    chainId,
+    `/api/v1/multisig-transactions/${safeTxHash}/`,
+  );
+  checkServiceHash("safeTxHash", safeTxHash, tx.safeTxHash);
+  return tx;
 };
+
+function checkListedTransaction(
+  tx: Pick<ServiceTransaction, "safe" | "trusted" | "isExecuted">,
+  safe: Address,
+  pending: boolean,
+) {
+  if (
+    !isAddressEqual(tx.safe, safe) ||
+    (tx.trusted !== undefined && tx.trusted !== true) ||
+    typeof tx.isExecuted !== "boolean" ||
+    (pending && tx.isExecuted)
+  )
+    throw new ErrorException(
+      "Safe Transaction Service returned a transaction outside the requested queue",
+    );
+}
+
+function serviceResults<T>(
+  page:
+    | { results?: T[]; count?: number | null; next?: string | null }
+    | undefined,
+  kind: string,
+): T[] {
+  if (
+    !Array.isArray(page?.results) ||
+    (!page.results.length && page.next) ||
+    (page.count != null &&
+      (!Number.isSafeInteger(page.count) ||
+        page.count < page.results.length ||
+        (page.count > 0 && !page.results.length)))
+  )
+    throw new ErrorException(
+      `Invalid ${kind} list from the Safe Transaction Service`,
+    );
+  return page.results;
+}
+
+/** A service can cap the requested page size. Count what it returned and
+ *  keep the query on the configured service, even when next is a URL. */
+async function servicePages<T>(
+  module: Safe,
+  chainId: number,
+  path: string,
+  kind: string,
+  keyOf: (item: T) => string,
+): Promise<T[]> {
+  const items: T[] = [];
+  const seen = new Set<string>();
+  let count: number | undefined;
+  for (;;) {
+    const res = await serviceFetch(
+      module,
+      chainId,
+      `${path}&limit=100&offset=${items.length}`,
+    );
+    const page = serviceResults<T>(res, kind);
+    if (count !== undefined && res.count != null && count !== res.count)
+      throw new ErrorException(
+        `Safe Transaction Service returned an inconsistent ${kind} count`,
+      );
+    count ??= res.count ?? undefined;
+    for (const item of page) {
+      const key = keyOf(item);
+      if (seen.has(key))
+        throw new ErrorException(`Safe Transaction Service repeated a ${kind}`);
+      seen.add(key);
+      items.push(item);
+    }
+    if (!res.next) {
+      if (count !== undefined && items.length !== count)
+        throw new ErrorException(
+          `Safe Transaction Service returned an inconsistent ${kind} count`,
+        );
+      return items;
+    }
+  }
+}
+
+const listTransactions = (
+  module: Safe,
+  chainId: number,
+  safe: Address,
+  query: string,
+) =>
+  servicePages<ServiceTransaction>(
+    module,
+    chainId,
+    `/api/v1/safes/${getAddress(safe)}/multisig-transactions/?${query}`,
+    "transaction",
+    (tx) => tx.safeTxHash.toLowerCase(),
+  );
 
 export const getServiceTransactionsByNonce = async (
   module: Safe,
@@ -260,16 +398,25 @@ export const getServiceTransactionsByNonce = async (
   nonce: bigint,
 ): Promise<ServiceTransaction[]> => {
   return withSimulated(
+    module,
     simulatedTransactions(module, chainId, safe)
       .filter((t) => t.signable.tx.nonce === nonce)
       .map(simulatedServiceTx),
     async () => {
-      const res = await serviceFetch(
+      const transactions = await listTransactions(
         module,
         chainId,
-        `/api/v1/safes/${getAddress(safe)}/multisig-transactions/?nonce=${nonce}&trusted=true`,
+        safe,
+        `nonce=${nonce}&trusted=true`,
       );
-      return res?.results ?? [];
+      for (const tx of transactions) {
+        checkListedTransaction(tx, safe, false);
+        if (safeUint(tx.nonce, "nonce") !== nonce)
+          throw new ErrorException(
+            `Safe Transaction Service returned a transaction for a different nonce than the requested nonce ${nonce}`,
+          );
+      }
+      return transactions;
     },
   );
 };
@@ -283,25 +430,27 @@ export const getQueuedTransactions = async (
   safe: Address,
   fromNonce: bigint,
 ): Promise<ServiceTransaction[]> => {
-  const limit = 100;
-  return withSimulated(
+  const queued = await withSimulated(
+    module,
     simulatedTransactions(module, chainId, safe)
       .filter((t) => !t.executed && t.signable.tx.nonce >= fromNonce)
       .map(simulatedServiceTx),
-    async () => {
-      const queued: ServiceTransaction[] = [];
-      for (let offset = 0; ; offset += limit) {
-        const res = await serviceFetch(
-          module,
-          chainId,
-          `/api/v1/safes/${getAddress(safe)}/multisig-transactions/?executed=false&trusted=true&nonce__gte=${fromNonce}&ordering=nonce&limit=${limit}&offset=${offset}`,
-        );
-        const page: ServiceTransaction[] = res?.results ?? [];
-        queued.push(...page);
-        if (!res?.next || page.length < limit) return queued;
-      }
-    },
+    () =>
+      listTransactions(
+        module,
+        chainId,
+        safe,
+        `executed=false&trusted=true&nonce__gte=${fromNonce}&ordering=nonce`,
+      ),
   );
+  for (const tx of queued) {
+    checkListedTransaction(tx, safe, true);
+    if (safeUint(tx.nonce, "nonce") < fromNonce)
+      throw new ErrorException(
+        "Safe Transaction Service returned a transaction outside the requested queue",
+      );
+  }
+  return queued;
 };
 
 /** The safeTxHashes of other trusted transactions queued at `nonce`: only
@@ -318,6 +467,7 @@ export const competingTransactions = async (
   try {
     queued = await getServiceTransactionsByNonce(module, chainId, safe, nonce);
   } catch {
+    module.context?.signal?.throwIfAborted();
     return undefined;
   }
   return queued
@@ -329,18 +479,8 @@ export const competingTransactions = async (
     .map((t) => t.safeTxHash);
 };
 
-export const serviceTxToSafeTx = (serviceTx: ServiceTransaction): SafeTx => ({
-  to: serviceTx.to,
-  value: BigInt(serviceTx.value),
-  data: serviceTx.data ?? "0x",
-  operation: serviceTx.operation,
-  safeTxGas: BigInt(serviceTx.safeTxGas),
-  baseGas: BigInt(serviceTx.baseGas),
-  gasPrice: BigInt(serviceTx.gasPrice),
-  gasToken: serviceTx.gasToken,
-  refundReceiver: serviceTx.refundReceiver,
-  nonce: BigInt(serviceTx.nonce),
-});
+export const serviceTxToSafeTx = (tx: ServiceTransaction): SafeTx =>
+  parseSafeTxFields({ ...tx, data: tx.data === null ? "0x" : tx.data });
 
 export interface ServiceMessage {
   safe: Address;
@@ -378,8 +518,15 @@ export const getServiceMessage = async (
   module: Safe,
   chainId: number,
   safeMessageHash: string,
-): Promise<ServiceMessage> =>
-  serviceFetch(module, chainId, `/api/v1/messages/${safeMessageHash}/`);
+): Promise<ServiceMessage> => {
+  const message = await serviceFetch(
+    module,
+    chainId,
+    `/api/v1/messages/${safeMessageHash}/`,
+  );
+  checkServiceHash("safeMessageHash", safeMessageHash, message.messageHash);
+  return message;
+};
 
 /** Add an owner signature to a Safe message already on the service. */
 export const confirmMessage = async (
@@ -432,6 +579,7 @@ export async function fetchQueuedSignable(
   skipped: number;
   serviceTx?: ServiceTransaction;
 }> {
+  module.context?.signal?.throwIfAborted();
   // What the simulation queued is taken as it was queued: it never left
   // the run, and the review still checks every signature it carries.
   if (input.kind !== "nonce") {
@@ -489,6 +637,15 @@ export async function fetchQueuedSignable(
         `${queued.length} transactions are queued at nonce ${input.nonce} — only one can execute; pass the safeTxHash of the one you mean:\n${queued.map((t) => `  ${t.safeTxHash}`).join("\n")}`,
       );
     serviceTx = queued[0];
+    // The merged list resolves competing proposals, but its simulated
+    // rows omit signatures. Keep the original item just as a hash lookup does.
+    const simulated = simulatedItem(module, chainId, serviceTx.safeTxHash);
+    if (
+      simulated?.signable.kind === "transaction" &&
+      isAddressEqual(simulated.signable.safe, safe) &&
+      simulated.signable.tx.nonce === input.nonce
+    )
+      return { signable: simulated.signable, skipped: 0, serviceTx };
   }
   if (!isAddressEqual(serviceTx.safe, safe))
     throw new ErrorException(
@@ -534,14 +691,22 @@ export const getDelegates = async (
       .filter(([, v]) => v)
       .map(([k, v]) => [k, getAddress(v as Address)]),
   );
-  return withSimulatedDelegates(module, chainId, query, async () => {
-    const res = await serviceFetch(
+  const delegates = await withSimulatedDelegates(module, chainId, () =>
+    servicePages<ServiceDelegate>(
       module,
       chainId,
       `/api/v2/delegates/?${params}`,
-    );
-    return res?.results ?? [];
-  });
+      "delegate",
+      delegationKey,
+    ),
+  );
+  return delegates.filter(
+    (d) =>
+      (!query.safe ||
+        (d.safe !== null && isAddressEqual(d.safe, query.safe))) &&
+      (!query.delegate || isAddressEqual(d.delegate, query.delegate)) &&
+      (!query.delegator || isAddressEqual(d.delegator, query.delegator)),
+  );
 };
 
 /** The delegates `owners` registered for `safe` (or for all their Safes)

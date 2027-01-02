@@ -2,7 +2,7 @@
 title: "@receipts:block.blobBaseFee"
 ---
 
-Blob base fee in wei: the live value with no arguments, or the EIP-4844 value of a sealed block computed from its excess blob gas (blocks predating EIP-4844 error).
+Blob base fee in wei for the current or a specified block. Blocks predating EIP-4844 have no blob fee.
 
 **On-chain (`@receipts:block.blobBaseFee!`)**: Reads the block being written, and takes no arguments.
 
@@ -37,7 +37,8 @@ set $blobfee @receipts:block.blobBaseFee(19529728 mainnet)
 The off-chain face has two paths:
 
 - **No block argument**: the live value straight from the node, via the `eth_blobBaseFee` RPC.
-- **A block number or tag**: the EIP-4844 value of that sealed block, recomputed from its header as `fake_exponential(MIN_BLOB_BASE_FEE, excessBlobGas, BLOB_BASE_FEE_UPDATE_FRACTION)`, i.e. `fake_exponential(1, excessBlobGas, 3338477)`: an integer-only Taylor expansion of `e**(excessBlobGas / 3338477)` wei. Blocks sealed before EIP-4844 carry no excess blob gas and error clearly.
+- **A block number or tag** on Ethereum mainnet, Holesky, Sepolia or Hoodi uses the block's excess blob gas and the fee schedule in force at its timestamp. The denominator in EIP-4844's `fake_exponential` changes across upgrades.
+- **A block number or tag on other chains** requires the node to return the price for that exact block in `eth_feeHistory`. Even a block with zero excess blob gas can have a different minimum. If the node omits the price, the helper stops. For the current price inside a simulation use the form without arguments.
 
 ## On-chain face (@block.blobBaseFee!)
 

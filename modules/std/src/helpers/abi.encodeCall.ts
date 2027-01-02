@@ -1,12 +1,28 @@
-import { defineHelper, ErrorException, encodeCalldata } from "@evmcrispr/sdk";
-import { concatParam } from "@evmcrispr/sdk/onchain";
+import {
+  bytes,
+  defineHelper,
+  ErrorException,
+  encodeCalldata,
+} from "@evmcrispr/sdk";
+import { concatParam, liveRead } from "@evmcrispr/sdk/onchain";
 import { payloadParam } from "@evmcrispr/sdk/onchain/compiler";
 import type { AbiFunction } from "viem";
 import { parseAbiItem, toFunctionSelector } from "viem";
 import type Std from "..";
-import { buildStandardEncoding, isLiveNode } from "../utils/abiParts";
+import {
+  buildStandardEncoding,
+  constantEncoding,
+  encodingDescriptor,
+} from "../utils/abiParts";
 
-export default defineHelper<Std>({
+function parseSignature(signature: string) {
+  const bare = signature.startsWith("function ")
+    ? signature.slice(9)
+    : signature;
+  return parseAbiItem(`function ${bare}`) as AbiFunction;
+}
+
+export default defineHelper({
   name: "abi.encodeCall",
   description: "ABI-encode a function call from its signature and arguments.",
   compileDescription:
@@ -25,61 +41,36 @@ export default defineHelper<Std>({
       rest: true,
     },
   ],
-  async run(_, { signature, params }) {
-    const bare = signature.startsWith("function ")
-      ? signature.slice(9)
-      : signature;
-    const fnABI = parseAbiItem(`function ${bare}`) as AbiFunction;
-    return encodeCalldata(fnABI, params);
+  async run(_: Std, { signature, params }) {
+    return bytes(encodeCalldata(parseSignature(signature), params));
   },
   // Canonical argument encoding plus the constant function selector.
   compile: async (ctx, node) => {
     const [sigNode, ...paramNodes] = node.args;
-    if (!sigNode || isLiveNode(sigNode)) {
-      throw new ErrorException(
-        "@abi.encodeCall! signature must be a constant string",
-      );
-    }
-    const signature = String(await ctx.interpreters.interpretNode(sigNode));
-    const bare = signature.startsWith("function ")
-      ? signature.slice(9)
-      : signature;
+    const signature = await encodingDescriptor(ctx, "abi.encodeCall!", sigNode);
     let fnABI: AbiFunction;
     try {
-      fnABI = parseAbiItem(`function ${bare}`) as AbiFunction;
+      fnABI = parseSignature(signature);
     } catch (_err) {
       throw new ErrorException(
         `@abi.encodeCall! invalid signature: \`${signature}\``,
       );
     }
-    if (fnABI.inputs.length !== paramNodes.length) {
-      throw new ErrorException(
-        `@abi.encodeCall! expected ${fnABI.inputs.length} argument(s), got ${paramNodes.length}`,
-      );
-    }
-    if (!paramNodes.some(isLiveNode)) {
-      const values: unknown[] = [];
-      for (const n of paramNodes)
-        values.push(await ctx.interpreters.interpretNode(n));
-      try {
-        return {
-          kind: "const",
-          cat: "Bytes",
-          value: encodeCalldata(fnABI, values as never),
-        };
-      } catch (err) {
-        throw new ErrorException(`@abi.encodeCall! ${(err as Error).message}`);
-      }
-    }
+    const fixed = await constantEncoding(
+      ctx,
+      "abi.encodeCall!",
+      fnABI.inputs.length,
+      paramNodes,
+      (values) => encodeCalldata(fnABI, values),
+    );
+    if (fixed) return fixed;
     const encoded = await buildStandardEncoding(ctx, fnABI.inputs, paramNodes);
-    return {
-      kind: "call",
-      param: concatParam(ctx, [toFunctionSelector(fnABI), encoded]),
-      cat: "Bytes",
+    const selector = toFunctionSelector(fnABI);
+    return liveRead(concatParam(ctx, [selector, encoded]), "bytes", {
       calldata: {
-        selector: toFunctionSelector(fnABI),
+        selector,
         arguments: payloadParam(ctx, encoded, [{ type: "bytes" }], [0]),
       },
-    };
+    });
   },
 });

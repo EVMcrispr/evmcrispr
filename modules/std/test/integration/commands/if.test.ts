@@ -18,7 +18,7 @@ describeCommand("if", {
     },
     {
       description: "If-else",
-      code: `set $x 10\nif @bool($x > 0) (\n  print "positive"\n) (\n  print "non-positive"\n)`,
+      code: `set $x 10\nif @bool($x > 0) (\n  print "positive"\n) else (\n  print "non-positive"\n)`,
     },
   ],
   cases: [

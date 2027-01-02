@@ -46,5 +46,5 @@ load acl
 
 set $registry 0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2
 
-assert @defaultAdminDelay!($registry) >= 3600 "delay lowered"
+assert @acl:defaultAdminDelay!($registry) >= 3600 "delay lowered"
 ```

@@ -16,9 +16,9 @@
 
 /** Assertion value categories — canonical home is ./types (pure types);
  *  re-exported here so the composition table stays self-describing. */
-export type { Category } from "./types";
+export type { OperatorKind } from "./types";
 
-import type { Category } from "./types";
+import type { OperatorKind } from "./types";
 
 /** Arithmetic operators the expression surface exposes; the signed int256
  *  overload is selected at encode time from the operand categories. */
@@ -94,19 +94,19 @@ export const BITWISE_FN: Record<string, string> = {
 /** Outcome of a composition check: the result category, or the reason the
  *  combination is rejected (the exact message the compiler throws). */
 export type Check =
-  | { ok: true; result: Category }
+  | { ok: true; result: OperatorKind }
   | { ok: false; reason: string };
 
-const ok = (result: Category): Check => ({ ok: true, result });
+const ok = (result: OperatorKind): Check => ({ ok: true, result });
 const no = (reason: string): Check => ({ ok: false, reason });
 
-export function isNumericCat(cat: Category): boolean {
+export function isNumericCat(cat: OperatorKind): boolean {
   return cat === "Uint" || cat === "Int";
 }
 
 /** Word-shaped categories: values that fit a single 32-byte word (the only
  *  shapes the word operators can operate on). */
-export function isWordCat(cat: Category): boolean {
+export function isWordCat(cat: OperatorKind): boolean {
   return cat !== "String" && cat !== "Bytes";
 }
 
@@ -132,13 +132,17 @@ export const CMP_SYMBOL: Record<string, CmpOpName> = {
 };
 
 /** Why a category cannot be an arithmetic operand, or null when it can. */
-export function arithRejects(cat: Category): string | null {
+export function arithRejects(cat: OperatorKind): string | null {
   if (isNumericCat(cat)) return null;
   return `arithmetic needs numeric operands, got a ${cat} value`;
 }
 
 /** Full arithmetic check (min/max/absDiff included via their op names). */
-export function checkArith(op: ArithOpName, l: Category, r: Category): Check {
+export function checkArith(
+  op: ArithOpName,
+  l: OperatorKind,
+  r: OperatorKind,
+): Check {
   for (const cat of [l, r]) {
     const reason = arithRejects(cat);
     if (reason) return no(reason);
@@ -152,7 +156,11 @@ export function checkArith(op: ArithOpName, l: Category, r: Category): Check {
  *  their own kind only; address/bytes32 words are eq-only too, and an
  *  address is no number. Dynamic bytes support equality through
  *  full-payload hashing. */
-export function checkCmp(op: CmpOpName, l: Category, r: Category): Check {
+export function checkCmp(
+  op: CmpOpName,
+  l: OperatorKind,
+  r: OperatorKind,
+): Check {
   const eqOnly = op === "Eq" || op === "Ne";
   if (l === "Bool" || r === "Bool") {
     if (!eqOnly) {
@@ -184,6 +192,8 @@ export function checkCmp(op: CmpOpName, l: Category, r: Category): Check {
   ) {
     return no("cannot compare an address with a number");
   }
+  if (l !== r && (l === "Bytes32" || r === "Bytes32"))
+    return no("cannot compare bytes32 with a non-bytes value");
   if (
     (l === "Address" ||
       l === "Bytes32" ||
@@ -200,7 +210,11 @@ export function checkCmp(op: CmpOpName, l: Category, r: Category): Check {
 
 /** Logic check: `and`/`or` need booleans; `xor` doubles as bitwise when
  *  both operands are numeric (result is a number, not a bool). */
-export function checkLogic(op: LogicOpName, l: Category, r: Category): Check {
+export function checkLogic(
+  op: LogicOpName,
+  l: OperatorKind,
+  r: OperatorKind,
+): Check {
   if (op === "xor" && isNumericCat(l) && isNumericCat(r)) return ok("Uint");
   for (const cat of [l, r]) {
     if (cat !== "Bool") {
@@ -213,7 +227,7 @@ export function checkLogic(op: LogicOpName, l: Category, r: Category): Check {
 }
 
 /** Bitwise word check (`@bytes!` binary ops): any word-shaped operands. */
-export function checkBitwise(l: Category, r: Category): Check {
+export function checkBitwise(l: OperatorKind, r: OperatorKind): Check {
   for (const cat of [l, r]) {
     if (!isWordCat(cat)) {
       return no(
@@ -259,7 +273,11 @@ export const INFIX_OPS: readonly InfixOp[] = [
 ];
 
 /** Check one infix operator against two operand categories. */
-export function checkInfix(op: InfixOp, l: Category, r: Category): Check {
+export function checkInfix(
+  op: InfixOp,
+  l: OperatorKind,
+  r: OperatorKind,
+): Check {
   switch (op.family) {
     case "arith":
       return checkArith(ARITH_SYMBOL[op.symbol], l, r);
@@ -274,6 +292,6 @@ export function checkInfix(op: InfixOp, l: Category, r: Category): Check {
 
 /** The infix operators valid for a pair of operand categories — what a UI
  *  should offer. `a number combines with + and >=, but not with and`. */
-export function allowedInfixOps(l: Category, r: Category): InfixOp[] {
+export function allowedInfixOps(l: OperatorKind, r: OperatorKind): InfixOp[] {
   return INFIX_OPS.filter((op) => checkInfix(op, l, r).ok);
 }

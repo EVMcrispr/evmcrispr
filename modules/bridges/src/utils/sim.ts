@@ -1,5 +1,6 @@
-import type { Action, Address, Module } from "@evmcrispr/sdk";
+import type { Action, Module } from "@evmcrispr/sdk";
 import { isChainFailure } from "@evmcrispr/sdk";
+import type { Address } from "viem";
 import { erc20Abi, toHex } from "viem";
 
 /** The action that adds `amount` to what `recipient` holds on the fork it is

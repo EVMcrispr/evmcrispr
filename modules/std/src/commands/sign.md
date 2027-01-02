@@ -27,9 +27,13 @@ sign <variable> [message]
 
 <!-- HAND-WRITTEN -->
 
-With `--typed`, the domain, message-struct, and final EIP-712 hashes are printed
-from the actual supplied payload before the wallet is asked to sign.
+Plain messages are signed as UTF-8 text. For example, `"0x4142"` signs the
+six characters as written.
 
+With `--typed`, the domain and message hashes are shown before signing. Use
+plain integers for JSON numbers, without decimal points or exponents. Quote
+integers outside the safe range of ±9007199254740991, as in
+`"9007199254740993"`, so JSON parsing preserves every digit.
 
 ## Examples
 

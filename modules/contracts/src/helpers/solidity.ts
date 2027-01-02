@@ -4,7 +4,7 @@ import { toCompilation } from "../utils/compilation";
 import { buildCompileOptions } from "../utils/solc";
 import { compileCached } from "../utils/solcLoader";
 
-export default defineHelper<Contracts>({
+export default defineHelper({
   name: "solidity",
   description:
     "Compile Solidity source (inline text or a http/ipfs URL) and return `[bytecode json name compiler]`: the creation bytecode, the solc Standard JSON Input, the qualified contract name and the long compiler version. Pass it whole to `deploy` and to `verify --source`, or destructure it. Options: version:<x.y.z>, runs:<n>, optimizer:false, via-ir:true, evm:<version>, contract:<Name>, libraries:[[Name 0x…]].",
@@ -61,7 +61,11 @@ export default defineHelper<Contracts>({
         "Deployed library addresses to link, as an entries array: `libraries:[[LibName 0x…] …]` — needed when the source's libraries have external functions",
     },
   ],
-  async run(module, { source, ...options }, { report }) {
+  async run(
+    module: Contracts,
+    { source: { value: source }, ...options },
+    { report },
+  ) {
     const result = await compileCached(
       String(source),
       buildCompileOptions(options),
@@ -69,6 +73,7 @@ export default defineHelper<Contracts>({
         report,
         fetchIpfs: (cidPath) => module.ipfsResolver.bytes(cidPath),
       },
+      module.compilations,
     );
     return toCompilation(result);
   },

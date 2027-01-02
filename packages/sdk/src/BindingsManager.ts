@@ -1,7 +1,10 @@
 import { SymbolTable } from "jsymbol";
 
 import { ErrorException } from "./errors";
-import type { Binding, BindingsSpace, RelativeBinding } from "./types";
+import type { Binding, Node, RelativeBinding } from "./types";
+import { BindingsSpace } from "./types";
+
+import { toValue } from "./utils/value";
 
 type AllBindingsOpts = Partial<{
   onlyLocal: boolean;
@@ -17,21 +20,110 @@ const defaultOpts: AllBindingsOpts = {
 export class BindingsManager {
   #bindings: SymbolTable<Binding>;
   #metadata: Map<string, string>;
+  /** The symbols of the scopes around the current one, outermost first. */
+  #outer: Map<string, Binding[]>[] = [];
+  /** The depths of the scopes that calls of definitions of a module run in. */
+  #calls: number[] = [];
 
   constructor(initialBindings: Binding[] = []) {
     this.#bindings = new SymbolTable<Binding>((b) => b.identifier);
     this.#metadata = new Map();
     initialBindings.forEach((b) => {
-      this.setBinding(b.identifier, b.value, b.type, false);
+      this.#setBinding({ ...b }, false, false);
     });
   }
 
-  enterScope(): void {
+  /** `module`: a definition of a module is called, and the scope holds the
+   *  module's names. The one its body runs in is the next. */
+  enterScope(kind?: "module"): void {
+    this.#outer.push(this.#bindings.symbols);
     this.#bindings.enterScope();
+    if (kind) this.#calls.push(this.depth + 1);
   }
 
   exitScope(): void {
+    if (this.#calls.at(-1) === this.depth + 1) this.#calls.pop();
+    this.#outer.pop();
     this.#bindings.exitScope();
+  }
+
+  /** How many scopes are around the current one: 0 is the script's own. */
+  get depth(): number {
+    return this.#outer.length;
+  }
+
+  /** The depth of the scope the running definition of a module keeps its
+   *  variables in. Undefined in the script's own code. */
+  get callDepth(): number | undefined {
+    return this.#calls.at(-1);
+  }
+
+  /** The depth of the innermost scope that holds a name. */
+  depthOf(name: string, space: BindingsSpace): number | undefined {
+    const scopes = [...this.#outer, this.#bindings.symbols];
+    const at = scopes.findLastIndex((symbols) =>
+      symbols.get(name)?.some((b) => b.type === space),
+    );
+    return at < 0 ? undefined : at;
+  }
+
+  /** Assign a name in the scope at a depth, whatever scope is current. */
+  assignAt<BSpace extends BindingsSpace>(
+    depth: number,
+    name: string,
+    value: RelativeBinding<BSpace>["value"],
+    space: BSpace,
+  ): void {
+    this.assignManyAt(depth, [[name, value]], space);
+  }
+
+  /** Validate all slots of a destructure before publishing any of them. */
+  assignManyAt<BSpace extends BindingsSpace>(
+    depth: number,
+    assignments: readonly [string, RelativeBinding<BSpace>["value"]][],
+    space: BSpace,
+  ): void {
+    const symbols = this.#outer[depth] ?? this.#bindings.symbols;
+    const pending = assignments.map(([identifier, value]) =>
+      this.#mark({ identifier, value, type: space } as Binding),
+    );
+    for (const next of pending) {
+      const known = symbols.get(next.identifier) ?? [];
+      const same = known.find((b) => b.type === space);
+      if (same) this.#replace(same, next);
+      else symbols.set(next.identifier, [...known, next]);
+    }
+  }
+
+  /** Runs `body` with these names as the script has them, whatever the scopes
+   *  around the current one say. */
+  async asInScript<T>(
+    names: Iterable<string>,
+    body: () => Promise<T>,
+  ): Promise<T> {
+    const { USER } = BindingsSpace;
+    const script = this.#outer[0] ?? this.#bindings.symbols;
+    this.enterScope();
+    try {
+      for (const name of names) {
+        const own = script.get(name)?.find((b) => b.type === USER);
+        if (own) this.#bindings.symbols.set(name, [own]);
+        else if (this.depthOf(name, USER) !== undefined)
+          throw new ErrorException(`${name} is not defined`);
+      }
+      return await body();
+    } finally {
+      this.exitScope();
+    }
+  }
+
+  /** An editor may know the source of a variable before it knows its value. */
+  setUnresolved(name: string, syntax: Node): void {
+    this.#setBinding(
+      { type: BindingsSpace.USER, identifier: name, value: null, syntax },
+      false,
+      true,
+    );
   }
 
   getBindingValue<BSpace extends BindingsSpace>(
@@ -58,16 +150,20 @@ export class BindingsManager {
 
     do {
       currentBindings.symbols.forEach((bindings, identifier) => {
-        if (allBindingsMapping.has(identifier)) {
-          return;
-        }
-
-        let filteredBindings = bindings;
-        if (spaces.length) {
-          filteredBindings = bindings.filter((b) => spaces.includes(b.type));
-        }
-
-        allBindingsMapping.set(identifier, filteredBindings);
+        // A nearer import can have the same spelling as a module.
+        // Match lookup by both identifier and space, preserving siblings
+        // with different parents in the same scope.
+        const nearer = allBindingsMapping.get(identifier);
+        const visible = bindings.filter(
+          (b) =>
+            (!spaces.length || spaces.includes(b.type)) &&
+            !nearer?.some((local) => local.type === b.type),
+        );
+        if (visible.length)
+          allBindingsMapping.set(
+            identifier,
+            nearer ? [...nearer, ...visible] : visible,
+          );
       });
       currentBindings = currentBindings.parent;
     } while (!onlyLocal && currentBindings);
@@ -75,7 +171,9 @@ export class BindingsManager {
     const bindings = [...allBindingsMapping.values()].flat();
 
     if (ignoreNullValues) {
-      return bindings.filter((b) => !!b.value);
+      return bindings.filter(
+        (b) => b.value != null || (b.type === BindingsSpace.USER && b.syntax),
+      );
     }
     return bindings;
   }
@@ -132,12 +230,29 @@ export class BindingsManager {
   trySetBindings(bindings: Binding[]): void {
     bindings.forEach((b) => {
       if (!this.hasBinding(b.identifier, b.type)) {
-        this.#bindings.add(b);
+        this.#bindings.add(this.#mark(b));
       }
     });
   }
 
+  #mark(binding: Binding): Binding {
+    if (binding.type === BindingsSpace.USER) {
+      if (binding.value != null) binding.value = toValue(binding.value);
+    }
+    return binding;
+  }
+
+  #replace(previous: Binding, next: Binding): void {
+    previous.value = next.value;
+    if (
+      previous.type === BindingsSpace.USER &&
+      next.type === BindingsSpace.USER
+    )
+      previous.syntax = next.syntax;
+  }
+
   #setBinding(binding: Binding, isGlobal: boolean, overwrite: boolean): void {
+    this.#mark(binding);
     try {
       if (isGlobal) {
         this.#bindings.addToGlobalScope(binding);
@@ -146,9 +261,12 @@ export class BindingsManager {
       }
     } catch (_err) {
       if (overwrite) {
-        const b = this.#bindings.lookup(binding.identifier, binding.type);
-        if (b?.length) {
-          b[0]!.value = binding.value;
+        const scope = (isGlobal && this.#outer[0]) || this.#bindings.symbols;
+        const previous = scope
+          .get(binding.identifier)
+          ?.find((b) => b.type === binding.type && b.parent === binding.parent);
+        if (previous) {
+          this.#replace(previous, binding);
           return;
         }
       }
@@ -176,23 +294,45 @@ export class BindingsManager {
     return !!this.#getBinding(name, memSpace);
   }
 
-  /** Roll back local bindings after a command fails while collecting an atomic plan. */
-  checkpointLocal(space: BindingsSpace): () => void {
-    const scope = this.#bindings;
+  /** Restore one space after a failed command, or all the local bindings
+   *  before a new script starts. The same checkpoint may be reused. */
+  checkpointLocal(space?: BindingsSpace): () => void {
+    return this.#checkpoint(this.#bindings.symbols, space);
+  }
+
+  /** A composing command can assign into the script or a surrounding
+   * definition as well as its own block. Keep those scopes together. */
+  checkpointUserBindings(): () => void {
+    const restore = [...this.#outer, this.#bindings.symbols].map((symbols) =>
+      this.#checkpoint(symbols, BindingsSpace.USER),
+    );
+    return () => {
+      for (const reset of restore) reset();
+    };
+  }
+
+  #checkpoint(
+    symbols: Map<string, Binding[]>,
+    space?: BindingsSpace,
+  ): () => void {
     const saved = new Map(
-      [...scope.symbols].map(([name, bindings]) => [
+      [...symbols].map(([name, bindings]) => [
         name,
-        bindings.filter((b) => b.type === space).map((b) => ({ ...b })),
+        bindings
+          .filter((b) => space === undefined || b.type === space)
+          .map((b) => ({ ...b })),
       ]),
     );
     return () => {
-      for (const name of new Set([...scope.symbols.keys(), ...saved.keys()])) {
+      for (const name of new Set([...symbols.keys(), ...saved.keys()])) {
         const bindings = [
-          ...(scope.symbols.get(name) ?? []).filter((b) => b.type !== space),
-          ...(saved.get(name) ?? []),
+          ...(symbols.get(name) ?? []).filter(
+            (b) => space !== undefined && b.type !== space,
+          ),
+          ...(saved.get(name) ?? []).map((b) => ({ ...b })),
         ];
-        if (bindings.length) scope.symbols.set(name, bindings);
-        else scope.symbols.delete(name);
+        if (bindings.length) symbols.set(name, bindings);
+        else symbols.delete(name);
       }
     };
   }

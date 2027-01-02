@@ -1,0 +1,10 @@
+def module acl (
+  # Transfer the ownership of $contract to $newOwner.
+  # On Ownable2Step contracts this stages the pending owner, who must then accept.
+  def transfer-ownership [
+    of contract!: address    # Ownable contract address
+    to newOwner!: address    # New owner address
+  ] (
+    exec $contract! "transferOwnership(address)" $newOwner!
+  )
+)

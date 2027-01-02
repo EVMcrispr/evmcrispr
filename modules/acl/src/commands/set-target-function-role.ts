@@ -3,13 +3,14 @@ import {
   ErrorException,
   encodeAction,
   normalizeSignature,
+  phrase,
+  unwrap,
 } from "@evmcrispr/sdk";
 import { toFunctionSelector } from "viem";
 import type AccessControl from "..";
-import { named } from "../named";
 import { smartManagerRoleId } from "../utils";
 
-export default defineCommand<AccessControl>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "set-target-function-role",
   description:
@@ -40,8 +41,16 @@ export default defineCommand<AccessControl>({
       description: "Function signatures to gate",
     },
   ],
-  async run(_module, { manager, target, roleId, signatures }, { report }) {
-    const selectors = (signatures as unknown[]).map((sig) => {
+  async run(
+    _module: AccessControl,
+    { manager: managerArg, target: targetArg, roleId, signatures },
+    { report },
+  ) {
+    const manager = unwrap(managerArg);
+    const target = unwrap(targetArg);
+
+    const selectors = signatures.map((value) => {
+      const sig = unwrap(value);
       if (typeof sig !== "string") {
         throw new ErrorException(
           `<signatures> must contain function signatures, got ${sig}`,
@@ -54,16 +63,16 @@ export default defineCommand<AccessControl>({
       }
     });
 
-    return named(
-      report,
-      encodeAction(manager, "setTargetFunctionRole(address,bytes4[],uint64)", [
-        target,
-        selectors,
-        smartManagerRoleId(roleId),
-      ]),
-      "Set the role that calls",
-      target,
-      { does: "set the role", noun: "change" },
-    );
+    return report
+      .task(phrase("Set the role that calls $contract", { contract: target }))
+      .send(
+        "set the role",
+        encodeAction(
+          manager,
+          "setTargetFunctionRole(address,bytes4[],uint64)",
+          [target, selectors, smartManagerRoleId(roleId)],
+        ),
+        { noun: "change" },
+      );
   },
 });

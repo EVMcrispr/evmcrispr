@@ -3,14 +3,14 @@ import {
   defineCommand,
   ErrorNotFound,
   encodeAction,
-  Num,
+  phrase,
+  tokenAmount,
   WRAPPED_NATIVE,
-  words,
 } from "@evmcrispr/sdk";
-import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
+import { parseAmount } from "@evmcrispr/sdk/onchain";
 import type Swaps from "..";
 
-export default defineCommand<Swaps>({
+export default defineCommand({
   smartSupport: { kind: "runtime" },
   name: "unwrap",
   description:
@@ -23,7 +23,7 @@ export default defineCommand<Swaps>({
       description: "Wrapped amount to unwrap, in base units (wei)",
     },
   ],
-  async run(module, { amount }, { report }) {
+  async run(module: Swaps, { amount }, { report }) {
     const chainId = await module.getChainId();
     const wrapped = WRAPPED_NATIVE[chainId];
     if (!wrapped) {
@@ -31,16 +31,15 @@ export default defineCommand<Swaps>({
         `no wrapped-native token known for ${chainLabel(chainId)}`,
       );
     }
+    const units = parseAmount(amount, module);
     return report
       .task(
-        words`Unwrap ${words.amount(wrapped, isRuntimeValue(amount) ? amount : Num(amount))}`,
+        phrase("Unwrap $amount", {
+          amount: tokenAmount(wrapped, units),
+        }),
       )
-      .send(
-        "unwrap",
-        encodeAction(wrapped, "withdraw(uint256)", [
-          isRuntimeValue(amount) ? amount : Num(amount),
-        ]),
-        { noun: "unwrap" },
-      );
+      .send("unwrap", encodeAction(wrapped, "withdraw(uint256)", [units]), {
+        noun: "unwrap",
+      });
   },
 });

@@ -31,6 +31,9 @@ December 2026), so a separate `TokenDistro.claim()` would find nothing left
 and revert. Only when no staking rewards are pending does the command claim
 the released GIVstream balance directly.
 
+When you repeat a claim in a batch, the command counts the pending payout
+once. A later `giveth:stake max` can use that balance.
+
 ## See Also
 
 - [@giveth:claimable](../helpers/claimable.md)

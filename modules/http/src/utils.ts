@@ -1,28 +1,21 @@
 import type { CompletionItem } from "@evmcrispr/sdk";
 
-/**
- * Navigate into a parsed JSON value following dot-separated segments,
- * supporting `[N]` for indices and `[*]` for wildcard (samples first element).
- * Returns undefined when navigation fails.
- */
-function navigateJson(obj: unknown, segments: string[]): unknown {
-  let current: unknown = obj;
-  for (const seg of segments) {
-    if (current == null || typeof current !== "object") return undefined;
+import { parsePath, readSegment, type Segment, WILDCARD } from "./path";
 
-    const bracketMatch = seg.match(/^([^[]*)\[(\d+|\*)\]$/);
-    if (bracketMatch) {
-      const [, key, idx] = bracketMatch;
-      if (key) {
-        current = (current as Record<string, unknown>)[key];
-      }
-      if (!Array.isArray(current)) return undefined;
-      current = idx === "*" ? current[0] : current[Number(idx)];
+/** Every wildcard branch must support the rest of the suggested path. */
+function select(values: unknown[], key: Segment): unknown[] {
+  const next: unknown[] = [];
+  for (const value of values) {
+    if (key === WILDCARD) {
+      if (!Array.isArray(value)) return [];
+      for (const item of value) next.push(item);
     } else {
-      current = (current as Record<string, unknown>)[seg];
+      const field = readSegment(value, key);
+      if (field === undefined) return [];
+      next.push(field);
     }
   }
-  return current;
+  return next;
 }
 
 /**
@@ -83,13 +76,20 @@ function arrayIndexItems(
  * the current Monaco word (e.g. `$.` when word is `$.`, or `.` after `]`).
  */
 function objectKeyItems(
-  obj: Record<string, unknown>,
+  objects: Record<string, unknown>[],
   prefix: string,
   labelPrefix: string,
   insertBase: string,
 ): CompletionItem[] {
+  const obj = objects[0];
   return Object.keys(obj)
-    .filter((k) => !prefix || k.startsWith(prefix))
+    .filter(
+      (k) =>
+        k &&
+        !/[.[*]/.test(k) &&
+        k.startsWith(prefix) &&
+        objects.every((item) => Object.hasOwn(item, k)),
+    )
     .map((k, i) => {
       const val = obj[k];
       const isArray = Array.isArray(val);
@@ -135,171 +135,69 @@ function monacoInsertBase(fullPrefix: string): string {
   return lastBreak === -1 ? fullPrefix : fullPrefix.slice(lastBreak + 1);
 }
 
-/** Split a JSONPath string into segments, preserving bracket expressions. */
-function splitJsonPath(path: string): string[] {
-  const segments: string[] = [];
-  let current = "";
-  let i = 0;
-  while (i < path.length) {
-    if (path[i] === ".") {
-      if (current) segments.push(current);
-      current = "";
-      i++;
-    } else if (path[i] === "[") {
-      if (current) {
-        const close = path.indexOf("]", i);
-        if (close === -1) break;
-        current += path.slice(i, close + 1);
-        i = close + 1;
-      } else {
-        const close = path.indexOf("]", i);
-        if (close === -1) break;
-        segments.push(path.slice(i, close + 1));
-        i = close + 1;
-      }
-    } else {
-      current += path[i];
-      i++;
-    }
-  }
-  if (current) segments.push(current);
-  return segments;
-}
-
-/**
- * Produce completions for a JSONPath expression. `rawPath` is the full string
- * value typed so far (e.g. `$.tokens[*].`). Labels show the full `$.`-prefixed
- * path; insertText contains only what replaces the current Monaco word.
- */
+/** Complete a path at the cursor. Only the part after a Monaco word
+ * break replaces the current word, even when the label shows the root. */
 export function jsonPathCompletions(
   parsed: unknown,
   rawPath: string,
 ): CompletionItem[] {
-  const jsonPath = rawPath.startsWith("$.")
-    ? rawPath.slice(2)
-    : rawPath.startsWith("$")
-      ? rawPath.slice(1)
-      : rawPath;
-
-  let navigated: unknown;
-  let prefix = "";
-  let labelPrefix: string;
-  let insertBase: string;
-
-  // Trailing unclosed bracket: navigate to the value before `[` and suggest
-  // array indices (e.g. `$.tokens[` → navigate to `tokens`, suggest indices).
-  const unclosedBracket = jsonPath.match(/^(.*)\[([^\]]*)$/);
-  if (unclosedBracket) {
-    const pathBefore = unclosedBracket[1];
-    const segments = pathBefore ? splitJsonPath(pathBefore) : [];
-    try {
-      navigated = navigateJson(parsed, segments);
-    } catch {
-      return [
-        {
-          label: "Error: only a subset of JSONPath is supported",
-          insertText: "",
-          kind: "field",
-        },
-      ];
-    }
-    const pathUpToBracket = rawPath.slice(0, rawPath.lastIndexOf("["));
-    labelPrefix = pathUpToBracket.startsWith("$.")
-      ? pathUpToBracket
-      : `$.${pathBefore}`;
-    // After `[`, Monaco word is empty → insertBase is empty, bracket already typed
-    insertBase = "";
-    if (Array.isArray(navigated))
-      return arrayIndexItems(navigated, labelPrefix, insertBase, false);
+  const open = rawPath.match(/\[[^\]]*$/);
+  const path = open ? rawPath.slice(0, open.index) : rawPath;
+  let segments: Segment[];
+  try {
+    segments = parsePath(path);
+  } catch {
     return [];
   }
-
-  if (jsonPath === "" || jsonPath === ".") {
-    navigated = parsed;
-    labelPrefix = "$.";
-    insertBase = monacoInsertBase(rawPath.length > 0 ? rawPath : "$.");
-    if (!rawPath || rawPath === "$" || rawPath === "$.") insertBase = "$.";
-  } else {
-    const trailingDot = jsonPath.endsWith(".");
-    const pathToParse = trailingDot ? jsonPath.slice(0, -1) : jsonPath;
-    const segments = splitJsonPath(pathToParse);
-
-    if (trailingDot) {
-      labelPrefix = rawPath.startsWith("$.") ? rawPath : `$.${jsonPath}`;
-      insertBase = monacoInsertBase(labelPrefix);
-      try {
-        navigated = navigateJson(parsed, segments);
-      } catch {
-        return [
-          {
-            label: "Error: only a subset of JSONPath is supported",
-            insertText: "",
-            kind: "field",
-          },
-        ];
-      }
-    } else {
-      let fullResolved: unknown;
-      try {
-        fullResolved = navigateJson(parsed, segments);
-      } catch {
-        fullResolved = undefined;
-      }
-
-      const fullPath = rawPath.startsWith("$.") ? rawPath : `$.${jsonPath}`;
-
-      if (fullResolved !== undefined && Array.isArray(fullResolved)) {
-        labelPrefix = fullPath;
-        insertBase = monacoInsertBase(fullPath);
-        return arrayIndexItems(fullResolved, labelPrefix, insertBase);
-      }
-
-      if (
-        fullResolved !== undefined &&
-        typeof fullResolved === "object" &&
-        fullResolved !== null
-      ) {
-        labelPrefix = `${fullPath}.`;
-        insertBase = monacoInsertBase(`${fullPath}.`);
-        return objectKeyItems(
-          fullResolved as Record<string, unknown>,
-          "",
-          labelPrefix,
-          insertBase,
-        );
-      }
-
-      prefix = segments.pop() ?? "";
-      const fullBase = rawPath.startsWith("$.")
-        ? rawPath.slice(0, rawPath.length - prefix.length)
-        : `$.${jsonPath.slice(0, jsonPath.length - prefix.length)}`;
-      labelPrefix = fullBase;
-      insertBase = monacoInsertBase(fullBase);
-      try {
-        navigated =
-          segments.length > 0 ? navigateJson(parsed, segments) : parsed;
-      } catch {
-        return [
-          {
-            label: "Error: only a subset of JSONPath is supported",
-            insertText: "",
-            kind: "field",
-          },
-        ];
-      }
+  let label =
+    path === "$" || path.startsWith("$.") || path.startsWith("$[")
+      ? path
+      : path.startsWith("[")
+        ? `$${path}`
+        : `$.${path}`;
+  let values = [parsed];
+  let prefix = "";
+  for (const [i, key] of segments.entries()) {
+    const next = select(values, key);
+    // A partial key, or a leaf the user may still be typing.
+    if (
+      !open &&
+      i === segments.length - 1 &&
+      typeof key === "string" &&
+      !path.endsWith(".") &&
+      (!next.length || next.some((v) => v === null || typeof v !== "object"))
+    ) {
+      prefix = key;
+      label = label.slice(0, -prefix.length);
+      break;
     }
+    values = next;
+    if (!values.length) return [];
   }
-
-  if (navigated == null) return [];
-  if (Array.isArray(navigated))
-    return arrayIndexItems(navigated, labelPrefix, insertBase);
-  if (typeof navigated === "object" && navigated !== null) {
-    return objectKeyItems(
-      navigated as Record<string, unknown>,
-      prefix,
-      labelPrefix,
-      insertBase,
+  if (values.every(Array.isArray)) {
+    if (prefix) return [];
+    // Only indices present in the shortest selected array are valid.
+    const shortest = values.reduce((a, b) => (a.length <= b.length ? a : b));
+    if (path === "") label = "$";
+    return arrayIndexItems(
+      shortest,
+      label,
+      open ? "" : monacoInsertBase(label),
+      !open,
     );
   }
-  return [];
+  if (
+    open ||
+    !values.every(
+      (v) => v !== null && typeof v === "object" && !Array.isArray(v),
+    )
+  )
+    return [];
+  if (!label.endsWith(".")) label += ".";
+  return objectKeyItems(
+    values as Record<string, unknown>[],
+    prefix,
+    label,
+    monacoInsertBase(label),
+  );
 }

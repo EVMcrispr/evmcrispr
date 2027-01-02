@@ -47,7 +47,7 @@ function expectV2OrV1(param: unknown, v2Data: string) {
     cond.args[0] as never,
     "eq(uint256,uint256)",
   );
-  const statusCall = d.staticCallOf(status);
+  const statusCall = d.staticCallOf(d.cutReadOf(status));
   expect(statusCall.target).to.equal(ETH_REGISTRY);
   expect(statusCall.data).to.equal(`${selectorOf("getStatus(uint256)")}${ID}`);
   d.expectRawWord(registered, 2n);
@@ -72,7 +72,7 @@ describeCommand("assert (ens registry faces)", {
         const { param } = d.decodeAssert(actions);
         const { a } = d.expectOpJudge(param, "ne(uint256,uint256)");
         const v1 = expectV2OrV1(
-          a,
+          d.checkedReadOf(a, "(address)"),
           encodeFunctionData({
             abi: parseAbi([
               "function getResolver(string) view returns (address)",
@@ -101,7 +101,9 @@ describeCommand("assert (ens registry faces)", {
         expect(cond.functionName).to.equal("cond");
         // The condition asks whether the registry owner IS the wrapper.
         const eqArgs = d.opReadOf(cond.args[0] as never, "eq(uint256,uint256)");
-        const registryOwner = d.staticCallOf(eqArgs[0]);
+        const registryOwner = d.staticCallOf(
+          d.checkedReadOf(eqArgs[0], "(address)"),
+        );
         expect(registryOwner.target).to.equal(REGISTRY);
         expect(registryOwner.data).to.equal(
           `${selectorOf("owner(bytes32)")}${NODE.slice(2)}`,
@@ -161,7 +163,7 @@ describeCommand("assert (ens off mainnet)", {
     {
       name: "refuses @ens:owner! on a chain ENS cannot be read from",
       script: `assert @ens:owner!(${NAME}) != 0x0000000000000000000000000000000000000000`,
-      error: /has no on-chain face on .*use the off-chain @ens: face/is,
+      error: /reads Ethereum.*use @owner, which reads it when/is,
     },
   ],
 });

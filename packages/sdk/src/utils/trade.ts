@@ -1,17 +1,20 @@
 import type { Address } from "viem";
 import { ErrorException } from "../errors";
 import type { Module } from "../Module";
+import { asNum } from "./compare";
+import type { Num } from "./Num";
 
 const BPS = 10_000n;
 
-/** Convert a percent value (e.g. 0.5 for 0.5%) to basis points. */
-export function pctToBps(pct: number): number {
-  if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
+/** Round the exact percentage to the nearest basis point, halves up. */
+export function pctToBps(pct: number | Num, name = "--slippage"): number {
+  const n = asNum(pct);
+  if (!n || n.num < 0n || n.num > 100n * n.den) {
     throw new ErrorException(
-      `--slippage must be a percentage between 0 and 100, got ${pct}`,
+      `${name} must be a percentage between 0 and 100, got ${n && !n.isInteger() ? n.toFractionString() : pct}`,
     );
   }
-  return Math.round(pct * 100);
+  return Number((100n * n.num + n.den / 2n) / n.den);
 }
 
 /** Lower an expected output by a slippage tolerance (rounds down). */

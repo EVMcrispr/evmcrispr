@@ -77,7 +77,7 @@ used exactly as if the module were loaded:
 
 ```evml
 def module math (
-  def @double "$x: number -> number" @num($x * 2)
+  def @double [x: number] number @num($x * 2)
 )
 
 set $result @math:double(21)

@@ -88,7 +88,7 @@ describeCommand("assert (vault on-chain faces)", {
         d.expectRawWord(target, BigInt(VAULT));
         expect(selector).to.equal(selectorOf("convertToShares(uint256)"));
         expect(segments).to.have.lengthOf(1);
-        expect(d.staticCallOf(segments[0]).target).to.equal(VAULT);
+        expect(d.staticCallOf(d.cutReadOf(segments[0])).target).to.equal(VAULT);
       },
     },
     {
@@ -145,7 +145,7 @@ describeCommand("assert (vault on-chain faces)", {
         const args = d.opReadOf(param, "add(uint256,uint256)");
         expect(
           d
-            .staticCallOf(args[0])
+            .staticCallOf(d.cutReadOf(args[0]))
             .data.startsWith(
               selectorOf("pendingRedeemRequest(uint256,address)"),
             ),
