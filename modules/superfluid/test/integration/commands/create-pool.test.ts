@@ -16,7 +16,7 @@ describeCommand("create-pool", {
   cases: [
     {
       name: "builds a createPool action with the connected account as admin",
-      script: `superfluid:create-pool ${XDAIX} => [$pool]`,
+      script: `superfluid:create-pool ${XDAIX} > $pool`,
       validate: (actions) => {
         expect(actions).to.have.length(1);
         const action = actions[0] as any;
@@ -40,7 +40,7 @@ describeCommand("create-pool", {
     },
     {
       name: "honors --admin and the pool config flags",
-      script: `superfluid:create-pool ${XDAIX} --admin ${SOME_ADDRESS} --transferable-units true --open-distribution true => [$pool]`,
+      script: `superfluid:create-pool ${XDAIX} --admin ${SOME_ADDRESS} --transferable-units true --open-distribution true > $pool`,
       validate: (actions) => {
         const { args = [] } = decodeFunctionData({
           abi: forwarderAbi,
@@ -63,7 +63,7 @@ set $bob ${SOME_ADDRESS}
 sim:fork --using anvil (
   sim:set-balance @me 20000e18
   superfluid:wrap 10000e18 into xDAIx
-  superfluid:create-pool xDAIx => [$rewards]
+  superfluid:create-pool xDAIx > $rewards
   superfluid:set-units 3 to $alice in $rewards
   superfluid:set-units 1 to $bob in $rewards
   sim:expect @bool(@superfluid:units($rewards $alice) == 3)
@@ -98,7 +98,7 @@ sim:fork --using anvil (
       code: `set $alice 0x8790B75cF2BD36a2502A24e0E16AA1B23eBeBC71
 set $bob 0x4F2083f5fBede34C2714aFfb3105539775f7FE64
 
-superfluid:create-pool xDAIx => [$rewards]
+superfluid:create-pool xDAIx > $rewards
 superfluid:set-units 3 to $alice in $rewards
 superfluid:set-units 1 to $bob in $rewards
 superfluid:distribute 400e18 xDAIx to $rewards`,

@@ -153,8 +153,8 @@ describe("safe:execute inside a batch (isolated local chain)", () => {
     const safe = await newSafe(owner, 88n);
     const salt = `0x${"33".repeat(32)}`;
     for (const command of [
-      `contracts:deploy 0x6080 --create2 ${salt} => [$target]`,
-      `proxies:clone ${stranger} --salt ${salt} => [$target]`,
+      `contracts:deploy 0x6080 --create2 ${salt} > $target`,
+      `proxies:clone ${stranger} --salt ${salt} > $target`,
     ]) {
       const interpreter = new Interpreter(evml.registry, {
         account: owner,
@@ -182,7 +182,7 @@ safe:execute ${safe} (
       await expect(
         compile(`safe:propose-offline ${safe} (
   send ${stranger} --value 0 ${option}
-) --nonce 1 => [$tx]`),
+) --nonce 1 > $tx`),
       ).rejects.toThrow(reason);
     }
   });
@@ -216,7 +216,7 @@ safe:execute ${safe} (
     const safe = await newSafe(owner, 2n);
     const prepared = `safe:propose-offline ${safe} (
   send ${stranger} --value 0
-) --nonce 1 => [$tx]`;
+) --nonce 1 > $tx`;
     // Alone it is one nonce early.
     await expect(
       compile(`${prepared}\nsafe:execute ${safe} $tx`),
@@ -334,7 +334,7 @@ batch (
     const safe = await newSafe(owner, 12n, [ownerSafe], 2n);
     const prepared = `safe:propose-offline ${safe} (
   send ${stranger} --value 0
-) => [$tx]`;
+) > $tx`;
     // The wallet alone is one of two.
     await expect(
       compile(`${prepared}\nsafe:execute ${safe} $tx`),
@@ -401,7 +401,7 @@ safe:execute ${safe} (
   )
   safe:propose-offline ${safe} (
     send ${owner} --value 0
-  ) => [$tx]
+  ) > $tx
   safe:execute ${safe} $tx
 )`,
     );
@@ -422,7 +422,7 @@ safe:execute ${safe} (
     safe:execute ${child} (
       send ${stranger} --value 0
     )
-  ) => [$tx]
+  ) > $tx
   print @safe:nonce(${child})
 )`,
     );
@@ -693,8 +693,8 @@ safe:execute ${safe} (
       `load safe
 safe:propose-offline ${safe} (
   send ${stranger} --value 0
-) => [$tx]
-safe:confirm-offline ${safe} $tx => [$signed]
+) > $tx
+safe:confirm-offline ${safe} $tx > $signed
 safe:execute ${safe} $signed`,
       async (action) => {
         if (isWalletAction(action)) {

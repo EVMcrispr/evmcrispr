@@ -73,6 +73,8 @@ interface HelperMeta {
   switchesChain: boolean;
   /** Whether the config declares `countsOwnArgs: true`. */
   countsOwnArgs: boolean;
+  /** Whether its two forms give different answers (`facesDiffer`). */
+  facesDiffer: boolean;
 }
 
 /**
@@ -211,6 +213,7 @@ function extractHelperMeta(dir: string, name: string): HelperMeta {
       batchableFalse: false,
       switchesChain: false,
       countsOwnArgs: false,
+      facesDiffer: false,
     };
   const raw = readFileSync(filePath, "utf-8");
   // Anchor extraction at the define call: `name:`/`description:` matches
@@ -247,6 +250,7 @@ function extractHelperMeta(dir: string, name: string): HelperMeta {
     batchableFalse: /\bbatchable:\s*false/.test(topLevel),
     switchesChain: /\bswitchesChain:\s*true/.test(topLevel),
     countsOwnArgs: /\bcountsOwnArgs:\s*true/.test(topLevel),
+    facesDiffer: /\bfacesDiffer:/.test(topLevel),
   };
 }
 
@@ -448,6 +452,7 @@ if (helperNames.length > 0) {
       const compileParts = [...parts, ...descProp(meta.compileDescription)];
       if (meta.switchesChain) compileParts.push("switchesChain: true");
       if (meta.countsOwnArgs) compileParts.push("countsOwnArgs: true");
+      if (meta.facesDiffer) compileParts.push("facesDiffer: true");
       lines.push(
         `  ${JSON.stringify(`${key}!`)}: { ${load}, ${compileParts.join(", ")}, onchain: true },`,
       );

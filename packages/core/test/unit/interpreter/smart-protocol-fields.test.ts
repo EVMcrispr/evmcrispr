@@ -124,7 +124,7 @@ const cases: Record<string, string[]> = {
     `distribute 1 ${other} to ${account}`,
   ],
   contracts: [
-    `deploy 0x6000 --create3 0x${"00".repeat(32)} --constructor "constructor(uint256)" --constructor-args [7] --value 1 => [$deployed]`,
+    `deploy 0x6000 --create3 0x${"00".repeat(32)} --constructor "constructor(uint256)" --constructor-args [7] --value 1 > $deployed`,
   ],
   ens: [
     `set-text alice.eth url "https://example.com"`,
@@ -147,7 +147,7 @@ const cases: Record<string, string[]> = {
     `set-fallback-handler ${third}`,
   ],
   semaphore: [
-    `create-group --admin ${other} => [$group]`,
+    `create-group --admin ${other} > $group`,
     `add-member [123 456] to 7`,
     `validate '${proof}' for 7`,
   ],

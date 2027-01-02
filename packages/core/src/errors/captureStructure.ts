@@ -89,7 +89,7 @@ export function runsBlockInline(
 
 /**
  * A line's error captures split by the timing of the failure they
- * observe — refusals (`=!>`, `=?!>`) before anything is sent, reverts
+ * observe — refusals (`!>`, `?!>`) before anything is sent, reverts
  * (`-!>`, `-?!>`) on chain. Source order is kept within each family.
  */
 export function splitByTiming(captures: readonly ErrorCaptureNode[]): {
@@ -119,7 +119,7 @@ export function captureStructureIssues(
     issues.push({
       node: errorCaps[0],
       code: "capture-on-block-command",
-      message: `Error captures (=!>, =?!>, -!>, -?!>) are not supported on block commands (if/loop/switch/def): "${c.name}" runs its transactions inside the block; capture on the inner commands instead.`,
+      message: `Error captures (!>, ?!>, -!>, -?!>) are not supported on block commands (if/loop/switch/def): "${c.name}" runs its transactions inside the block; capture on the inner commands instead.`,
     });
   }
 
@@ -128,7 +128,7 @@ export function captureStructureIssues(
       node: txCaps[0],
       code: "tx-capture-with-error-capture",
       message:
-        "Tx captures ($>, $*>) cannot be combined with error captures (=!>, =?!>, -!>, -?!>) — a line that fails has no meaningful hash to capture.",
+        "Tx captures (-> $tx, -*> $txs) cannot be combined with error captures (!>, ?!>, -!>, -?!>) — a line that fails has no meaningful hash to capture.",
     });
   }
 
@@ -138,7 +138,7 @@ export function captureStructureIssues(
       issues.push({
         node: sameForm[1],
         code: "duplicate-tx-capture",
-        message: `Duplicate "${all ? "$*>" : "$>"}" capture — each tx-capture form may appear at most once per command.`,
+        message: `Duplicate "${all ? "-*> $txs" : "-> $tx"}" capture — each tx-capture form may appear at most once per command.`,
       });
     }
   }
@@ -153,11 +153,11 @@ export function captureStructureIssues(
       node: requiredRefusal,
       code: "mixed-required-capture-timing",
       message:
-        "a line cannot both refuse before sending (=!>) and revert after (-!>); keep one required timing",
+        "a line cannot both refuse before sending (!>) and revert after (-!>); keep one required timing",
     });
   }
 
-  // An event is read from a line that went through. With `=!>` nothing was
+  // An event is read from a line that went through. With `!>` nothing was
   // sent, and with a revert there is none; checking the event first would
   // leave a required failure unchecked.
   const [event] = c.eventCaptures ?? [];
@@ -166,7 +166,7 @@ export function captureStructureIssues(
       node: event,
       code: "event-capture-with-failure",
       message:
-        "an event capture (->) cannot go with a revert capture (-!>, -?!>) or a required refusal (=!>): a line that fails emits no event",
+        "an event capture (->) cannot go with a revert capture (-!>, -?!>) or a required refusal (!>): a line that fails emits no event",
     });
   if (event && context === "collecting")
     issues.push({
@@ -197,7 +197,7 @@ export function captureStructureIssues(
       issues.push({
         node: capture,
         code: "revert-capture-without-transaction",
-        message: `"${c.name}" sends no transaction, so a revert capture can never match; a refusal capture (=!>, =?!>) observes what it does before sending`,
+        message: `"${c.name}" sends no transaction, so a revert capture can never match; a refusal capture (!>, ?!>) observes what it does before sending`,
       });
     }
   }

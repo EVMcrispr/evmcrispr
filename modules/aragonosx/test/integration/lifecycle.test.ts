@@ -35,7 +35,7 @@ describe("Aragonosx > lifecycle (mainnet fork)", () => {
     await evm.interpret(`load sim
 load aragonosx
 sim:fork --using anvil (
-  aragonosx:new-dao admin @me [0x0000000000000000000000000000000000000000 0] => [$dao]
+  aragonosx:new-dao admin @me [0x0000000000000000000000000000000000000000 0] > $dao
   aragonosx:connect $dao (
     aragonosx:propose admin --metadata "created by evmcrispr" (
       aragonosx:grant EXECUTE on dao to @me
@@ -62,10 +62,10 @@ sim:fork --using anvil (
     await evm.interpret(`load sim
 load aragonosx
 sim:fork --using anvil (
-  aragonosx:new-dao admin @me [0x0000000000000000000000000000000000000000 0] => [$dao]
+  aragonosx:new-dao admin @me [0x0000000000000000000000000000000000000000 0] > $dao
   aragonosx:connect $dao (
     aragonosx:propose admin (
-      aragonosx:install multisig [@me] [true 1] [0x0000000000000000000000000000000000000000 0] 0x00 => [$ms]
+      aragonosx:install multisig [@me] [true 1] [0x0000000000000000000000000000000000000000 0] 0x00 > $ms
     )
   )
   sim:expect @get($dao "hasPermission(address,address,bytes32,bytes)(bool)" $dao $ms @aragonosx:permission("EXECUTE") 0x)
@@ -105,8 +105,8 @@ ${block}
       ${command}
     )
   )`;
-    await run(`  aragonosx:new-dao admin @me [$none 0] => [$dao]
-${propose("aragonosx:install multisig [@me] [true 1] --version 1.2 => [$ms]")}
+    await run(`  aragonosx:new-dao admin @me [$none 0] > $dao
+${propose("aragonosx:install multisig [@me] [true 1] --version 1.2 > $ms")}
   sim:expect ${canExecute("$ms")}
   set $before ${implementation}
 ${propose("aragonosx:upgrade $ms [$none 0] 0x1234 --version 1.3")}
@@ -119,7 +119,7 @@ ${propose("aragonosx:uninstall $ms")}
   }, 240_000);
 
   it("gives a new DAO its ENS subdomain and its URI", async () => {
-    await run(`  aragonosx:new-dao admin @me [$none 0] --subdomain evmcrispr-test-dao --dao-uri "ipfs://evmcrispr" => [$dao]
+    await run(`  aragonosx:new-dao admin @me [$none 0] --subdomain evmcrispr-test-dao --dao-uri "ipfs://evmcrispr" > $dao
   sim:expect @bool(@get($dao "daoURI()(string)") == "ipfs://evmcrispr")
   set $resolver @get(0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e "resolver(bytes32)(address)" @ens:namehash("evmcrispr-test-dao.dao.eth"))
   sim:expect @bool(@get($resolver "addr(bytes32)(address)" @ens:namehash("evmcrispr-test-dao.dao.eth")) == $dao)`);

@@ -416,7 +416,7 @@ export function validateArgType(
     case "task":
       if (!taskOf(value))
         throw new ErrorException(
-          `${name} needs a task, which a command gives with => [$name], got ${value}`,
+          `${name} needs a task, which a command gives with > $name, got ${value}`,
         );
       break;
     case "array":

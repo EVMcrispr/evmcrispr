@@ -193,7 +193,7 @@ Example structure (pseudocode; safe:batch is not available yet):
 ```text
 governor:propose $governor "Migrate treasury" (
   safe:batch $treasurySafe !(
-    vault:redeem max of $oldVault -> [$assets]
+    vault:redeem max of $oldVault > $assets
     vault:deposit $assets into $newVault
   )
 )

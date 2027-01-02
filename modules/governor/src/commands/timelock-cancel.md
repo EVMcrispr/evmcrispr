@@ -34,7 +34,7 @@ set $grantee 0x4F2083f5fBede34C2714aFfb3105539775f7FE64
 
 governor:timelock-schedule $timelock 2d (
   exec $token transfer(address,uint256) $grantee 100e18
-) => [$opId]
+) > $opId
 governor:timelock-cancel $timelock $opId
 ```
 

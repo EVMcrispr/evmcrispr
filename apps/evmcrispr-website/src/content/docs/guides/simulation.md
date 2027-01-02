@@ -213,7 +213,7 @@ load sim
 load bridges
 
 sim:fork --on mainnet (
-  bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using CCTPv2 => [$transfer]
+  bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using CCTPv2 > $transfer
   # Attested here, as it would be after some minutes
   switch base
   sim:set-balance @me 1e18
@@ -415,7 +415,7 @@ sim:fork (
   aragonos:connect my-dao.aragonid.eth (
     # Test a governance action
     grant CREATE_VOTES_ROLE on @app(voting) to @me
-    install agent => [$agent]
+    install agent > $agent
   )
 )
 ```

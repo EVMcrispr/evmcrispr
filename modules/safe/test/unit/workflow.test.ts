@@ -33,7 +33,7 @@ load safe
 load http
 set $tx ${JSON.stringify(signable)}
 set $review @safe:verify(${safe} $tx no-rpc:true)
-sign --typed @http:json($review typedData) => [$sig]
+sign --typed @http:json($review typedData) > $sig
 set $signed @safe:merge($tx $sig)
 set $signedReview @safe:verify(${safe} $signed no-rpc:true)
 print @http:json($signedReview signatures)

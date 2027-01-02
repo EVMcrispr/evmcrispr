@@ -100,6 +100,7 @@ export function defineModule({
     helperBatchable: Object.create(null) as Record<string, boolean>,
     helperSwitchesChain: Object.create(null) as Record<string, boolean>,
     helperCountsOwnArgs: Object.create(null) as Record<string, boolean>,
+    helperFacesDiffer: Object.create(null) as Record<string, boolean>,
   };
 
   for (const [k, entry] of Object.entries(commandImports)) {
@@ -123,6 +124,7 @@ export function defineModule({
     // One written in EVML has a scope that the others would be read in.
     if (entry.switchesChain || entry.evml) data.helperSwitchesChain[k] = true;
     if (entry.countsOwnArgs) data.helperCountsOwnArgs[k] = true;
+    if (entry.facesDiffer) data.helperFacesDiffer[k] = true;
     if (entry.returnType) data.helperReturnTypes[k] = entry.returnType;
     if (entry.hasArgs !== undefined) data.helperHasArgs[k] = entry.hasArgs;
     if (entry.argDefs) data.helperArgDefs[k] = entry.argDefs;

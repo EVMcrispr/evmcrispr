@@ -11,7 +11,7 @@ Smart blocks: build-time inputs only. Plugin setup and predicted DAO bindings re
 ## Syntax
 
 ```evml
-aragonosx:new-dao <plugin> [...params] [=> [$dao]]
+aragonosx:new-dao <plugin> [...params] [> $dao]
 ```
 
 ## Arguments
@@ -32,7 +32,7 @@ aragonosx:new-dao <plugin> [...params] [=> [$dao]]
 
 ## Outputs
 
-Name them after the line with `=> [$name]`.
+Name them after the line with `> $name`.
 
 | Name | Type | Description |
 |------|------|-------------|
@@ -44,7 +44,7 @@ Name them after the line with `=> [$name]`.
 
 ```evml
 # Create a DAO controlled by a single admin account
-aragonosx:new-dao admin @me [0x0000000000000000000000000000000000000000 0] => [$dao]
+aragonosx:new-dao admin @me [0x0000000000000000000000000000000000000000 0] > $dao
 aragonosx:connect $dao (
   aragonosx:propose admin (
     aragonosx:grant ROOT on dao to @me
@@ -55,4 +55,4 @@ aragonosx:connect $dao (
 ## Notes
 
 - The plugin setup parameters follow the same encoding as `install` (here: the admin address and a `(target, operation)` target config, where the zero address targets the DAO itself).
-- `=> [$dao]` names the predicted DAO address, and the DAO is pre-cached so a `connect $dao` later in the same script works before any indexer has seen it.
+- `> $dao` names the predicted DAO address, and the DAO is pre-cached so a `connect $dao` later in the same script works before any indexer has seen it.

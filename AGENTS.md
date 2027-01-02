@@ -155,10 +155,10 @@ general smart contract interaction. Scripts run in a web terminal
   its block (`batch`, `if`, `loop`) or ones that send nothing. A bare
   `Action[]` does not compile, so nothing is sent without a title.
 - What a command makes is one of its `outputs`, given with `output(name, value)`
-  and named by the script at the end of the line (`=> [$name]`), never by an
+  and named by the script at the end of the line (`> $name`), never by an
   argument. `outputWasFirst` is for the commands that took the name first. One
   that a smart batch computes on-chain is given as a live value: the script names
-  it `=> [$name!]`, and it is kept as it was before the command's calls.
+  it `> $name!`, and it is kept as it was before the command's calls.
 - **There is one kind of text**, the same in the comment above a `def` in EVML
   and in TypeScript: written whole, with `$names` where values go. Without
   values it is a literal, with them

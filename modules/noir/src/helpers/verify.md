@@ -31,7 +31,7 @@ fn main(x: Field, y: pub Field) {
     assert(x != y);
 }
 NOIR
-noir:prove --noir $src --inputs [x:3 y:5] => [$proof]
+noir:prove --noir $src --inputs [x:3 y:5] > $proof
 print "Valid:" @noir:verify($proof @noir:vkey($src))
 ```
 

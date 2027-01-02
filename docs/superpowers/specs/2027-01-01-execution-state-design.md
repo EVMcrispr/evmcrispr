@@ -906,7 +906,7 @@ that box and any existing observer in the same scope. There is no separate
 Hovering over a variable that holds a task reference shows its plain
 value when available and the task's box. Hovering over the command that
 started the task shows the box alongside its documentation, even when
-the script omitted `=>`. Before execution, keep the usual documentation.
+the script omitted `>`. Before execution, keep the usual documentation.
 Reuse the console's [EntryCard](../../../packages/editor/src/console/EntryCard.tsx)
 so progress, failures and simulation labels agree across both views.
 
@@ -983,9 +983,9 @@ waits for settlement. The reference stays usable for subsequent reads.
 
 ```evml
 load cow [@order]
-cow:sell 100e18 $dai to $weth --min 0.04e18 => [$order]
+cow:sell 100e18 $dai to $weth --min 0.04e18 > $order
 set [$status $result] @order($order)
-wait for $order => [$spent $received]
+wait for $order > $spent $received
 ```
 
 Proposed result shape for spot orders: `[spent received]` in base units
@@ -998,17 +998,17 @@ before unpacking the result.
 
 | Source | Success | Required failure | Optional failure |
 | --- | --- | --- | --- |
-| Command | `=> [slots]` | `=!>` | `=?!>` |
-| Contract call | `-> [slots]` | `-!>` | `-?!>` |
+| Command | `> slots` | `!>` | `?!>` |
+| Contract call | `-> Event [slots]` | `-!>` | `-?!>` |
 
 Replace the unreleased refusal arrows `-/>` and `-?/>` directly with
-`=!>` and `=?!>`. Preserve refusal matching and the existing event and
+`!>` and `?!>`. Preserve refusal matching and the existing event and
 transaction hash captures. The command declares its outputs independently
 of any underlying contract's ABI.
 
 Report a background failure in the original task and run summary. Allow
 independent work to continue. A strict `wait for` stops the script on failure.
-Use `=>` to bind the successful result without a separate status check.
+Use `>` to bind the successful result without a separate status check.
 Keep `set` unchanged. Allow ordinary result captures for task waits
 outside smart blocks. Duration waits still produce no result.
 
@@ -1019,9 +1019,9 @@ and `Timeout` on `wait for` and use the command refusal captures. Keep
 
 ```evml
 sim:fork (
-  cow:sell 100e18 $dai to $weth --min 0.04e18 => [$order]
+  cow:sell 100e18 $dai to $weth --min 0.04e18 > $order
   sim:trigger $order expire
-  wait for $order => [_ $received] =?!> Expired $expired
+  wait for $order > _ $received ?!> Expired $expired
   if $expired (
     print "Order expired"
   ) else (
@@ -1033,7 +1033,7 @@ sim:fork (
 On success, bind the result and set `$expired` to false. On expiry, set
 it to true and make the success slots unavailable, even if a name held
 a value from a previous iteration. Other failures propagate. To assert
-expiry in a test, write `wait for $order =!> Expired`. This fails if the
+expiry in a test, write `wait for $order !> Expired`. This fails if the
 order succeeds or the refusal has a different cause.
 
 A timeout ends one wait. The task can still succeed later. An
@@ -1272,11 +1272,11 @@ batch, and a fully locked position.
 ### Live command outputs
 
 A command can bind a value it computes on-chain directly to a
-`=> [$variable!]`. Apply the same snapshot and scope rules as
+`> $variable!`. Apply the same snapshot and scope rules as
 `set $variable! …`. Subsequent steps see the assigned value even if the
 inputs later change. The binding ends with its smart block or narrower
 scope. A live output must never become a guessed preparation-time value.
-Keep ordinary bindings for fixed results and `-> [$result!]` for values
+Keep ordinary bindings for fixed results and `> $result!` for values
 returned by contract calls.
 
 Share assignment logic with `set` in the SDK. Preserve the output
@@ -1302,7 +1302,7 @@ amount path. Verify the registration event against the expected contract,
 Safe, handler, salt and schedule before publishing the actual order hash
 and starting the watcher. A proposal alone has no registration receipt.
 
-In `cow:twap max … => [$order!]`, compute the live hash from the same parameters
+In `cow:twap max … > $order!`, compute the live hash from the same parameters
 used to register the order. The smart block can use `$order!` immediately.
 Afterward the verified event provides the confirmed reference. Keep the
 ordinary `$order` output for fixed orders. Test a balance change between
@@ -1312,19 +1312,19 @@ escape its scope.
 
 ## Command output migration
 
-Move the positional output variable to `=> [slots]` after the arguments,
+Move the positional output variable to `> slots` after the arguments,
 options and block. Preserve each output's type, availability and meaning.
 Keep `set`, loop variables, event captures, transaction hashes and contract
 return captures unchanged. Examples show the new spelling.
 
 ```evml
-sign "hello" => [$signature]
-contracts:deploy $bytecode => [$contract]
-ens:create-resolver => [$resolver]
+sign "hello" > $signature
+contracts:deploy $bytecode > $contract
+ens:create-resolver > $resolver
 safe:propose-offline $safe (
   token:transfer 100 $token to $recipient
-) => [$unsigned]
-safe:confirm-offline $safe $unsigned => [$signed]
+) > $unsigned
+safe:confirm-offline $safe $unsigned > $signed
 ```
 
 ### Existing outputs

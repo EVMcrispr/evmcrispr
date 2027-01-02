@@ -1,6 +1,6 @@
 /**
  * A task that goes on by itself after its command (an order, a transfer on
- * its way), as a script holds it: `cow:sell … => [$order]`, `wait for $order`.
+ * its way), as a script holds it: `cow:sell … > $order`, `wait for $order`.
  */
 import { ErrorException } from "../errors";
 import type { Module } from "../Module";
@@ -52,7 +52,7 @@ export interface TaskKind<M extends Module = Module, D = any> {
   id: string;
   /** What a sentence calls it: "order". */
   noun: string;
-  /** What `wait for … => [...]` gives. */
+  /** What `wait for … > ...` gives. */
   outputs?: OutputDef[];
   /** Follows it on its chain. The stage that ends it has the values of its
    *  `outputs`, or its `refusal`. */

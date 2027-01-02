@@ -11,7 +11,7 @@ Supports runtime fields inside smart blocks. Use explicit `@helper!` expressions
 ## Syntax
 
 ```evml
-semaphore:create-group [=> [$group]]
+semaphore:create-group [> $group]
 ```
 
 ## Options
@@ -22,7 +22,7 @@ semaphore:create-group [=> [$group]]
 
 ## Outputs
 
-Name them after the line with `=> [$name]`.
+Name them after the line with `> $name`.
 
 | Name | Type | Description |
 |------|------|-------------|
@@ -42,7 +42,7 @@ Name them after the line with `=> [$name]`.
 
 ```evml novalidate
 load semaphore
-semaphore:create-group => [$group]
+semaphore:create-group > $group
 semaphore:add-member $membercommitment to $group
 print "Created group" $group "with root" @semaphore:root($group)
 ```

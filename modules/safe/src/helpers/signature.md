@@ -34,8 +34,8 @@ against the hash.
 ## Examples
 
 ```evml novalidate
-safe:propose-offline $mySafe "I agree to the terms" => [$msg]
-safe:confirm-offline $mySafe $msg => [$msg]
+safe:propose-offline $mySafe "I agree to the terms" > $msg
+safe:confirm-offline $mySafe $msg > $msg
 print @safe:signature($mySafe $msg)
 ```
 

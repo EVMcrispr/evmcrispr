@@ -145,7 +145,7 @@ afterAll(() => process?.kill());
 describe("authenticated Safe smart batches (isolated local chain)", () => {
   it("preserves the Safe caller and captures values after earlier writes", async () => {
     const action = await compile(
-      `exec ${target} "setValue(uint256)" 73\nexec ${target} "getValue() returns (uint256)" -> [$x]\nexec ${target} "setValue(uint256)" @calc!($x + 1)\nexec ${target} "caller() returns (address)" -> [$caller]\nexec ${target} "setAddress(address)" $caller`,
+      `exec ${target} "setValue(uint256)" 73\nexec ${target} "getValue() returns (uint256)" > $x\nexec ${target} "setValue(uint256)" @calc!($x + 1)\nexec ${target} "caller() returns (address)" > $caller\nexec ${target} "setAddress(address)" $caller`,
     );
     expect((await submit(action)).status).toBe("success");
     expect(
@@ -188,7 +188,7 @@ describe("authenticated Safe smart batches (isolated local chain)", () => {
       functionName: "getValue",
     });
     const action = await compile(
-      `exec ${target} "setValue(uint256)" 900\nexec ${target} "getValue() returns (uint256)" -> [$x]\nexec ${target} "revertingFunction()"`,
+      `exec ${target} "setValue(uint256)" 900\nexec ${target} "getValue() returns (uint256)" > $x\nexec ${target} "revertingFunction()"`,
     );
     expect((await submit(action)).status).toBe("reverted");
     expect(
@@ -205,7 +205,7 @@ describe("authenticated Safe smart batches (isolated local chain)", () => {
       (
         await submit(
           await compile(
-            `exec ${target} "getValue() returns (uint256)" -> [$x]\nexec ${target} "setValue(uint256)" $x`,
+            `exec ${target} "getValue() returns (uint256)" > $x\nexec ${target} "setValue(uint256)" $x`,
             salt,
           ),
         )
@@ -217,7 +217,7 @@ describe("authenticated Safe smart batches (isolated local chain)", () => {
       functionName: "getValue",
     });
     const action = await compile(
-      `exec ${target} "setValue(uint256) returns (uint256)" 999 -> [$x]\nexec ${target} "setValue(uint256)" $x`,
+      `exec ${target} "setValue(uint256) returns (uint256)" 999 > $x\nexec ${target} "setValue(uint256)" $x`,
       salt,
     );
     expect((await submit(action)).status).toBe("reverted");
@@ -237,7 +237,7 @@ describe("authenticated Safe smart batches (isolated local chain)", () => {
     const recipient = "0x1234567890123456789012345678901234567890";
     const before = await client.getBalance({ address: recipient });
     const tx = await compile(
-      `exec ${target} "setValue(uint256)" 32\nsend ${recipient} --value 3\nexec ${target} "getValue() returns (uint256)" -> [$x]\nexec ${target} "setValue(uint256)" @calc!($x + 1)`,
+      `exec ${target} "setValue(uint256)" 32\nsend ${recipient} --value 3\nexec ${target} "getValue() returns (uint256)" > $x\nexec ${target} "setValue(uint256)" @calc!($x + 1)`,
     );
     expect(tx.executionPlan?.steps.length).toBe(4);
     expect((await submit(tx)).status).toBe("success");
@@ -258,14 +258,14 @@ describe("authenticated Safe smart batches (isolated local chain)", () => {
         transports: { 1: transport },
       });
       await i.interpret(
-        `load safe\nsafe:propose-offline ${safe} --salt 0x${"77".repeat(32)} !(\nexec ${target} "getValue() returns (uint256)" -> [$x]\nexec ${target} "setValue(uint256)" $x\n) => [$tx]`,
+        `load safe\nsafe:propose-offline ${safe} --salt 0x${"77".repeat(32)} !(\nexec ${target} "getValue() returns (uint256)" > $x\nexec ${target} "setValue(uint256)" $x\n) > $tx`,
       );
       return i.getBinding("$tx", BindingsSpace.USER);
     };
     expect(await build()).toEqual(await build());
   });
   it("verifies the same smart payload as prepared Safe transaction JSON with explicit salt and nonce", async () => {
-    const body = `!(\nexec ${target} "getValue() returns (uint256)" -> [$x]\nexec ${target} "setValue(uint256)" $x\n)`;
+    const body = `!(\nexec ${target} "getValue() returns (uint256)" > $x\nexec ${target} "setValue(uint256)" $x\n)`;
     const options = `--nonce 7 --salt 0x${"88".repeat(32)}`;
     const build = new Interpreter(tag.registry, {
       account: owner,
@@ -273,7 +273,7 @@ describe("authenticated Safe smart batches (isolated local chain)", () => {
       transports: { 1: transport },
     });
     await build.interpret(
-      `load safe\nsafe:propose-offline ${safe} ${options} ${body} => [$tx]`,
+      `load safe\nsafe:propose-offline ${safe} ${options} ${body} > $tx`,
     );
     const signable = build.getBinding("$tx", BindingsSpace.USER) as string;
     // Blocks are prepared first: the report helper takes Safe transaction JSON.
@@ -284,7 +284,7 @@ describe("authenticated Safe smart batches (isolated local chain)", () => {
         transports: { 1: transport },
       });
       const script = input.startsWith("!(")
-        ? `safe:propose-offline ${safe} ${opts} ${input} => [$tx]\nset $review @safe:verify(${safe} $tx${reviewOpts})`
+        ? `safe:propose-offline ${safe} ${opts} ${input} > $tx\nset $review @safe:verify(${safe} $tx${reviewOpts})`
         : `set $review @safe:verify(${safe} ${input}${reviewOpts})`;
       expect(await interpreter.interpret(`load safe\n${script}`)).toEqual([]);
       return JSON.parse(
@@ -312,7 +312,7 @@ describe("authenticated Safe smart batches (isolated local chain)", () => {
       });
       expect(
         await interpreter.interpret(
-          `load safe\nsafe:propose-offline ${safe} !(\nexec ${target} "getValue() returns (uint256)" -> [$x]\nexec ${target} "setValue(uint256)" $x\n) => [$tx]\nset $review @safe:verify(${safe} $tx)`,
+          `load safe\nsafe:propose-offline ${safe} !(\nexec ${target} "getValue() returns (uint256)" > $x\nexec ${target} "setValue(uint256)" $x\n) > $tx\nset $review @safe:verify(${safe} $tx)`,
         ),
       ).toEqual([]);
       return JSON.parse(
@@ -348,7 +348,7 @@ describe("authenticated Safe smart batches (isolated local chain)", () => {
 
   it("guards runtime integer narrowing before submitting the protocol call", async () => {
     const action = await compile(
-      `exec ${target} "setValue(uint256)" 256\nexec ${target} "getValue() returns (uint256)" -> [$x]\nexec ${target} "setValue(uint8)" $x`,
+      `exec ${target} "setValue(uint256)" 256\nexec ${target} "getValue() returns (uint256)" > $x\nexec ${target} "setValue(uint8)" $x`,
     );
     expect((await submit(action)).status).toBe("reverted");
   });
@@ -365,14 +365,14 @@ describe("authenticated Safe smart batches (isolated local chain)", () => {
       const child = await deploySafe(safe);
       const action = await compile(
         `exec ${target} "setValue(uint256)" 5
-exec ${target} "getValue() returns (uint256)" -> [$x]
+exec ${target} "getValue() returns (uint256)" > $x
 safe:execute ${child} (
   exec ${target} "setAddress(address)" @sender
 )
 safe:execute ${child} (
   exec ${target} "setValue(uint256)" 11
 )
-exec ${target} "getValue() returns (uint256)" -> [$y]
+exec ${target} "getValue() returns (uint256)" > $y
 exec ${target} "setValue(uint256)" @calc!($x + $y)`,
       );
       expect((await submit(action)).status).toBe("success");
@@ -413,7 +413,7 @@ safe:execute ${child} (
       const child = await deploySafe(safe);
       await expect(
         compile(
-          `exec ${target} "getValue() returns (uint256)" -> [$x]
+          `exec ${target} "getValue() returns (uint256)" > $x
 safe:execute ${child} (
   exec ${target} "setValue(uint256)" $x
 )`,

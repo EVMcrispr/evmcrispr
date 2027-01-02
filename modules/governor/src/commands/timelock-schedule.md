@@ -11,7 +11,7 @@ Smart blocks: cannot be nested. This command opens a separate atomic execution c
 ## Syntax
 
 ```evml
-governor:timelock-schedule <timelock> <delay> <actions> [=> [$operation]]
+governor:timelock-schedule <timelock> <delay> <actions> [> $operation]
 ```
 
 ## Arguments
@@ -31,7 +31,7 @@ governor:timelock-schedule <timelock> <delay> <actions> [=> [$operation]]
 
 ## Outputs
 
-Name them after the line with `=> [$name]`.
+Name them after the line with `> $name`.
 
 | Name | Type | Description |
 |------|------|-------------|
@@ -55,7 +55,7 @@ set $grantee 0x4F2083f5fBede34C2714aFfb3105539775f7FE64
 governor:timelock-schedule $timelock 2d (
   exec $token transfer(address,uint256) $grantee 100e18
   acl:grant MINTER_ROLE on $token to $grantee
-) => [$opId]
+) > $opId
 print @governor:timelockOperationState($timelock $opId)
 ```
 

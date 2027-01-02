@@ -11,8 +11,8 @@ These observations can differ.
 | `@get(…)`, `$c::{f()(uint256)}` | While interpreting the command | Concrete decoded value |
 | `$c::!{f()(uint256)}`, `@balance!(…)` | When the compiled operand is resolved | Typed live read |
 | `set $x <live value>` in a smart block | At the assignment step | Snapshot usable later in that plan |
-| `exec … -> [$x]` | When that smart call returns | Typed output reference |
-| `exec … -> Event [$x]`, `$> $tx` | After dispatch and receipt collection | User binding for later script commands |
+| `exec … > $x` | When that smart call returns | Typed output reference |
+| `exec … -> Event [$x]`, `-> $tx` | After dispatch and receipt collection | User binding for later script commands |
 
 ## 1. Run protocol
 
@@ -133,7 +133,7 @@ retains its text kind even if it looks like hex. Hash both as UTF-8.
 | --- | --- |
 | `exec target "f(inputs)" args…` | Typed call with `to`, selector and ABI data. A human-readable signature can include `function` and `returns (…)` |
 | `send [to] [--data bytes] [--value wei]` | Raw call. Require a target or data. No target denotes creation. Omit empty data |
-| `sign message => [$v]` or `sign --typed json => [$v]` | Require wallet dispatch, exactly one message form and no simulation. Request `personal_sign` or `eth_signTypedData_v4` and bind the returned signature |
+| `sign message > $v` or `sign --typed json > $v` | Require wallet dispatch, exactly one message form and no simulation. Request `personal_sign` or `eth_signTypedData_v4` and bind the returned signature |
 | `wait duration` | Terminal wait action in seconds. A fork can advance its clock |
 
 Both `exec` and `send` accept `--value`, `--gas`, `--max-fee-per-gas`,
@@ -202,7 +202,7 @@ plan produces one `smartBatch` action. The standard batch route is
 
 ```evml
 batch !(
-  exec @me "f() returns (uint256)" -> [$x]
+  exec @me "f() returns (uint256)" > $x
   exec @me "g(uint256)" $x
 )
 ```
@@ -237,7 +237,7 @@ number when constructing the plan.
    read expression at a later step can see different state. For smart ABI
    arguments an all-named array literal builds a field object for tuple
    encoding. Ordinary off-chain records use ordered pairs.
-5. `-> [slots]` selects the command's designated primary typed call, or
+5. `> slots` selects the command's designated primary typed call, or
    its sole call if unambiguous. Require declared, nonempty, entirely
    static ABI outputs. Reject raw calls, delegatecalls, conditional
    output capture and excess slots. Nested slots require a static tuple
@@ -377,10 +377,10 @@ parenthesis. Textual order across families does not change phase order.
 
 | Clause | Observation |
 | --- | --- |
-| `-> [$x _]` | Smart return words, described above |
+| `> $x _` | Smart return words, described above |
 | `-> [emitter:]Event[(types)][#n] [slots]` | Decoded log at zero-based occurrence `n`, default first |
-| `$> $id`, `$*> $ids` | Last available transaction hash, or all in dispatch order |
-| `=!> failure`, `=?!> failure` | Required or optional refusal while composing the line |
+| `-> $id`, `-*> $ids` | Last available transaction hash, or all in dispatch order |
+| `!> failure`, `?!> failure` | Required or optional refusal while composing the line |
 | `-!> failure`, `-?!> failure` | Required or optional on-chain revert during dispatch |
 
 ### Structural checks

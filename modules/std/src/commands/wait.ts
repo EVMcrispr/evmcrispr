@@ -172,7 +172,7 @@ export default defineCommand({
     if (isTask) {
       if (!tasks.length || !tasks.every((task) => task !== undefined))
         throw new ErrorException(
-          "`wait for` needs a task, which a command gives with => [$name]",
+          "`wait for` needs a task, which a command gives with > $name",
         );
       const values = async (task: TaskReference, end: TaskEnd | undefined) => {
         const which =

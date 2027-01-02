@@ -126,7 +126,7 @@ type SimulatedOutcome =
 | --- | --- | --- | --- |
 | Every frame succeeds | success | paid | goes on |
 | A frame of the body fails | reverted; what succeeded outside its atomic group stays | paid | fails; `-!>` captures it |
-| The proof or validation fails, or the mempool refuses it | none | none | fails before it is sent; `=!>` captures it |
+| The proof or validation fails, or the mempool refuses it | none | none | fails before it is sent; `!>` captures it |
 
 The protocol's receipt has no status for the whole transaction, only one for
 each frame. Ours is `reverted` as soon as one frame failed or was skipped.

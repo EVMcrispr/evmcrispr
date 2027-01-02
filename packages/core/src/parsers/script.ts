@@ -5,14 +5,8 @@ import { coroutine, Parser, setData, updateParserState } from "arcsecond";
 import { EvmlAST } from "../EvmlAST";
 import { readable } from "./characters";
 import { commandExpressionParser } from "./command";
-import { liftOutputs } from "./outputs";
 import { type Place, referenceReader } from "./reference";
-import {
-  addNewError,
-  createParserState,
-  lineOrError,
-  linesParser,
-} from "./utils";
+import { createParserState, lineOrError, linesParser } from "./utils";
 
 export const scriptParser: Parser<EvmlAST, string, NodeParserState> = coroutine(
   (run) => {
@@ -20,7 +14,6 @@ export const scriptParser: Parser<EvmlAST, string, NodeParserState> = coroutine(
     const lines: CommandExpressionNode[] = run(
       linesParser(commandExpressionParser),
     );
-    for (const error of liftOutputs(lines)) run(addNewError(error));
     return new EvmlAST(lines);
   },
 );
@@ -56,10 +49,6 @@ const fastScriptParser: Parser<EvmlAST, string, NodeParserState> = new Parser(
     } catch {
       return scriptParser.p(state);
     }
-    at = {
-      ...at,
-      data: { ...at.data, errors: [...at.data.errors, ...liftOutputs(lines)] },
-    };
     return updateParserState(at, new EvmlAST(lines), byteLength);
   },
 );

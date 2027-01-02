@@ -728,7 +728,7 @@ contracts:verify ${VERIFIED_ADDR} --source @contracts:solidity('https://sources.
     etherscanVerifiedFixtures[lower(predicted)] =
       etherscanVerifiedFixtures[VERIFIED_ADDR_LOWER];
     try {
-      const script = `load contracts\ncontracts:deploy ${BYTECODE} --create2 ${SALT_1} => [$tok]\ncontracts:verify $tok --mirror-chain 1 --poll-interval 0`;
+      const script = `load contracts\ncontracts:deploy ${BYTECODE} --create2 ${SALT_1} > $tok\ncontracts:verify $tok --mirror-chain 1 --poll-interval 0`;
       const interp = createInterpreter(script, client);
       await interp.interpret();
 
@@ -757,7 +757,7 @@ contracts:verify ${VERIFIED_ADDR} --source @contracts:solidity('https://sources.
     try {
       const script = [
         "load contracts",
-        `contracts:deploy ${BYTECODE} --create2 ${SALT_1} --constructor "constructor(address)" --constructor-args [0x000000000000000000000000000000000000beef] => [$tok]`,
+        `contracts:deploy ${BYTECODE} --create2 ${SALT_1} --constructor "constructor(address)" --constructor-args [0x000000000000000000000000000000000000beef] > $tok`,
         `contracts:verify $tok --mirror-chain 1 --constructor "constructor(address)" --constructor-args [0x000000000000000000000000000000000000beef] --poll-interval 0`,
       ].join("\n");
       const interp = createInterpreter(script, client);

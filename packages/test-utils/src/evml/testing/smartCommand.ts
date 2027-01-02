@@ -11,7 +11,7 @@ import {
   NodeType,
   Num,
 } from "@evmcrispr/sdk";
-import { resolveCommand } from "@evmcrispr/sdk/host";
+import { outputAtEnd, resolveCommand } from "@evmcrispr/sdk/host";
 import {
   CORE_ADDRESS,
   compileOperand,
@@ -116,7 +116,7 @@ export async function checkSmartCommandFields(
     );
   const nodes = parseScript(`${config.preamble ?? ""}\n${c.script}`).ast.body;
   const position = nodes.findIndex((n) => !!find([n]));
-  const original = find([nodes[position]]);
+  const written = find([nodes[position]]);
   const salt = `0x${"b1".repeat(32)}` as const;
   const initialize = async () => {
     if (c.setup) await c.setup(client);
@@ -124,7 +124,7 @@ export async function checkSmartCommandFields(
     await test.interpret();
     await test.evm.interpretNodes(nodes.slice(0, position), true);
     const mod = test.evm.getModule(
-      original.module ?? config.module?.split(/[\s[]/)[0] ?? "std",
+      written.module ?? config.module?.split(/[\s[]/)[0] ?? "std",
     )!;
     return {
       test,
@@ -133,6 +133,7 @@ export async function checkSmartCommandFields(
     };
   };
   const { command } = await initialize();
+  const original = outputAtEnd(written, command).line;
   const fields: {
     name: string;
     type: unknown;

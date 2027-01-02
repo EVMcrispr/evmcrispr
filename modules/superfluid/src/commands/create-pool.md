@@ -11,7 +11,7 @@ Supports runtime fields inside smart blocks. Use explicit `@helper!` expressions
 ## Syntax
 
 ```evml
-superfluid:create-pool <token> [=> [$pool]]
+superfluid:create-pool <token> [> $pool]
 ```
 
 ## Arguments
@@ -30,7 +30,7 @@ superfluid:create-pool <token> [=> [$pool]]
 
 ## Outputs
 
-Name them after the line with `=> [$name]`.
+Name them after the line with `> $name`.
 
 | Name | Type | Description |
 |------|------|-------------|
@@ -43,7 +43,7 @@ Name them after the line with `=> [$name]`.
 set $alice 0x8790B75cF2BD36a2502A24e0E16AA1B23eBeBC71
 set $bob 0x4F2083f5fBede34C2714aFfb3105539775f7FE64
 
-superfluid:create-pool xDAIx => [$rewards]
+superfluid:create-pool xDAIx > $rewards
 superfluid:set-units 3 to $alice in $rewards
 superfluid:set-units 1 to $bob in $rewards
 superfluid:distribute 400e18 xDAIx to $rewards

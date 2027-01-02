@@ -138,8 +138,8 @@ describe("a narrow word out of its declared range", () => {
         `< ${1n << 255n}`,
       ],
     ]) {
-      expect(await holds(`assert ${valid} ${bound}`)).toBe(true);
-      expect(await holds(`assert ${dirty} ${bound}`)).toBe(false);
+      expect(await holds(`assert [${valid} ${bound}]`)).toBe(true);
+      expect(await holds(`assert [${dirty} ${bound}]`)).toBe(false);
     }
   });
 

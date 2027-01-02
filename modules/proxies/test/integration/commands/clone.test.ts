@@ -20,13 +20,13 @@ const PREDICTED = getContractAddress({
 
 describeCommand("clone", {
   describeName:
-    "Proxies > commands > clone <implementation> [--salt] => [$variable]",
+    "Proxies > commands > clone <implementation> [--salt] > $variable",
   module: "proxies",
   preamble: "load proxies",
   cases: [
     {
       name: "should deploy a deterministic clone through the CREATE2 factory",
-      script: `proxies:clone ${GNO} --salt ${SALT} => [$clone]`,
+      script: `proxies:clone ${GNO} --salt ${SALT} > $clone`,
       expectedActions: [
         {
           to: ARACHNID_CREATE2,
@@ -42,7 +42,7 @@ describeCommand("clone", {
     },
     {
       name: "should deploy a plain CREATE clone and bind the predicted address",
-      script: `proxies:clone ${GNO} => [$clone]`,
+      script: `proxies:clone ${GNO} > $clone`,
       validate: (result, interpreter) => {
         expect(result).to.have.length(1);
         expect((result[0] as any).to).to.be.undefined;
@@ -55,13 +55,13 @@ describeCommand("clone", {
   errorCases: [
     {
       name: "rejects a factory override without a CREATE2 salt",
-      script: `proxies:clone ${GNO} --via ${ARACHNID_CREATE2} => [$clone]`,
+      script: `proxies:clone ${GNO} --via ${ARACHNID_CREATE2} > $clone`,
       error: "--via requires --salt",
     },
     {
       name: "should reject plain CREATE clones inside a batch",
       script: `batch (
-  proxies:clone ${GNO} => [$clone]
+  proxies:clone ${GNO} > $clone
 )`,
       error: "cannot be batched",
     },

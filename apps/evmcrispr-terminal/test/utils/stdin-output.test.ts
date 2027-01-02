@@ -40,7 +40,7 @@ describe("explicit input and printed output", () => {
 load safe
 set $tx @fetch(stdin:)
 set $review @safe:verify(${safe} $tx no-rpc:true)
-sign --typed @http:json($review typedData) => [$sig]
+sign --typed @http:json($review typedData) > $sig
 set $signed @safe:merge($tx $sig)
 print $signed
 `;

@@ -11,7 +11,7 @@ Smart blocks: build-time inputs only. Plugin setup preparation and permission di
 ## Syntax
 
 ```evml
-aragonosx:install <repo> [...params] [=> [$plugin]]
+aragonosx:install <repo> [...params] [> $plugin]
 ```
 
 ## Arguments
@@ -29,7 +29,7 @@ aragonosx:install <repo> [...params] [=> [$plugin]]
 
 ## Outputs
 
-Name them after the line with `=> [$name]`.
+Name them after the line with `> $name`.
 
 | Name | Type | Description |
 |------|------|-------------|
@@ -44,7 +44,7 @@ Name them after the line with `=> [$name]`.
 # through a token-voting proposal
 aragonosx:connect mydao (
   aragonosx:propose token-voting --metadata "ipfs://QmMetadata" (
-    aragonosx:install multisig [@me] [true 1] [0x0000000000000000000000000000000000000000 0] 0x00 => [$multisig]
+    aragonosx:install multisig [@me] [true 1] [0x0000000000000000000000000000000000000000 0] 0x00 > $multisig
   )
 )
 ```
@@ -53,4 +53,4 @@ aragonosx:connect mydao (
 
 - The setup parameters are ABI-encoded against the `prepareInstallation` inputs declared in the version's build metadata (fetched from IPFS).
 - Must run inside a `propose` or `act` block: only the DAO itself can apply an installation. The emitted sequence is atomic — prepare, temporary `ROOT_PERMISSION` grant to the Plugin Setup Processor, apply, revoke.
-- `=> [$plugin]` names the predicted plugin address (from simulating the preparation). If another installation for the same setup lands before the proposal executes, the transaction reverts rather than installing at a different address.
+- `> $plugin` names the predicted plugin address (from simulating the preparation). If another installation for the same setup lands before the proposal executes, the transaction reverts rather than installing at a different address.

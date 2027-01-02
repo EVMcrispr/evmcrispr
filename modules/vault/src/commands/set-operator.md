@@ -31,7 +31,9 @@ load vault
 
 switch mainnet
 vault:set-operator 0x4F2083f5fBede34C2714aFfb3105539775f7FE64 on 0xFE6920eB6C421f1179cA8c8d4170530CDBdfd77A
+```
 
+```evml
 # Revoke the same operator with a trailing `false`
 load vault
 

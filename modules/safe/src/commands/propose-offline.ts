@@ -84,7 +84,7 @@ export default defineCommand({
     const input = classifySafeInput(proposal, { chainId, safe });
     if (input.kind === "nested")
       throw new ErrorException(
-        `this JSON belongs to Safe ${input.parent.safe}: to approve it as its owner Safe, run \`safe:confirm-offline ${input.parent.safe} $tx => [$tx]\`; the owner Safe is found automatically`,
+        `this JSON belongs to Safe ${input.parent.safe}: to approve it as its owner Safe, run \`safe:confirm-offline ${input.parent.safe} $tx > $tx\`; the owner Safe is found automatically`,
       );
     acceptSafeInput(input, ["block", "content"], "safe:propose-offline");
     if (

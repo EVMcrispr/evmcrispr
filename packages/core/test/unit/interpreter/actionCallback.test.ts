@@ -205,7 +205,7 @@ describe("Interpreter - tx captures", () => {
   };
 
   it("> binds the last transaction's hash", async () => {
-    const { sent, value } = await interpretWithReceipts(`${EXEC} $> $tx`);
+    const { sent, value } = await interpretWithReceipts(`${EXEC} -> $tx`);
     expect(sent).toBe(1);
     expect(value("$tx")).toBe(HASH(1));
   });
@@ -216,7 +216,7 @@ describe("Interpreter - tx captures", () => {
       `  ${EXEC}`,
       `  ${EXEC}`,
       `)`,
-      `sendTwice $> $tx $*> $txs`,
+      `sendTwice -> $tx -*> $txs`,
     ].join("\n");
     const { sent, value } = await interpretWithReceipts(script);
     expect(sent).toBe(2);
@@ -225,18 +225,18 @@ describe("Interpreter - tx captures", () => {
   });
 
   it("*> binds all hashes as an array", async () => {
-    const { value } = await interpretWithReceipts(`${EXEC} $*> $txs`);
+    const { value } = await interpretWithReceipts(`${EXEC} -*> $txs`);
     expect(value("$txs")).toEqual([HASH(1)]);
   });
 
   it("executes each action exactly once with captures attached", async () => {
-    const { sent } = await interpretWithReceipts(`${EXEC} $> $tx $*> $txs`);
+    const { sent } = await interpretWithReceipts(`${EXEC} -> $tx -*> $txs`);
     expect(sent).toBe(1);
   });
 
   it("captures on an if block reuse recorded receipts (no double-send)", async () => {
     const { sent, value } = await interpretWithReceipts(
-      `if @bool(1 > 0) (\n  ${EXEC}\n  ${EXEC}\n) $> $tx $*> $txs`,
+      `if @bool(1 > 0) (\n  ${EXEC}\n  ${EXEC}\n) -> $tx -*> $txs`,
     );
     expect(sent).toBe(2);
     expect(value("$tx")).toBe(HASH(2));
@@ -268,7 +268,7 @@ describe("Interpreter - tx captures", () => {
       transports: { 1: fakeTransport },
     });
     await expect(
-      interpreter.interpret(`${EXEC} $> $tx -!> [$reason]`, async () => ({
+      interpreter.interpret(`${EXEC} -> $tx -!> [$reason]`, async () => ({
         transactionHash: HASH(1),
         logs: [],
       })),

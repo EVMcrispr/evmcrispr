@@ -24,7 +24,7 @@ superfluid:connect-pool <pool>
 
 ```evml
 # Connect to a pool you were added to, so earnings stream straight into your balance
-superfluid:create-pool xDAIx => [$rewards]
+superfluid:create-pool xDAIx > $rewards
 superfluid:connect-pool $rewards
 ```
 

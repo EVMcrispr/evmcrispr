@@ -11,7 +11,7 @@ Smart blocks: build-time inputs only. Witness generation and proving artifacts a
 ## Syntax
 
 ```evml
-noir:prove [=> [$proof]]
+noir:prove [> $proof]
 ```
 
 ## Options
@@ -25,7 +25,7 @@ noir:prove [=> [$proof]]
 
 ## Outputs
 
-Name them after the line with `=> [$name]`.
+Name them after the line with `> $name`.
 
 | Name | Type | Description |
 |------|------|-------------|
@@ -40,7 +40,7 @@ fn main(x: Field, y: pub Field) {
     assert(x != y);
 }
 NOIR
-noir:prove --noir $src --inputs [[x 3] [y 5]] => [$proof]
+noir:prove --noir $src --inputs [[x 3] [y 5]] > $proof
 print "Valid:" @noir:verify($proof @noir:vkey($src))
 ```
 

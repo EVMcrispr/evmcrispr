@@ -22,22 +22,22 @@ describeCommand("sign", {
     },
     {
       name: "should fail when sign receives wrong argument count (no message)",
-      script: "sign => [$sig]",
+      script: "sign > $sig",
       error: "sign takes a message, or --typed",
     },
     {
       name: "should fail when --typed receives extra arguments",
-      script: `sign "extra" --typed '{"types":{}}' => [$sig]`,
+      script: `sign "extra" --typed '{"types":{}}' > $sig`,
       error: "sign takes a message, or --typed",
     },
     {
       name: "should fail when no execution context is available for personal_sign",
-      script: 'sign "hello" => [$sig]',
+      script: 'sign "hello" > $sig',
       error: "sign requires an execution context with wallet access",
     },
     {
       name: "should fail when no execution context is available for typed sign",
-      script: `sign --typed '{"types":{}}' => [$sig]`,
+      script: `sign --typed '{"types":{}}' > $sig`,
       error: "sign requires an execution context with wallet access",
     },
   ],
@@ -51,10 +51,10 @@ describe("Std > commands > sign > with wallet", () => {
   });
 
   for (const script of [
-    'sign "hello world" => [$sig]',
+    'sign "hello world" > $sig',
     // As it was released, with the name first.
     'sign $sig "hello world"',
-    'set $text "hello world"\nsign $text => [$sig]',
+    'set $text "hello world"\nsign $text > $sig',
   ])
     it(`signs and names the signature: ${script}`, async () => {
       const account = walletClient.account!;
@@ -83,7 +83,7 @@ describe("Std > commands > sign > with wallet", () => {
     });
 
   it("should produce a personal-message signature that @sigValid accepts", async () => {
-    const script = `sign "hello world" => [$sig]
+    const script = `sign "hello world" > $sig
 set $ok @sigValid(@me "hello world" $sig)`;
     const account = walletClient.account!;
     const evm = new Interpreter(evml.registry, {
@@ -118,7 +118,7 @@ set $ok @sigValid(@me "hello world" $sig)`;
       message: { value: 42 },
     });
 
-    const script = `sign --typed '${typedData}' => [$sig]`;
+    const script = `sign --typed '${typedData}' > $sig`;
     const account = walletClient.account!;
     const evm = new Interpreter(evml.registry, {
       account: account.address,
@@ -155,7 +155,7 @@ set $ok @sigValid(@me "hello world" $sig)`;
       message: { value: 42 },
     });
 
-    const script = `sign --typed '${typedData}' => [$sig]
+    const script = `sign --typed '${typedData}' > $sig
 set $ok @sigValid(@me '${typedData}' $sig)`;
     const account = walletClient.account!;
     const evm = new Interpreter(evml.registry, {
@@ -199,7 +199,7 @@ describe("Std > commands > sign > its box", () => {
   };
 
   it("shows a message while the wallet is asked", async () => {
-    expect(await run('sign "hello" => [$sig]')).to.eql([
+    expect(await run('sign "hello" > $sig')).to.eql([
       ["Sign a message", "active", "Waiting for wallet…"],
       ["Sign a message", "done", "Signed"],
     ]);
@@ -212,7 +212,7 @@ describe("Std > commands > sign > its box", () => {
       domain: { name: "Test" },
       message: { value: "1" },
     });
-    const boxes = await run(`sign --typed '${typed}' => [$sig]`);
+    const boxes = await run(`sign --typed '${typed}' > $sig`);
     expect(boxes[0][0]).to.eq("Sign Test");
     expect(boxes[0][2]).to.match(
       /^Waiting for wallet…\n\nDomain hash `0x[0-9a-f]{64}`\n\nMessage hash `0x[0-9a-f]{64}`$/,
@@ -242,7 +242,7 @@ describe("Std > commands > sign > under switch --as", () => {
 
   it("with no account connected, asks the --as account for a personal signature", async () => {
     const asked = await run(
-      `switch --as ${WHO} (\n  sign "hello" => [$sig]\n)`,
+      `switch --as ${WHO} (\n  sign "hello" > $sig\n)`,
       undefined,
     );
     expect(asked).to.eql([
@@ -262,7 +262,7 @@ describe("Std > commands > sign > under switch --as", () => {
       message: { value: "1" },
     });
     const asked = await run(
-      `switch --as ${WHO}\nsign --typed '${typed}' => [$sig]`,
+      `switch --as ${WHO}\nsign --typed '${typed}' > $sig`,
       undefined,
     );
     expect(asked).to.have.length(1);
@@ -280,7 +280,7 @@ describe("Std > commands > sign > under switch --as", () => {
     let error: Error | undefined;
     try {
       await evm.interpret(
-        `switch --as ${WHO} (\n  sign "hello" => [$sig]\n)`,
+        `switch --as ${WHO} (\n  sign "hello" > $sig\n)`,
         async (action) => {
           asked.push(action);
           return `0x1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111`;
@@ -299,7 +299,7 @@ describe("Std > commands > sign > under switch --as", () => {
     let error: Error | undefined;
     try {
       await run(
-        `load sim\nsim:fork --using ethereumjs --as ${WHO} (\n  sign "hello" => [$sig]\n)`,
+        `load sim\nsim:fork --using ethereumjs --as ${WHO} (\n  sign "hello" > $sig\n)`,
         CONNECTED,
       );
     } catch (err) {

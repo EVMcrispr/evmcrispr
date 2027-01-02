@@ -198,7 +198,7 @@ for (const [how, run] of Object.entries(runs))
         `probe:fail ( `,
         count,
         "probe:copy",
-        ") =?!> $refused",
+        ") ?!> $refused",
         "probe:copy",
       );
       expect(given(actions)).toEqual([9, 1]);

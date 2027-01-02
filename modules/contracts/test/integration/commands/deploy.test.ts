@@ -81,13 +81,13 @@ describeCommand("deploy", {
   smartCases: [
     {
       name: "runtime CREATE3 inputs",
-      script: `contracts:deploy ${BYTECODE} --create3 ${SALT_1} --constructor "constructor(uint256)" --constructor-args [7] --value 1 => [$addr]`,
+      script: `contracts:deploy ${BYTECODE} --create3 ${SALT_1} --constructor "constructor(uint256)" --constructor-args [7] --value 1 > $addr`,
     },
   ],
   cases: [
     {
       name: "takes the bytecode of a compilation",
-      script: `set $build ${COMPILATION}\ncontracts:deploy $build --constructor "constructor(uint256)" --constructor-args [7] => [$addr]`,
+      script: `set $build ${COMPILATION}\ncontracts:deploy $build --constructor "constructor(uint256)" --constructor-args [7] > $addr`,
       expectedActions: [
         {
           ...plainCreate(0),
@@ -100,7 +100,7 @@ describeCommand("deploy", {
     },
     {
       name: "plain CREATE: emits a deployment action without `to` and binds the predicted address",
-      script: `contracts:deploy ${BYTECODE} => [$addr]`,
+      script: `contracts:deploy ${BYTECODE} > $addr`,
       setup: (client) => client.getTransactionCount({ address: FROM }),
       validate: (actions, interpreter, txCount: number) => {
         expect(actions).to.eql([plainCreate(txCount)]);
@@ -115,9 +115,9 @@ describeCommand("deploy", {
     },
     {
       name: "caught refusals leave the next CREATE address unchanged",
-      script: `contracts:deploy 0x => [$empty] =?!> $e
-contracts:deploy ${BYTECODE} --max-fee-per-gas 1 --max-priority-fee-per-gas 2 => [$badFee] =?!> $f
-contracts:deploy ${BYTECODE} => [$addr]`,
+      script: `contracts:deploy 0x > $empty ?!> $e
+contracts:deploy ${BYTECODE} --max-fee-per-gas 1 --max-priority-fee-per-gas 2 > $badFee ?!> $f
+contracts:deploy ${BYTECODE} > $addr`,
       setup: (client) => client.getTransactionCount({ address: FROM }),
       validate: (actions, interpreter, txCount: number) => {
         expect(actions).to.eql([plainCreate(txCount)]);
@@ -132,9 +132,9 @@ contracts:deploy ${BYTECODE} => [$addr]`,
   send @me --value 1
 )
 set $next @contracts:next(@me)
-contracts:deploy ${BYTECODE} => [$a]
+contracts:deploy ${BYTECODE} > $a
 send @me --value 2
-contracts:deploy ${BYTECODE} => [$b]`,
+contracts:deploy ${BYTECODE} > $b`,
       setup: async (client) => {
         await client.request({
           method: "anvil_setBalance" as never,
@@ -153,7 +153,7 @@ contracts:deploy ${BYTECODE} => [$b]`,
     {
       name: "plain CREATE counts only the acting account's prepared transactions",
       script: `send @me --value 1 --from 0x000000000000000000000000000000000000beef
-contracts:deploy ${BYTECODE} => [$a]`,
+contracts:deploy ${BYTECODE} > $a`,
       setup: (client) => client.getTransactionCount({ address: FROM }),
       validate: (actions, _interpreter, txCount: number) => {
         expect(actions.at(-1)).to.eql(plainCreate(txCount));
@@ -161,7 +161,7 @@ contracts:deploy ${BYTECODE} => [$a]`,
     },
     {
       name: "plain CREATE: nonce increments across consecutive deploys",
-      script: `contracts:deploy ${BYTECODE} => [$a]\ncontracts:deploy ${BYTECODE} => [$b]`,
+      script: `contracts:deploy ${BYTECODE} > $a\ncontracts:deploy ${BYTECODE} > $b`,
       setup: (client) => client.getTransactionCount({ address: FROM }),
       validate: (actions, interpreter, txCount: number) => {
         expect(actions).to.eql([
@@ -178,7 +178,7 @@ contracts:deploy ${BYTECODE} => [$a]`,
     },
     {
       name: "plain CREATE with the deprecated --from: uses the provided sender for prediction",
-      script: `contracts:deploy ${BYTECODE} --from 0x000000000000000000000000000000000000beef => [$addr]`,
+      script: `contracts:deploy ${BYTECODE} --from 0x000000000000000000000000000000000000beef > $addr`,
       setup: (client) =>
         client.getTransactionCount({
           address: "0x000000000000000000000000000000000000beef",
@@ -200,7 +200,7 @@ contracts:deploy ${BYTECODE} => [$a]`,
       name: "plain CREATE: prediction starts from the sender's on-chain transaction count",
       // An account that has already transacted on-chain: the predicted
       // address must use its real nonce, not a zero-based counter.
-      script: `contracts:deploy ${BYTECODE} --from ${NONZERO_NONCE_SENDER} => [$addr]`,
+      script: `contracts:deploy ${BYTECODE} --from ${NONZERO_NONCE_SENDER} > $addr`,
       setup: (client) =>
         client.getTransactionCount({ address: NONZERO_NONCE_SENDER }),
       validate: (actions, interpreter, txCount: number) => {
@@ -216,7 +216,7 @@ contracts:deploy ${BYTECODE} => [$a]`,
     },
     {
       name: "plain CREATE forwards tx opts (value/gas/maxFee/nonce)",
-      script: `contracts:deploy ${BYTECODE} --value 1e18 --gas 5000000 --max-fee-per-gas 20e9 --max-priority-fee-per-gas 2e9 --nonce 7 => [$addr]`,
+      script: `contracts:deploy ${BYTECODE} --value 1e18 --gas 5000000 --max-fee-per-gas 20e9 --max-priority-fee-per-gas 2e9 --nonce 7 > $addr`,
       expectedActions: [
         {
           ...plainCreate(7),
@@ -236,7 +236,7 @@ contracts:deploy ${BYTECODE} => [$a]`,
     },
     {
       name: "--constructor + --constructor-args: appends ABI-encoded args to bytecode",
-      script: `contracts:deploy ${BYTECODE} --constructor "constructor(uint256,address)" --constructor-args [1e18 0x000000000000000000000000000000000000beef] => [$addr]`,
+      script: `contracts:deploy ${BYTECODE} --constructor "constructor(uint256,address)" --constructor-args [1e18 0x000000000000000000000000000000000000beef] > $addr`,
       validate: (actions, interpreter) => {
         const encoded = encodeAbiParameters(
           [{ type: "uint256" }, { type: "address" }],
@@ -258,7 +258,7 @@ contracts:deploy ${BYTECODE} => [$a]`,
     },
     {
       name: "--create2: sends salt || initCode to the Arachnid deployer and predicts via CREATE2",
-      script: `contracts:deploy ${BYTECODE} --create2 ${SALT_1} => [$addr]`,
+      script: `contracts:deploy ${BYTECODE} --create2 ${SALT_1} > $addr`,
       expectedActions: [
         {
           to: ARACHNID_CREATE2,
@@ -280,7 +280,7 @@ contracts:deploy ${BYTECODE} => [$a]`,
     },
     {
       name: "--create2 with --via: routes calldata to the custom factory",
-      script: `contracts:deploy ${BYTECODE} --create2 ${SALT_2} --via 0x000000000000000000000000000000000000cafe => [$addr]`,
+      script: `contracts:deploy ${BYTECODE} --create2 ${SALT_2} --via 0x000000000000000000000000000000000000cafe > $addr`,
       expectedActions: [
         {
           to: "0x000000000000000000000000000000000000cafe",
@@ -302,7 +302,7 @@ contracts:deploy ${BYTECODE} => [$a]`,
     },
     {
       name: "--create3: encodes deployCreate3 calldata for the CreateX factory and predicts via the proxy CREATE",
-      script: `contracts:deploy ${BYTECODE} --create3 ${SALT_1} => [$addr]`,
+      script: `contracts:deploy ${BYTECODE} --create3 ${SALT_1} > $addr`,
       expectedActions: [
         {
           to: CREATEX,
@@ -323,7 +323,7 @@ contracts:deploy ${BYTECODE} => [$a]`,
     },
     {
       name: "--create3 with --via: targets the custom factory but keeps the same calldata convention",
-      script: `contracts:deploy ${BYTECODE} --create3 ${SALT_2} --via 0x000000000000000000000000000000000000c2c2 => [$addr]`,
+      script: `contracts:deploy ${BYTECODE} --create3 ${SALT_2} --via 0x000000000000000000000000000000000000c2c2 > $addr`,
       validate: (actions, interpreter) => {
         const expected = predictCreate3(
           "0x000000000000000000000000000000000000c2c2",
@@ -351,22 +351,22 @@ contracts:deploy ${BYTECODE} => [$a]`,
     {
       name: "gives no address after a send whose nonce is not the next one",
       script: `send @me --value 1 --nonce 17
-contracts:deploy ${BYTECODE} => [$a]`,
+contracts:deploy ${BYTECODE} > $a`,
       error: "and the transaction has 17",
     },
     {
       name: "rejects half a byte of init code before predicting a CREATE2 address",
-      script: `contracts:deploy @bytes(2748) --create2 ${SALT_1} => [$addr]`,
+      script: `contracts:deploy @bytes(2748) --create2 ${SALT_1} > $addr`,
       error: "whole bytes",
     },
     {
       name: "constructor parameters cannot substitute for missing init code",
-      script: `contracts:deploy 0x --constructor "constructor(uint256)" --constructor-args [7] => [$addr]`,
+      script: `contracts:deploy 0x --constructor "constructor(uint256)" --constructor-args [7] > $addr`,
       error: "bytecode must be non-empty",
     },
     {
       name: "rejects a list that is not a compilation",
-      script: `contracts:deploy [${BYTECODE} 1] => [$addr]`,
+      script: `contracts:deploy [${BYTECODE} 1] > $addr`,
       error: "[bytecode json name compiler]",
     },
     {
@@ -376,73 +376,73 @@ contracts:deploy ${BYTECODE} => [$a]`,
     },
     {
       name: "should fail when bytecode is not a hex string",
-      script: `contracts:deploy nothex => [$addr]`,
+      script: `contracts:deploy nothex > $addr`,
       error: "[bytecode] must be one of [bytes, array]",
     },
     {
       name: "should fail when bytecode is empty",
-      script: `contracts:deploy 0x => [$addr]`,
+      script: `contracts:deploy 0x > $addr`,
       error: "deploy: bytecode must be non-empty",
     },
     {
       name: "should fail when neither bytecode nor --mirror-address is provided",
-      script: `contracts:deploy => [$addr]`,
+      script: `contracts:deploy > $addr`,
       error: "deploy: <bytecode> is required",
     },
     {
       name: "should fail when --constructor is set without --constructor-args",
-      script: `contracts:deploy ${BYTECODE} --constructor "constructor(uint256)" => [$addr]`,
+      script: `contracts:deploy ${BYTECODE} --constructor "constructor(uint256)" > $addr`,
       error: "deploy --constructor requires --constructor-args",
     },
     {
       name: "should fail when --constructor-args is set without --constructor",
-      script: `contracts:deploy ${BYTECODE} --constructor-args [1e18] => [$addr]`,
+      script: `contracts:deploy ${BYTECODE} --constructor-args [1e18] > $addr`,
       error: "deploy --constructor-args requires --constructor",
     },
     {
       name: "should fail when constructor arg count mismatches the signature",
-      script: `contracts:deploy ${BYTECODE} --constructor "constructor(uint256,address)" --constructor-args [1e18] => [$addr]`,
+      script: `contracts:deploy ${BYTECODE} --constructor "constructor(uint256,address)" --constructor-args [1e18] > $addr`,
       error: "constructor expects 2 argument(s), got 1",
     },
     {
       name: "should fail when both --create2 and --create3 are set",
-      script: `contracts:deploy ${BYTECODE} --create2 ${SALT_1} --create3 ${SALT_2} => [$addr]`,
+      script: `contracts:deploy ${BYTECODE} --create2 ${SALT_1} --create3 ${SALT_2} > $addr`,
       error: "--create2 and --create3 are mutually exclusive",
     },
     {
       name: "should fail when --via is set without --create2 or --create3",
-      script: `contracts:deploy ${BYTECODE} --via 0x000000000000000000000000000000000000beef => [$addr]`,
+      script: `contracts:deploy ${BYTECODE} --via 0x000000000000000000000000000000000000beef > $addr`,
       error: "--via requires --create2 or --create3",
     },
     {
       name: "should reject permissioned CREATE3 salts (first 20 bytes match --from)",
-      script: `contracts:deploy ${BYTECODE} --create3 ${pad(FROM, { size: 32, dir: "right" })} => [$addr]`,
+      script: `contracts:deploy ${BYTECODE} --create3 ${pad(FROM, { size: 32, dir: "right" })} > $addr`,
       error: "permissioned salts are not supported",
     },
     {
       name: "should reject zero-prefixed CREATE3 salts with cross-chain byte 0x01",
-      script: `contracts:deploy ${BYTECODE} --create3 ${`0x${"00".repeat(20)}01${"00".repeat(11)}` as `0x${string}`} => [$addr]`,
+      script: `contracts:deploy ${BYTECODE} --create3 ${`0x${"00".repeat(20)}01${"00".repeat(11)}` as `0x${string}`} > $addr`,
       error: "permissioned salts are not supported",
     },
     {
       name: "should fail when --mirror-chain is set without --mirror-address",
-      script: `contracts:deploy --mirror-chain 1 => [$addr]`,
+      script: `contracts:deploy --mirror-chain 1 > $addr`,
       error: "deploy: --mirror-chain requires --mirror-address",
     },
     {
       name: "should fail when both <bytecode> and --mirror-address are provided",
-      script: `contracts:deploy ${BYTECODE} --mirror-address ${SOURCE_ADDR} => [$addr]`,
+      script: `contracts:deploy ${BYTECODE} --mirror-address ${SOURCE_ADDR} > $addr`,
       error: "mutually exclusive",
     },
     {
       name: "should fail when --constructor is combined with --mirror-address",
-      script: `contracts:deploy --mirror-address ${SOURCE_ADDR} --constructor "constructor(uint256)" --constructor-args [1e18] => [$addr]`,
+      script: `contracts:deploy --mirror-address ${SOURCE_ADDR} --constructor "constructor(uint256)" --constructor-args [1e18] > $addr`,
       error:
         "--constructor / --constructor-args are not allowed with --mirror-address",
     },
     {
       name: "--mirror-chain rejects unknown chain names with a clear error",
-      script: `contracts:deploy --mirror-chain notarealchain --mirror-address ${SOURCE_ADDR} => [$addr]`,
+      script: `contracts:deploy --mirror-chain notarealchain --mirror-address ${SOURCE_ADDR} > $addr`,
       error: "must be a chain id or a camelCase viem chain name",
     },
   ],
@@ -507,7 +507,7 @@ describe("Contracts > commands > deploy --mirror-chain/--mirror-address", () => 
       const old = await deployed(line);
       expect(old[1]).to.be.a("string");
       expect(old).to.deep.equal(
-        await deployed(`${line.slice("$addr ".length)} => [$addr]`),
+        await deployed(`${line.slice("$addr ".length)} > $addr`),
       );
     });
 
@@ -515,7 +515,7 @@ describe("Contracts > commands > deploy --mirror-chain/--mirror-address", () => 
     // Optimism = chain id 10. The Etherscan MSW only keys creation
     // fixtures by address, so the assertion is that the name resolves
     // and the command pulls + uses the bytecode without throwing.
-    const script = `load contracts\ncontracts:deploy --mirror-chain optimism --mirror-address ${SOURCE_ADDR} => [$addr]`;
+    const script = `load contracts\ncontracts:deploy --mirror-chain optimism --mirror-address ${SOURCE_ADDR} > $addr`;
     const interp = createInterpreter(script, client);
     const actions = await interp.interpret();
 
@@ -525,7 +525,7 @@ describe("Contracts > commands > deploy --mirror-chain/--mirror-address", () => 
   });
 
   it("plain CREATE mirror: uses the fetched creationBytecode as init code and predicts via --from + nonce", async () => {
-    const script = `load contracts\ncontracts:deploy --mirror-chain 1 --mirror-address ${SOURCE_ADDR} => [$addr]`;
+    const script = `load contracts\ncontracts:deploy --mirror-chain 1 --mirror-address ${SOURCE_ADDR} > $addr`;
     const interp = createInterpreter(script, client);
     const actions = await interp.interpret();
 
@@ -544,7 +544,7 @@ describe("Contracts > commands > deploy --mirror-chain/--mirror-address", () => 
     // when --mirror-chain is omitted the helper still hits Etherscan
     // with the *current* chain id (gnosis = 100). The MSW handler is
     // chain-agnostic, so we just need the fixture to be present.
-    const script = `load contracts\ncontracts:deploy --mirror-address ${SOURCE_ADDR} => [$addr]`;
+    const script = `load contracts\ncontracts:deploy --mirror-address ${SOURCE_ADDR} > $addr`;
     const interp = createInterpreter(script, client);
     const actions = await interp.interpret();
     expect(actions).to.have.length(1);
@@ -553,7 +553,7 @@ describe("Contracts > commands > deploy --mirror-chain/--mirror-address", () => 
   });
 
   it("CREATE2 mirror: feeds the fetched bytecode through the Arachnid factory and predicts via CREATE2", async () => {
-    const script = `load contracts\ncontracts:deploy --mirror-address ${SOURCE_ADDR} --create2 ${SALT_1} => [$addr]`;
+    const script = `load contracts\ncontracts:deploy --mirror-address ${SOURCE_ADDR} --create2 ${SALT_1} > $addr`;
     const interp = createInterpreter(script, client);
     const actions = await interp.interpret();
 
@@ -573,7 +573,7 @@ describe("Contracts > commands > deploy --mirror-chain/--mirror-address", () => 
 
   it("mirror: throws when Etherscan has no creation record for the source address", async () => {
     const UNKNOWN = "0x000000000000000000000000000000000000bbbb";
-    const script = `load contracts\ncontracts:deploy --mirror-chain 1 --mirror-address ${UNKNOWN} => [$addr]`;
+    const script = `load contracts\ncontracts:deploy --mirror-chain 1 --mirror-address ${UNKNOWN} > $addr`;
     const interp = createInterpreter(script, client);
     let caught: Error | undefined;
     try {
@@ -590,7 +590,7 @@ describe("Contracts > commands > deploy --mirror-chain/--mirror-address", () => 
     etherscanCreationFixtures[SOURCE_ADDR_LOWER].contractAddress =
       "0x000000000000000000000000000000000000bbbb";
     const interp = createInterpreter(
-      `load contracts\ncontracts:deploy --mirror-chain 1 --mirror-address ${SOURCE_ADDR} => [$addr]`,
+      `load contracts\ncontracts:deploy --mirror-chain 1 --mirror-address ${SOURCE_ADDR} > $addr`,
       client,
     );
     const error = await interp.interpret().then(
@@ -612,7 +612,7 @@ describe("Contracts > commands > deploy --mirror-chain/--mirror-address", () => 
       // creationBytecode intentionally omitted (older Etherscan
       // snapshots don't include it).
     };
-    const script = `load contracts\ncontracts:deploy --mirror-chain 1 --mirror-address ${getAddress(NO_BYTECODE_LOWER as `0x${string}`)} => [$addr]`;
+    const script = `load contracts\ncontracts:deploy --mirror-chain 1 --mirror-address ${getAddress(NO_BYTECODE_LOWER as `0x${string}`)} > $addr`;
     const interp = createInterpreter(script, client);
     let caught: Error | undefined;
     try {
@@ -627,7 +627,7 @@ describe("Contracts > commands > deploy --mirror-chain/--mirror-address", () => 
   it("mirror: throws a clear error when VITE_ETHERSCAN_API_KEY is unset", async () => {
     delete process.env.VITE_ETHERSCAN_API_KEY;
     try {
-      const script = `load contracts\ncontracts:deploy --mirror-chain 1 --mirror-address ${SOURCE_ADDR} => [$addr]`;
+      const script = `load contracts\ncontracts:deploy --mirror-chain 1 --mirror-address ${SOURCE_ADDR} > $addr`;
       const interp = createInterpreter(script, client);
       let caught: Error | undefined;
       try {

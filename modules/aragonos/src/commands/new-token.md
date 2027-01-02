@@ -9,7 +9,7 @@ Supports runtime fields inside smart blocks. Use explicit `@helper!` expressions
 ## Syntax
 
 ```evml
-aragonos:new-token <name> <symbol> <controller> [decimals] [transferable] [=> [$token]]
+aragonos:new-token <name> <symbol> <controller> [decimals] [transferable] [> $token]
 ```
 
 ## Arguments
@@ -24,7 +24,7 @@ aragonos:new-token <name> <symbol> <controller> [decimals] [transferable] [=> [$
 
 ## Outputs
 
-Name them after the line with `=> [$name]`.
+Name them after the line with `> $name`.
 
 | Name | Type | Description |
 |------|------|-------------|
@@ -34,7 +34,7 @@ Name them after the line with `=> [$name]`.
 
 ```evml
 # Create a standard MiniMe token
-aragonos:new-token "My Token" "TKN" @me => [$token]
+aragonos:new-token "My Token" "TKN" @me > $token
 ```
 
 <!-- HAND-WRITTEN -->

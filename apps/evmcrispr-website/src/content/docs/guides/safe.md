@@ -517,7 +517,7 @@ load cow
 set $safe 0x1111111111111111111111111111111111111111
 
 safe:propose $safe --allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5 (
-  cow:twap 12000e18 @token(DAI) to @token(WETH) --parts 12 --every 3600 --price-protection 1 => [$order]
+  cow:twap 12000e18 @token(DAI) to @token(WETH) --parts 12 --every 3600 --price-protection 1 > $order
 ) --origin "Sell DAI for WETH over 12 hours"
 print $order
 ```
@@ -584,7 +584,7 @@ set $owner 0x5555555555555555555555555555555555555555
 
 sim:fork --as $owner (
   safe:execute $safe --allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5 (
-    cow:twap 12000e18 @token(DAI) to @token(WETH) --parts 12 --every 3600 --min 3e18 --offline true => [$order]
+    cow:twap 12000e18 @token(DAI) to @token(WETH) --parts 12 --every 3600 --min 3e18 --offline true > $order
   )
   print @cow:twapStatus($order)
 )

@@ -179,9 +179,9 @@ describe("a missing ! can be added", () => {
     );
     expect(loop.left).toEqual([]);
     const returned = await apply(
-      `batch !(\n  exec ${C} "f()(uint256)" -> [$r]\n  exec ${C} "g(uint256)" $r\n)`,
+      `batch !(\n  exec ${C} "f()(uint256)" > $r\n  exec ${C} "g(uint256)" $r\n)`,
     );
-    expect(returned.text).toContain("-> [$r!]\n");
+    expect(returned.text).toContain("> $r!\n");
     expect(returned.text).toContain('"g(uint256)" $r!');
     expect(returned.left).toEqual([]);
   });

@@ -86,7 +86,7 @@ const runner = (quote?: { sent: bigint; received: bigint; minimum?: bigint }) =>
 const compile = async (body: string) =>
   (
     await runner().interpret(
-      `load bridges\nbatch !(\nexec ${unknown} "seed() returns (uint256,address)" -> [$amount $recipient]\n${body}\n)`,
+      `load bridges\nbatch !(\nexec ${unknown} "seed() returns (uint256,address)" > $amount $recipient\n${body}\n)`,
     )
   )[0] as SmartBatchAction;
 describe("smart bridge source calls", () => {

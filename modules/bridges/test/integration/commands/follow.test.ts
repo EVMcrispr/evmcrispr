@@ -117,7 +117,7 @@ describe("Bridges > following a transfer", () => {
     let used = 0n;
     const { snapshots, value, done } = runOn(
       mainnet.id,
-      `${BRIDGE} --async true => [$transfer]
+      `${BRIDGE} --async true > $transfer
 set $before @bridges:status($transfer)
 wait for $transfer
 set $after @bridges:status($transfer)
@@ -199,7 +199,7 @@ bridges:claim $transfer`,
     const seen: string[] = [];
     const { value, done } = runOn(
       mainnet.id,
-      `${BRIDGE} => [$transfer]\nset $after @bridges:status($transfer)`,
+      `${BRIDGE} > $transfer\nset $after @bridges:status($transfer)`,
       {
         onDetail: (detail) => {
           seen.push(detail);

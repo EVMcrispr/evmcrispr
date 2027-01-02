@@ -279,7 +279,7 @@ describe("Cow > commands > sell > with wallet", () => {
       const { evm, actionCallback } = createRunner();
       await evm.interpret(
         `load cow
-cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17 => [$order $spent $received]
+cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17 > $order $spent $received
 set [$status [$sold $bought]] @cow:order($order)`,
         actionCallback,
       );
@@ -317,7 +317,7 @@ set [$status [$sold $bought]] @cow:order($order)`,
       expect(message).to.match(/expired/i);
       const captured = createRunner();
       await captured.evm.interpret(
-        `${order} =?!> Expired $expired`,
+        `${order} ?!> Expired $expired`,
         captured.actionCallback,
       );
       expect(
@@ -957,7 +957,7 @@ sim:fork --using anvil (
   swaps:wrap 200e18
   set $gno @balance(${GNO} @me)
   set $wxdai @balance(${WXDAI} @me)
-  cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17 => [$order $spent $received]
+  cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17 > $order $spent $received
   sim:expect @bool($spent == 100e18)
   sim:expect @bool($received == 5e17)
   sim:expect @bool(@balance(${GNO} @me) == @num($gno + 5e17))
@@ -1005,7 +1005,7 @@ sim:fork --using anvil (
   exec ${WXDAI} "transfer(address,uint256)" $safe 100e18
   set $gno @balance(${GNO} $safe)
   safe:execute $safe (
-    cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17 --async true => [$order]
+    cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17 --async true > $order
   )
   wait for $order
   sim:expect @bool(@balance(${GNO} $safe) == @num($gno + 5e17))
@@ -1037,11 +1037,11 @@ sim:fork --using anvil (
   safe:new @me --salt $salt
   exec ${WXDAI} "transfer(address,uint256)" $safe 300e18
   safe:execute $safe (
-    cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17 --async true => [$order]
+    cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17 --async true > $order
   )
   wait for $order
   safe:execute $safe (
-    cow:sell 200e18 ${WXDAI} to ${GNO} --min 5e17 --async true => [$order]
+    cow:sell 200e18 ${WXDAI} to ${GNO} --min 5e17 --async true > $order
   )
   wait for $order
   sim:expect @bool(@get(${WXDAI} "allowance(address,address)(uint256)" $safe ${VAULT_RELAYER}) == 0)
@@ -1059,7 +1059,7 @@ sim:fork --using anvil (
   sim:set-balance $safe 100e18
   set $gno @balance(${GNO} $safe)
   safe:execute $safe (
-    cow:sell 100e18 ${ZERO_ADDRESS} to ${GNO} --min 5e17 --async true => [$order]
+    cow:sell 100e18 ${ZERO_ADDRESS} to ${GNO} --min 5e17 --async true > $order
   )
   wait for $order
   sim:expect @bool(@balance(${GNO} $safe) == @num($gno + 5e17))
@@ -1090,8 +1090,8 @@ sim:fork --using anvil (
   const SELL = `cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17`;
   const BUY = `cow:buy 1e18 ${GNO} from ${WXDAI} --max 150e18`;
   /** Left open, for the script to say what becomes of them. */
-  const OPEN_SELL = `${SELL} --async true => [$order]`;
-  const OPEN_BUY = `${BUY} --async true => [$order]`;
+  const OPEN_SELL = `${SELL} --async true > $order`;
+  const OPEN_BUY = `${BUY} --async true > $order`;
   const failure = (run: Promise<unknown>) =>
     run.then(
       () => undefined,
@@ -1100,12 +1100,12 @@ sim:fork --using anvil (
 
   it("fills an order before the script goes on, and says what it gave", async () => {
     const { boxes } = await fork(
-      `${SELL} => [$order $spent $received]`,
+      `${SELL} > $order $spent $received`,
       "sim:expect @bool($spent == 100e18)",
       "sim:expect @bool($received == 5e17)",
       `sim:expect @bool(@balance(${GNO} @me) == @num($gno + 5e17))`,
     );
-    await fork(`${BUY} => [_ _ $bought]`, "sim:expect @bool($bought == 1e18)");
+    await fork(`${BUY} > _ _ $bought`, "sim:expect @bool($bought == 1e18)");
     const orders = boxes.filter((b) => b.title.startsWith("CoWSwap"));
     expect(orders).to.have.length(1);
     expect(orders.every((b) => b.state === "done")).to.be.true;
@@ -1135,7 +1135,7 @@ sim:fork --using anvil (
       OPEN_SELL,
       "sim:trigger $order fill --received 6e17",
       `sim:expect @bool(@balance(${GNO} @me) == @num($gno + 6e17))`,
-      "wait for $order => [$spent $received]",
+      "wait for $order > $spent $received",
       "wait for $order",
       "sim:expect @bool($received == 6e17)",
       "sim:expect @bool($spent == 100e18)",
@@ -1147,7 +1147,7 @@ sim:fork --using anvil (
     await fork(
       OPEN_BUY,
       "sim:trigger $order fill --spent 120e18",
-      "wait for $order => [$spent $received]",
+      "wait for $order > $spent $received",
       "sim:expect @bool($spent == 120e18)",
       "sim:expect @bool($received == 1e18)",
       `sim:expect @bool(@balance(${WXDAI} @me) == @num($wxdai - 120e18))`,
@@ -1178,13 +1178,13 @@ sim:fork --using anvil (
     await fork(
       OPEN_SELL,
       "sim:trigger $order expire",
-      "wait for $order => [$spent $received] =?!> Expired $expired",
+      "wait for $order > $spent $received ?!> Expired $expired",
       "sim:expect $expired",
       `sim:expect @bool(@balance(${WXDAI} @me) == $wxdai)`,
       // And by itself when the script lets it pass.
       OPEN_SELL,
       "wait 1h",
-      "wait for $order =!> Expired",
+      "wait for $order !> Expired",
       `sim:expect @bool(@balance(${GNO} @me) == $gno)`,
     );
   });
@@ -1196,9 +1196,9 @@ sim:fork --using anvil (
     ])
       await fork(
         `set $native @balance(${ZERO_ADDRESS} @me)`,
-        `cow:sell 1e18 ${ZERO_ADDRESS} to ${GNO} --min 5e17 --async true => [$order]`,
+        `cow:sell 1e18 ${ZERO_ADDRESS} to ${GNO} --min 5e17 --async true > $order`,
         `sim:trigger $order ${event}`,
-        `wait for $order =!> ${refusal}`,
+        `wait for $order !> ${refusal}`,
         // All but the gas.
         `sim:expect @bool(@balance(${ZERO_ADDRESS} @me) > @num($native - 1e17))`,
       );
@@ -1241,7 +1241,7 @@ sim:fork --using anvil (
 load cow
 sim:fork --using anvil --as ${CONTRACT_OWNER} (
   batch (
-    cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17 --async true => [$order]
+    cow:sell 100e18 ${WXDAI} to ${GNO} --min 5e17 --async true > $order
     sim:trigger $order fill
   )
 )`),

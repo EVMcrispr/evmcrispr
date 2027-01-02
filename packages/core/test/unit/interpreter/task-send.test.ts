@@ -41,7 +41,7 @@ describe("A task that sends", () => {
           { type: "rpc", method: "eth_chainId", params: [] },
         ],
       },
-      "stub:go $> $hash",
+      "stub:go -> $hash",
     );
     await expect(done).rejects.toThrow("captures require transaction actions");
     expect(sent).toEqual([]);

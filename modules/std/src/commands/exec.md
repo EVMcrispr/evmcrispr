@@ -46,7 +46,9 @@ sim:fork --using anvil --as 0x44fA8E6f47987339850636F88629646662444217 (
   sim:set-balance @me 1e18
   exec @token(DAI) "approve(address,uint256)" 0x64c007ba4ab6184753dc1e8e7263e8d06831c5f6 1200e18
 )
+```
 
+```evml
 # Capture events from the transaction
 load sim
 set $wxdai 0xe91d153e0b41518a2ce8dd3d7944fa863463a97d
@@ -64,7 +66,7 @@ exec 0xd0e81E3EE863318D0121501ff48C6C3e3Fd6cbc7 "addBatches(bytes32[],bytes)" [0
 
 ## Revert Captures
 
-Revert captures (`-!>` / `-?!>`) catch transaction reverts and decode the error data into variables. Three forms are available after the error name: nothing (assertion only), destructure (`[...]`), or a boolean variable (`$var`). A failure raised before the transaction is sent — an argument that will not encode, a read that reverts in an inline call — is a refusal of the line and is caught with `=!>` / `=?!>` instead; a revert capture lets it through untouched.
+Revert captures (`-!>` / `-?!>`) catch transaction reverts and decode the error data into variables. Three forms are available after the error name: nothing (assertion only), destructure (`[...]`), or a boolean variable (`$var`). A failure raised before the transaction is sent — an argument that will not encode, a read that reverts in an inline call — is a refusal of the line and is caught with `!>` / `?!>` instead; a revert capture lets it through untouched.
 
 ```evml
 set $c 0x44fA8E6f47987339850636F88629646662444217
@@ -94,7 +96,7 @@ exec $c "maybeRevert()" -?!> Unauthorized() $e  # $e = false if tx succeeds or w
 - `-?!>` captures the error if the tx reverts; silently continues if it succeeds
 - With a boolean variable (`$e`), `-?!>` sets `$e = false` on success or mismatched error; `-!>` always sets `$e = true` (throws otherwise)
 - Supported error types: custom named errors from the target's ABI, `Error(string)` (require/revert), `Panic(uint256)` (assert), and empty reverts
-- Use `=!>` / `=?!>` for a failure raised before the send; see [Captures](/language/captures/)
+- Use `!>` / `?!>` for a failure raised before the send; see [Captures](/language/captures/)
 
 ## Notes
 
@@ -105,7 +107,7 @@ exec $c "maybeRevert()" -?!> Unauthorized() $e  # $e = false if tx succeeds or w
   [`switch --as <address> ( … )`](switch.md), or simulate with
   `sim:fork --as <address>`. The `--from` option is deprecated.
 - Event captures (`->`) execute the transaction immediately and store decoded log values in variables
-- Revert captures (`-!>` / `-?!>`) catch and decode transaction reverts; refusal captures (`=!>` / `=?!>`) catch a failure raised before the send
+- Revert captures (`-!>` / `-?!>`) catch and decode transaction reverts; refusal captures (`!>` / `?!>`) catch a failure raised before the send
 
 ## See Also
 

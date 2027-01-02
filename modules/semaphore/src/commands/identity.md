@@ -11,12 +11,12 @@ Smart blocks: cannot be nested. This command performs an immediate wallet, RPC, 
 ## Syntax
 
 ```evml
-semaphore:identity [=> [$commitment]]
+semaphore:identity [> $commitment]
 ```
 
 ## Outputs
 
-Name them after the line with `=> [$name]`.
+Name them after the line with `> $name`.
 
 | Name | Type | Description |
 |------|------|-------------|
@@ -66,14 +66,14 @@ ends up in script text.
 load semaphore
 
 # One-time: derive your identity (the wallet signs a fixed message)
-semaphore:identity => [$me]
+semaphore:identity > $me
 
 # Group admin
-semaphore:create-group => [$group]
+semaphore:create-group > $group
 semaphore:add-member $me to $group
 
 # Anonymous signal: prove membership, nullified per scope
-semaphore:prove --group $group --message "approve proposal 42" --scope 42 => [$proof]
+semaphore:prove --group $group --message "approve proposal 42" --scope 42 > $proof
 semaphore:validate $proof for $group
 ```
 

@@ -118,9 +118,10 @@ hop       = "::" (method args | "!"? inline) lens?
 inline    = "{" method types types W (value W)* "}"
 lens      = "[" H (("$" | "_" | "..." | lens) H)* "]"
 
-capture   = "->" S (slots | event S slots)
-          | ("$*>" | "$>") S capVar
-          | ("=?!>" | "=!>" | "-?!>" | "-!>") S failure
+capture   = ">" (S (capVar | "_" | slots))+
+          | "->" S event S slots
+          | ("->" | "-*>" | "$>" | "$*>") S capVar
+          | ("?!>" | "!>" | "-?!>" | "-!>") S failure
 event     = (emitter ":")? method types? ("#" digit+)?
 emitter   = filterVar | address | helper | symbol
 failure   = slots | capVar | method types? (S (slots | capVar))?
@@ -144,9 +145,11 @@ Apply the following recognition rules in order.
 
 1. In a command, look ahead for a space-delimited capture arrow **before**
    reading another argument. Once capture parsing starts, allow only more
-   captures, a trailing comment or line end. `-> [` introduces a return
-   pattern. Only one return pattern may appear. Other arrows may repeat
-   syntactically. See [capture validation](execution.md#6-captures).
+   captures, a trailing comment or line end. `>` introduces the
+   names of what the command gives, and may appear once. The others may
+   repeat syntactically. `-> $x` is a transaction hash and `-> $x:E` an
+   event with its emitter. A `>` after `assert` is an error: a comparison
+   goes in its brackets. See [capture validation](execution.md#6-captures).
 2. At a command argument, recognize `--` as an option introducer. Each
    option consumes one non-block value. Blocks are positional command
    arguments only. There is no global infix expression parser.
@@ -230,7 +233,7 @@ and the following fields. Optional fields are absent unless specified.
 | Node | Payload |
 | --- | --- |
 | `Program`, `BlockExpression` | Ordered `body` of commands. A smart block adds `smart: true` |
-| `CommandExpression` | Optional `module`, `name`, `args`, `opts`, optional `returnCapture` slots and nonempty `eventCaptures`, `errorCaptures`, `txCaptures` lists |
+| `CommandExpression` | Optional `module`, `name`, `args`, `opts`, optional `outputCapture` slots and nonempty `eventCaptures`, `errorCaptures`, `txCaptures` lists |
 | `CommandOpt`, `NamedArg` | `name` and `value` node |
 | `HelperFunctionExpression` | Optional `module`, `name` without `@`, `args`, optional `rename` without `@` |
 | `CallExpression` | `target` node, `method`, `args`, optional `bang: true`, inline `inputTypes` and `outputTypes` including parentheses, optional `returnDestructure` lens |
@@ -240,7 +243,7 @@ and the following fields. Optional fields are absent unless specified.
 | `StringLiteral`, `AddressLiteral`, `BytesLiteral`, `Bareword`, `VariableIdentifier` | String `value`. Variables retain `$`. Heredocs add `heredoc` with the tag |
 | `EventCapture` | `eventName`, `captures`, optional `eventParams` list, `contractFilter` node, `occurrence` |
 | `ErrorCapture` | `timing` (`refusal` or `revert`), `optional` boolean, `captures` (default empty), optional `errorName`, `errorParams` list, `boolVar` |
-| `TxCapture` | `variable`, `all` boolean |
+| `TxCapture` | `variable`, `all` boolean, `older` when written `$>` or `$*>` |
 
 Slots are nested lists with `null` for holes. Pattern names retain `$`.
 Capture names omit `$`, including flags and transaction variables. A lens

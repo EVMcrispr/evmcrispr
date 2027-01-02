@@ -40,7 +40,9 @@ load vault
 
 switch mainnet
 vault:deposit 1000e6 into 0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB
+```
 
+```evml
 # Import the command to drop the vault: prefix
 load vault [deposit]
 

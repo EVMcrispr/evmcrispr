@@ -11,7 +11,7 @@ Supports runtime fields inside smart blocks. Use explicit `@helper!` expressions
 ## Syntax
 
 ```evml
-bridges:bridge <amount> <token> <to> <destChain> [=> [$transfer]]
+bridges:bridge <amount> <token> <to> <destChain> [> $transfer]
 ```
 
 ## Arguments
@@ -36,7 +36,7 @@ bridges:bridge <amount> <token> <to> <destChain> [=> [$transfer]]
 
 ## Outputs
 
-Name them after the line with `=> [$name]`.
+Name them after the line with `> $name`.
 
 | Name | Type | Description |
 |------|------|-------------|
@@ -50,13 +50,17 @@ load bridges
 
 switch mainnet
 bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using CCTPv2
+```
 
+```evml
 # Bridge 1000 DAI to Optimism, paying out to someone else
 load bridges
 
 switch mainnet
 bridges:bridge 1000e18 0x6B175474E89094C44Da98b954EedeAC495271d0F to optimism --receiver 0x59c2de8db2d1516bd9354ca31a58fea25eb37ba9
+```
 
+```evml
 # Move 1 ETH to Optimism through the canonical bridge
 load bridges
 
@@ -89,14 +93,14 @@ The next line of the script runs once the transfer arrived, or once it can be cl
 - An atomic block (`batch`, a Safe's block, a proposal, `connect`), which sends nothing until it is over.
 - A canonical withdrawal to Ethereum, which takes days.
 
-To act on a transfer from the script that sends it, name it with `=> [$transfer]`: [@bridges:status](../helpers/status.md) and [bridges:claim](./claim.md) take it. Where a text is asked for it is its transaction hash. To send several at once and go on when all are there:
+To act on a transfer from the script that sends it, name it with `> $transfer`: [@bridges:status](../helpers/status.md) and [bridges:claim](./claim.md) take it. Where a text is asked for it is its transaction hash. To send several at once and go on when all are there:
 
 ```evml
 load bridges
 
 switch mainnet
-bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using Across --async true => [$a]
-bridges:bridge 50e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to optimism --using Across --async true => [$b]
+bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using Across --async true > $a
+bridges:bridge 50e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to optimism --using Across --async true > $b
 wait for $a $b
 ```
 
@@ -104,7 +108,6 @@ To look at it later, the transfer id is the **source-chain transaction hash**:
 
 ```evml
 load bridges
-load std
 
 set $transferId 0x1234567890123456789012345678901234567890123456789012345678901234
 print @bridges:status($transferId)
@@ -124,7 +127,7 @@ load sim
 
 switch mainnet
 sim:fork --using anvil (
-  bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using CCTPv2 => [$transfer]
+  bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using CCTPv2 > $transfer
   switch base
   sim:set-balance @me 1e18
   bridges:claim $transfer

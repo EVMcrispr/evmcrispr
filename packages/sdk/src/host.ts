@@ -159,6 +159,7 @@ export {
   findDeclaredError,
   MAX_CAUSE_DEPTH,
 } from "./utils/declaredErrors";
+export { givesNothing } from "./utils/defineCommand";
 export { facesDifferMessage, noPlainFormMessage } from "./utils/defineHelper";
 export {
   type BatchCall,

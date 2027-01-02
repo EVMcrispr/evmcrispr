@@ -15,7 +15,7 @@ export default defineCommand({
     {
       name: "task",
       type: "task",
-      description: "The task, as its command gave it with => [$name]",
+      description: "The task, as its command gave it with > $name",
     },
     {
       name: "event",

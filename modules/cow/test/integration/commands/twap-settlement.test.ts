@@ -68,7 +68,7 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
   let firstFillTx: Hex;
   const total = 12n * 10n ** 18n;
   const refArg = () => ref.orderHash;
-  const twapLine = `cow:twap ${total} ${WXDAI} to ${GNO} --parts 3 --every 60 --min 6 --offline true => [$order]`;
+  const twapLine = `cow:twap ${total} ${WXDAI} to ${GNO} --parts 3 --every 60 --min 6 --offline true > $order`;
   /** The body run from the Safe. */
   const fromSafe = (body: string) =>
     `load safe\nsafe:execute ${safe} --allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5 (\n${body}\n)`;
@@ -237,7 +237,7 @@ describe("TWAP > actual CoW settlement on a Gnosis fork", () => {
     const saved = await client.request({ method: "evm_snapshot" as any });
     try {
       const interpreter = await run(
-        fromSafe(`${twapLine.replace(" =>", " --window 15 =>")}`),
+        fromSafe(`${twapLine.replace(" >", " --window 15 >")}`),
       );
       const order = await findReference(
         client,

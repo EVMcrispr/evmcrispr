@@ -11,7 +11,7 @@ Smart blocks: cannot be nested. This command opens a separate atomic execution c
 ## Syntax
 
 ```evml
-governor:propose <governor> <description> <actions> [=> [$proposal]]
+governor:propose <governor> <description> <actions> [> $proposal]
 ```
 
 ## Arguments
@@ -24,7 +24,7 @@ governor:propose <governor> <description> <actions> [=> [$proposal]]
 
 ## Outputs
 
-Name them after the line with `=> [$name]`.
+Name them after the line with `> $name`.
 
 | Name | Type | Description |
 |------|------|-------------|
@@ -45,7 +45,7 @@ set $token 0xC18360217D8F7Ab5e7c516566761Ea12Ce7F9D72
 governor:propose $governor "Fund the grants program" (
   exec $token transfer(address,uint256) 0x4F2083f5fBede34C2714aFfb3105539775f7FE64 100e18
   acl:grant MINTER_ROLE on $token to 0x4F2083f5fBede34C2714aFfb3105539775f7FE64
-) => [$proposalId]
+) > $proposalId
 ```
 
 ## Notes

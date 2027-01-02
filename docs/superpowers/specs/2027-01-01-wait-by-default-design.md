@@ -12,12 +12,12 @@ and then wait until their task ends well, in a run and in a simulation alike.
 bridges:bridge 100e6 $usdc to base --using Across
 switch base
 
-cow:sell 1e18 $weth to $usdc => [$order $spent $received]
-cow:sell 1e18 $weth to $usdc =!> Expired
+cow:sell 1e18 $weth to $usdc > $order $spent $received
+cow:sell 1e18 $weth to $usdc !> Expired
 
-bridges:bridge 100e6 $usdc to base --using Across --async true => [$a]
-cow:sell 1e18 $weth to $usdc --async true => [$order]
-wait for $a $order => [_ [$spent $received]]
+bridges:bridge 100e6 $usdc to base --using Across --async true > $a
+cow:sell 1e18 $weth to $usdc --async true > $order
+wait for $a $order > _ [$spent $received]
 ```
 
 - A transfer that has to be claimed is done once it can be: `bridges:claim` is a
@@ -25,7 +25,7 @@ wait for $a $order => [_ [$spent $received]]
 - The names keep their place: the task, then what it gave. With `--async true`
   only the task can be named, and the line is refused before anything is sent
   when it names more. So it is when the script is only prepared.
-- A task that fails is the line's failure, and `=!>` captures its refusal.
+- A task that fails is the line's failure, and `!>` captures its refusal.
 - With `--async true` the line cannot capture how its task ends: `wait for` does.
   A line that requires such a refusal cannot be prepared without running it.
 - What the script reads after the line is of a block after the wait.

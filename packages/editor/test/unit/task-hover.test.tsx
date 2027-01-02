@@ -3,7 +3,7 @@ import type { Entry } from "@evmcrispr/sdk/host";
 import { renderToStaticMarkup } from "react-dom/server";
 import { type ShownRun, TaskHover, tasksAt } from "../../src/console/TaskHover";
 
-const script = "load cow\ncow:sell 1 a for b => [$order]\nwait for $order";
+const script = "load cow\ncow:sell 1 a for b > $order\nwait for $order";
 const box = (id: string, line: number, more: Partial<Entry> = {}): Entry => ({
   id,
   title: `Sell ${id}`,

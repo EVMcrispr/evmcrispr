@@ -117,8 +117,8 @@ vault:request-deposit 1000e6 into ${CENTRIFUGE_JTRSY_VAULT} --allowance keep`,
 load contracts
 sim:fork --using anvil (
   sim:set-balance @me 20000e18
-  contracts:deploy ${MOCK_SHARE_BYTECODE} => [$share]
-  contracts:deploy ${MOCK_ERC7540_BYTECODE} --constructor constructor(address,address) --constructor-args [${WXDAI} $share] => [$vault]
+  contracts:deploy ${MOCK_SHARE_BYTECODE} > $share
+  contracts:deploy ${MOCK_ERC7540_BYTECODE} --constructor constructor(address,address) --constructor-args [${WXDAI} $share] > $vault
   exec ${WXDAI} deposit() --value 10000e18
   vault:request-deposit 5000e18 into $vault
   sim:expect @bool(@vault:pendingDeposit($vault) == 5000e18)

@@ -11,7 +11,7 @@ Smart blocks: cannot be nested. Signed off-chain intent orders cannot execute wi
 ## Syntax
 
 ```evml
-cow:sell <amount> <tokenIn> <to> <tokenOut> [=> [$order $spent $received]]
+cow:sell <amount> <tokenIn> <to> <tokenOut> [> $order $spent $received]
 ```
 
 ## Arguments
@@ -36,7 +36,7 @@ cow:sell <amount> <tokenIn> <to> <tokenOut> [=> [$order $spent $received]]
 
 ## Outputs
 
-Name them after the line with `=> [$name]`.
+Name them after the line with `> $name`.
 
 | Name | Type | Description |
 |------|------|-------------|
@@ -46,7 +46,7 @@ Name them after the line with `=> [$name]`.
 
 ## Errors
 
-Failures this command declares. Capture them by name with the refusal arrows `=?!>` or `=!>` — see [Refusal captures](/language/captures/#refusal-captures).
+Failures this command declares. Capture them by name with the refusal arrows `?!>` or `!>` — see [Refusal captures](/language/captures/#refusal-captures).
 
 | Error | Description |
 |-------|-------------|
@@ -116,16 +116,16 @@ currency).
 ## Waiting for it
 
 The next line of the script runs once the order is filled, so it has what
-the order bought. `=> [$order $spent $received]` names the order and what it
+the order bought. `> $order $spent $received` names the order and what it
 traded. An order that expires or is cancelled stops the script, unless the
-line captures it: `=!> Expired`, `=?!> Cancelled $cancelled`.
+line captures it: `!> Expired`, `?!> Cancelled $cancelled`.
 
 `--async true` goes on once the order is placed. `wait for $order` waits
 for it later, and gives `[$spent $received]`. It is needed for an order that
 is valid for more than an hour, which a contract's is without `--deadline`,
 and inside a block that is sent as one transaction.
 
-A simulation fills the order, so there a line that requires `=!> Expired`
+A simulation fills the order, so there a line that requires `!> Expired`
 fails. To simulate an expiry, use `--async true` and `sim:trigger $order expire`.
 
 ## The order's box
@@ -153,9 +153,9 @@ stays open until the script makes something of it:
 load sim
 load cow
 sim:fork --on gnosis (
-  cow:sell 100e18 @token(WXDAI) to @token(GNO) --min 0.5e18 --async true => [$order]
+  cow:sell 100e18 @token(WXDAI) to @token(GNO) --min 0.5e18 --async true > $order
   sim:trigger $order fill --received 0.6e18
-  wait for $order => [$spent $received]
+  wait for $order > $spent $received
   print $spent $received
 )
 ```

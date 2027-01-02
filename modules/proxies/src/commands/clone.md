@@ -11,7 +11,7 @@ Smart blocks: build-time inputs only. Implementation, factory and salt determine
 ## Syntax
 
 ```evml
-proxies:clone <implementation> [=> [$clone]]
+proxies:clone <implementation> [> $clone]
 ```
 
 ## Arguments
@@ -30,7 +30,7 @@ proxies:clone <implementation> [=> [$clone]]
 
 ## Outputs
 
-Name them after the line with `=> [$name]`.
+Name them after the line with `> $name`.
 
 | Name | Type | Description |
 |------|------|-------------|
@@ -46,11 +46,11 @@ load proxies
 set $vestingImplementation 0xf8D1677c8a0c961938bf2f9aDc3F3CFDA759A9d9
 
 # Plain CREATE clone
-proxies:clone $vestingImplementation => [$vesting]
+proxies:clone $vestingImplementation > $vesting
 exec $vesting initialize(address,uint64) @me 1767225600
 
 # Deterministic CREATE2 clone (batchable, predictable address)
-proxies:clone $vestingImplementation --salt 0x0000000000000000000000000000000000000000000000000000000000000001 => [$vesting]
+proxies:clone $vestingImplementation --salt 0x0000000000000000000000000000000000000000000000000000000000000001 > $vesting
 ```
 
 ## Notes

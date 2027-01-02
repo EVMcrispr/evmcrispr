@@ -69,13 +69,13 @@ describe("a read that the projected state cannot answer", () => {
   it("cannot be captured as a refusal of the line", async () => {
     const error = await failure(
       projecting()
-        .script(SCRIPT.replace("stub:decorated", "stub:refusing =?!> $refused"))
+        .script(SCRIPT.replace("stub:decorated", "stub:refusing ?!> $refused"))
         .interpret({ onAction: async () => ({ status: "success" }) }),
     );
     expect(failureDiagnostic(error)?.reason).toBe("missing-capability");
   });
 
-  for (const capture of ["=?!> $r", "=!> $r"])
+  for (const capture of ["?!> $r", "!> $r"])
     it(`cannot be captured with ${capture} when the command itself raises it`, async () => {
       const sent: Action[] = [];
       const error = await failure(

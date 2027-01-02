@@ -97,7 +97,7 @@ const twap = (
     limit = `--min-price ${PRICE}`,
   } = {},
 ) =>
-  `  cow:twap ${amount} ${token} to ${GNO} --parts 3 --every 3600 ${limit} --offline true => [${name}]`;
+  `  cow:twap ${amount} ${token} to ${GNO} --parts 3 --every 3600 ${limit} --offline true > ${name}`;
 
 /** The orders a transaction registered. */
 const registered = (receipt: TransactionReceipt) =>
@@ -199,7 +199,7 @@ describe("Cow > cow:twap max in a smart block", () => {
     const safe = await newSafe(6n * ONE);
     const ran = await run(`safe:propose-offline ${safe} !(
 ${twap()}
-) => [$proposal]
+) > $proposal
 exec ${WXDAI} "transfer(address,uint256)" ${safe} 3e18
 safe:execute ${safe} $proposal --allow-fallback-handler-to ${COW_FALLBACK}`);
     const [order] = registered(ran.receipts.at(-1)!);
@@ -281,7 +281,7 @@ safe:execute ${safe} $proposal --allow-fallback-handler-to ${COW_FALLBACK}`);
     const other = await newSafe(9n * ONE);
     await run(`${block(safe, twap())}\n${block(other, twap())}`, true);
     await run(
-      `safe:propose-offline ${safe} !(\n${twap()}\n) => [_]\n${block(safe, twap())}`,
+      `safe:propose-offline ${safe} !(\n${twap()}\n) > _\n${block(safe, twap())}`,
       true,
     );
   }, 60000);

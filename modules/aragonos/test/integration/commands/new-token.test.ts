@@ -9,7 +9,7 @@ describeCommand("new-token", {
   docCases: [
     {
       description: "Create a standard MiniMe token",
-      code: `aragonos:new-token "My Token" "TKN" @me => [$token]`,
+      code: `aragonos:new-token "My Token" "TKN" @me > $token`,
     },
   ],
 });
@@ -59,7 +59,7 @@ describe("AragonOS > commands > new-token <name> <symbol> <controller> [decimals
 
   it("should return a correct new token action", async () => {
     const interpreter = await createAragonScriptInterpreter([
-      `new-token "my-token" MT @nextApp => [$token]`,
+      `new-token "my-token" MT @nextApp > $token`,
     ]);
 
     const actions = await interpreter.interpret();
@@ -105,7 +105,7 @@ describe("AragonOS > commands > new-token <name> <symbol> <controller> [decimals
         load aragonos [connect new-token @nextApp]
 
         aragonos:connect ${DAO2.kernel} (
-          new-token "my-token" MT @nextApp => [$token]
+          new-token "my-token" MT @nextApp > $token
         )
       `,
       client,
@@ -154,7 +154,7 @@ describe("AragonOS > commands > new-token <name> <symbol> <controller> [decimals
     const interpreter = createInterpreter(
       `
         load aragonos
-        aragonos:new-token "my-token" MT ${controllerAddr} => [$token]
+        aragonos:new-token "my-token" MT ${controllerAddr} > $token
       `,
       client,
     );
@@ -193,11 +193,11 @@ describe("AragonOS > commands > new-token <name> <symbol> <controller> [decimals
   });
 
   for (const [label, command] of [
-    ["creation", 'aragonos:new-token "invalid" BAD @me 256 => [$bad]'],
+    ["creation", 'aragonos:new-token "invalid" BAD @me 256 > $bad'],
     [
       "batch",
       `batch (
-      aragonos:new-token "valid" BAD @me => [$bad]
+      aragonos:new-token "valid" BAD @me > $bad
       send @me --value 1 --nonce 0
     )`,
     ],
@@ -205,8 +205,8 @@ describe("AragonOS > commands > new-token <name> <symbol> <controller> [decimals
     it(`a refused ${label} neither binds a token nor consumes the factory nonce`, async () => {
       const interpreter = createInterpreter(
         `load aragonos
-${command} =?!> $refused
-aragonos:new-token "valid" GOOD @me 18 => [$good]`,
+${command} ?!> $refused
+aragonos:new-token "valid" GOOD @me 18 > $good`,
         client,
       );
       const actions = await interpreter.interpret();
@@ -233,8 +233,8 @@ aragonos:new-token "valid" GOOD @me 18 => [$good]`,
     it(`reserves only created tokens after a captured revert of step ${failedStep + 1}`, async () => {
       const interpreter = createInterpreter(
         `load aragonos
-aragonos:new-token "first" FIRST @me => [$first] -?!> $failed
-aragonos:new-token "second" SECOND @me => [$second]`,
+aragonos:new-token "first" FIRST @me > $first -?!> $failed
+aragonos:new-token "second" SECOND @me > $second`,
         client,
       );
       const sent: TransactionAction[] = [];
@@ -264,7 +264,7 @@ aragonos:new-token "second" SECOND @me => [$second]`,
   it("should fail when passing an invalid token decimals value", async () => {
     const invalidDecimals = "invalidDecimals";
     const interpreter = createAragonScriptInterpreter([
-      `new-token "a new token" ANT @nextApp ${invalidDecimals} => [$token]`,
+      `new-token "a new token" ANT @nextApp ${invalidDecimals} > $token`,
     ]);
     const c = findAragonOSCommandNode(interpreter.ast, "new-token")!;
     const error = new CommandError(
@@ -278,7 +278,7 @@ aragonos:new-token "second" SECOND @me => [$second]`,
   it("should fail when passing an invalid controller", async () => {
     const invalidController = "false";
     const interpreter = createAragonScriptInterpreter([
-      `new-token "a new token" ANT ${invalidController} => [$token]`,
+      `new-token "a new token" ANT ${invalidController} > $token`,
     ]);
     const c = findAragonOSCommandNode(interpreter.ast, "new-token")!;
     const error = new CommandError(
@@ -292,7 +292,7 @@ aragonos:new-token "second" SECOND @me => [$second]`,
   it("should fail when passing an invalid transferable flag", async () => {
     const invalidTransferable = "an-invalid-value";
     const interpreter = createAragonScriptInterpreter([
-      `new-token "a new token" ANT @nextApp 18 ${invalidTransferable} => [$token]`,
+      `new-token "a new token" ANT @nextApp 18 ${invalidTransferable} > $token`,
     ]);
     const c = findAragonOSCommandNode(interpreter.ast, "new-token")!;
     const error = new CommandError(

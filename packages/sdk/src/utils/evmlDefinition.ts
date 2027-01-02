@@ -12,7 +12,7 @@ import type {
 import { buildArgsLengthErrorMsg } from "./args";
 import { computeCommandArity } from "./arity";
 import { checkBatchRead } from "./batchRead";
-import { checkOutputs } from "./defineCommand";
+import { checkOutputs, givesNothing } from "./defineCommand";
 import { ofDefinition } from "./ofDefinition";
 import type { ArgDef, OptDef } from "./schema";
 
@@ -110,9 +110,7 @@ export function evmlCommand({
       const before = steps.length;
       const { returnCapture, ...call } = c;
       if (returnCapture && !smart)
-        throw new ErrorException(
-          "-> [...] return capture is only valid inside a smart batch",
-        );
+        throw new ErrorException(givesNothing(`${module.name}:${c.name}`));
       const actions = await runAs(
         definition(module),
         module,

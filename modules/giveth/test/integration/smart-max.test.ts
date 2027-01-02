@@ -161,7 +161,7 @@ sim:fork --using revm --on ${chain} (
   )
   safe:propose-offline $safe --nonce 2 !(
     giveth:lock max 26
-  ) => [$proposal]
+  ) > $proposal
   safe:execute $safe (
     giveth:stake 100e18
   )

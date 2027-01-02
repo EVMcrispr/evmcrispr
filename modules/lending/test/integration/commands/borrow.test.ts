@@ -28,7 +28,7 @@ sim:fork --using revm --on mainnet (
   lending:supply 1e18 $weth --using CompoundV3
   set $before @get($comet "balanceOf(address)(uint256)" @me)
   sim:expect @bool($before > 0)
-  lending:borrow ${maxUint256} $weth --using CompoundV3 =?!> $refused
+  lending:borrow ${maxUint256} $weth --using CompoundV3 ?!> $refused
   sim:expect @bool(@get($comet "balanceOf(address)(uint256)" @me) == $before)
   sim:expect $refused
 )`,

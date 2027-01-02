@@ -108,10 +108,14 @@ export class ModuleSchemaProvider {
   }
 
   /** The return type `moduleName` declares for helper `name`. Left out for a
-   *  module written in EVML: nothing checks what its `def`s return. */
+   *  module written in EVML, as nothing checks what its `def`s return, and
+   *  for a `!` form that answers something else than the plain one, whose
+   *  type is the one declared. */
   helperReturnType(moduleName: string, name: string): unknown {
     const mod = this.#modules.get(moduleName);
-    return mod?.synthetic ? undefined : mod?.helperReturnTypes?.[name];
+    return mod?.synthetic || mod?.helperFacesDiffer?.[name]
+      ? undefined
+      : mod?.helperReturnTypes?.[name];
   }
 
   /** Declared config variables of `moduleName` (empty when none/unknown). */

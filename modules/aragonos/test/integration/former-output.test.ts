@@ -29,7 +29,7 @@ describe("AragonOS > the name of an output as first argument", () => {
   ])
     it(`${command} still takes it`, async () => {
       expect(await run(`aragonos:${command} $made ${rest}`)).toEqual(
-        await run(`aragonos:${command} ${rest} => [$made]`),
+        await run(`aragonos:${command} ${rest} > $made`),
       );
     });
 });

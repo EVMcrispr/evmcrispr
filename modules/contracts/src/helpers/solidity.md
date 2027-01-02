@@ -41,11 +41,11 @@ contract Counter {
   function inc() public { n++; }
 }
 SOL
-contracts:deploy @contracts:solidity($src) => [$counter]
+contracts:deploy @contracts:solidity($src) > $counter
 
 # Compile a contract hosted at a URL with custom compiler options
 set $url 'https://sources.example.com/Counter.sol'
-contracts:deploy @contracts:solidity($url runs:1000 via-ir:true) => [$counter]
+contracts:deploy @contracts:solidity($url runs:1000 via-ir:true) > $counter
 
 # Take the pieces of the compilation
 set $url 'https://sources.example.com/Counter.sol'
@@ -99,7 +99,7 @@ Destructure it when you need a piece, with `_` for the ones you don't: `set [$by
 load contracts
 set $url 'https://raw.githubusercontent.com/me/repo/main/Token.sol'
 set $build @contracts:solidity($url runs:1000)
-contracts:deploy $build => [$token]
+contracts:deploy $build > $token
 contracts:verify $token --source $build
 ```
 

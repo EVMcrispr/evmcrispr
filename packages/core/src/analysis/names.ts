@@ -469,7 +469,7 @@ export class NameChecker {
         { marked: !!c.returnLive?.includes(name), live: true },
         place,
         true,
-        "->",
+        " > ",
       );
 
     if (isLoop) return this.#loop(c, place);

@@ -11,7 +11,7 @@ Smart blocks: build-time inputs only. Only `max` is decided when the block runs:
 ## Syntax
 
 ```evml
-cow:twap <amount> <tokenIn> <to> <tokenOut> [=> [$order]]
+cow:twap <amount> <tokenIn> <to> <tokenOut> [> $order]
 ```
 
 ## Arguments
@@ -42,7 +42,7 @@ cow:twap <amount> <tokenIn> <to> <tokenOut> [=> [$order]]
 
 ## Outputs
 
-Name them after the line with `=> [$name]`.
+Name them after the line with `> $name`.
 
 | Name | Type | Description |
 |------|------|-------------|
@@ -50,7 +50,7 @@ Name them after the line with `=> [$name]`.
 
 ## Errors
 
-Failures this command declares. Capture them by name with the refusal arrows `=?!>` or `=!>` — see [Refusal captures](/language/captures/#refusal-captures).
+Failures this command declares. Capture them by name with the refusal arrows `?!>` or `!>` — see [Refusal captures](/language/captures/#refusal-captures).
 
 | Error | Description |
 |-------|-------------|
@@ -85,7 +85,7 @@ set $safe 0x1111111111111111111111111111111111111111
 # Sell 12 WXDAI of the Safe in three hourly parts; each filled part buys at
 # least 0.01 GNO.
 safe:execute $safe --allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5 (
-  cow:twap 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --min 3e16 => [$order]
+  cow:twap 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --min 3e16 > $order
 )
 
 print @cow:twapStatus($order)
@@ -109,7 +109,7 @@ safe:new @me --salt $salt
 exec @token(WXDAI) "transfer(address,uint256)" $safe 12e18
 
 safe:execute $safe --allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5 (
-  cow:twap 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --min 3e16 => [$order]
+  cow:twap 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --min 3e16 > $order
 )
 ```
 
@@ -163,7 +163,7 @@ load safe
 load cow
 set $safe 0x1111111111111111111111111111111111111111
 safe:execute $safe --allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5 !(
-  cow:twap max @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --min-price 3e15 --offline true => [$order!]
+  cow:twap max @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --min-price 3e15 --offline true > $order!
   assert [0xfdaFc9d1902f4e0b84f65F49f244b32b31013b74::!{singleOrders(address,bytes32)(bool) $safe $order!} == true]
 )
 ```
@@ -175,7 +175,7 @@ transaction reverts when there is not one base unit for each part.
 - **Only `--min-price` can protect it.** A total minimum would ask for a worse
   price the more the Safe holds, and no quote is for an amount that is not
   known yet. So it requires `--offline true`, and nothing is checked with CoW.
-- **The hash is live:** it is named `=> [$order!]`, for the lines after it in
+- **The hash is live:** it is named `> $order!`, for the lines after it in
   the block. Once the transaction is mined the order's box says it, read from
   its registration, for `@cow:twapStatus` and `cow:twap-cancel`.
 - **It is the last order of its token until its transaction is mined.** An
@@ -204,7 +204,7 @@ set $tokens @token:holdings($safe)
 
 safe:execute $safe (
   loop $token of $tokens (
-    cow:twap max $token to $usdc --parts 4 --every 1800 --price-protection 1 => [$order] =?!> SameToken =?!> BelowMinimum =?!> NoBalance =?!> Unfunded =?!> NoQuote
+    cow:twap max $token to $usdc --parts 4 --every 1800 --price-protection 1 > $order ?!> SameToken ?!> BelowMinimum ?!> NoBalance ?!> Unfunded ?!> NoQuote
   )
 )
 ```
@@ -215,7 +215,7 @@ A refusal carries its fields, so a script can read the limit it missed:
 load safe
 load cow
 safe:execute 0x1111111111111111111111111111111111111111 (
-  cow:twap 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --price-protection 1 => [$order] =?!> BelowMinimum [$minimum]
+  cow:twap 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --price-protection 1 > $order ?!> BelowMinimum [$minimum]
 )
 ```
 
@@ -240,13 +240,13 @@ declines to quote a token or an order — `NoLiquidity`, `InsufficientLiquidity`
 An unknown code, a server error, a timeout, a malformed response, an
 unavailable valuation, a temporarily suspended token and a quote that does not
 verify or does not match the requested order are **not** declared: they stop
-the script even under a `=?!> NoQuote` capture.
+the script even under a `?!> NoQuote` capture.
 
 ```evml
 load safe
 load cow
 safe:execute 0x1111111111111111111111111111111111111111 (
-  cow:twap 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --price-protection 0.50 => [$order]
+  cow:twap 12e18 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --price-protection 0.50 > $order
 )
 ```
 
@@ -271,7 +271,7 @@ separate matter, most of all on Ethereum, where gas can outweigh it.
 load safe
 load cow
 safe:execute 0x1111111111111111111111111111111111111111 (
-  cow:twap 3e17 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --price-protection 1 --allow-small-parts true => [$order]
+  cow:twap 3e17 @token(WXDAI) to @token(GNO) --parts 3 --every 3600 --price-protection 1 --allow-small-parts true > $order
 )
 ```
 
@@ -293,7 +293,7 @@ sim:fork --using anvil (
   safe:new @me --salt 1
   send $safe --value 12e18
   safe:execute $safe --allow-fallback-handler-to 0x2f55e8b20D0B9FEFA187AA7d00B6Cbe563605bF5 (
-    cow:twap 12e18 @token(XDAI) to @token(GNO) --parts 3 --every 3600 --min 3e16 --offline true => [$order]
+    cow:twap 12e18 @token(XDAI) to @token(GNO) --parts 3 --every 3600 --min 3e16 --offline true > $order
   )
 )
 ```

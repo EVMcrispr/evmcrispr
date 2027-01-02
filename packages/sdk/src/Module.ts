@@ -82,6 +82,7 @@ export abstract class Module {
   readonly helperSwitchesChain: Record<string, boolean>;
   /** On-chain faces that check the number of their arguments themselves. */
   readonly helperCountsOwnArgs: Record<string, boolean>;
+  readonly helperFacesDiffer: Record<string, boolean>;
   /** The `def @name!` of a module defined in EVML, by `name!`. */
   readonly onchainDefs: ReadonlyMap<string, DefValue> = new Map();
 
@@ -108,6 +109,7 @@ export abstract class Module {
     this.helperBatchable = names(data.helperBatchable);
     this.helperSwitchesChain = names(data.helperSwitchesChain);
     this.helperCountsOwnArgs = names(data.helperCountsOwnArgs);
+    this.helperFacesDiffer = names(data.helperFacesDiffer);
   }
 
   // --- Convenience accessors delegating to context ---
@@ -153,6 +155,7 @@ export abstract class Module {
       helperBatchable: this.helperBatchable,
       helperSwitchesChain: this.helperSwitchesChain,
       helperCountsOwnArgs: this.helperCountsOwnArgs,
+      helperFacesDiffer: this.helperFacesDiffer,
     };
   }
 

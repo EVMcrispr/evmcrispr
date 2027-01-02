@@ -38,7 +38,7 @@ for (const [mod, script, reason] of [
   ["aragonosx", "aragonosx:connect $b (\nprint hello\n)", /string or address/],
   [
     "safe",
-    'safe:propose-offline @me "0xabc" --nonce 1 => [$p]',
+    'safe:propose-offline @me "0xabc" --nonce 1 > $p',
     /messages have no nonce/,
   ],
   ["ens", 'ens:renew "0xabc" 1y', /0xabc.eth cannot be renewed/],
@@ -138,7 +138,7 @@ it("passes captured bytes32 roles into AccessControl commands", async () => {
   await run(
     "acl",
     `batch !(
-exec @me "role() returns (bytes32)" -> [$role]
+exec @me "role() returns (bytes32)" > $role
 acl:grant $role on @me to @me
 acl:revoke $role on @me from @me
 acl:renounce $role on @me
@@ -179,7 +179,7 @@ it("rejects a live bytes20 recipient before creating a transfer", async () => {
     run(
       "token",
       `batch !(
-exec @me "f() returns (bytes20)" -> [$item]
+exec @me "f() returns (bytes20)" > $item
 token:disperse @me [$item] 1
 )`,
     ),
@@ -191,7 +191,7 @@ it("validates fixed rest arguments alongside live ones", async () => {
     run(
       "giveth",
       `batch !(
-exec @me "owner() returns (address)" -> [$a]
+exec @me "owner() returns (address)" > $a
 giveth:unlock 1 $a @str(@me)
 )`,
       100,
@@ -202,7 +202,7 @@ it("encodes fixed constructor inputs with live creation code", async () => {
   await run(
     "contracts",
     `batch !(
-contracts:deploy @me::!{initCode()(bytes)} --create3 1 --constructor "constructor(address,bytes)" --constructor-args [@me 0x1234] => [$result]
+contracts:deploy @me::!{initCode()(bytes)} --create3 1 --constructor "constructor(address,bytes)" --constructor-args [@me 0x1234] > $result
 )`,
   );
 });
@@ -210,7 +210,7 @@ it("checks bytecode inside a compilation before deploying it", async () => {
   await expect(
     run(
       "contracts",
-      "contracts:deploy [@str(0x6000) hello name compiler] --create2 1 => [$result]",
+      "contracts:deploy [@str(0x6000) hello name compiler] --create2 1 > $result",
     ),
   ).rejects.toThrow(/bytecode/);
 });

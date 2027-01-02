@@ -96,7 +96,7 @@ confirmation of atomic execution. A partial failure stops the script, even
 when the script expects a revert. Check the wallet before retrying.
 
 A confirmed batch with several transactions returns `transactionHashes` in
-wallet order. In the script, `$*>` captures all hashes and `$>` captures
+wallet order. In the script, `-*>` captures all hashes and `->` captures
 the last. When using a worker, return structured-cloneable data from custom
 handlers. A result that cannot be sent back to the worker stops the run.
 

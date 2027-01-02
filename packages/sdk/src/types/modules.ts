@@ -403,7 +403,7 @@ export interface ICommand<
   run: CommandFunction<M>;
   argDefs: ArgDef[];
   optDefs: OptDef[];
-  /** What `=> [...]` names of it. */
+  /** What `> ...` names of it. */
   outputs?: OutputDef[];
   outputWasFirst?: OutputWasFirst;
   /** The command's declared errors, normalized and deeply frozen (an empty
@@ -513,6 +513,8 @@ export type HelperImportEntry = {
   /** The definition's `countsOwnArgs` flag (only on the on-chain face, and
    *  only recorded when true). */
   countsOwnArgs?: boolean;
+  /** Whether this `!` face answers something else than the plain one. */
+  facesDiffer?: boolean;
 };
 
 /** Map of name -> helper import entry (loader + return type). */

@@ -169,8 +169,8 @@ describe("Core > completions", () => {
     const labelsOf = async (script: string, line: number) =>
       (await ctx.completions(script, endOf(script, line))).map((c) => c.label);
 
-    it("offers the command's declared errors after =!>", async () => {
-      const script = "load coretest\ncoretest:risky =!> ";
+    it("offers the command's declared errors after !>", async () => {
+      const script = "load coretest\ncoretest:risky !> ";
       const items = await ctx.completions(script, endOf(script, 2));
       const labels = items.map((c) => c.label);
       expect(labels).to.include("BelowMinimum");
@@ -190,17 +190,17 @@ describe("Core > completions", () => {
       );
     });
 
-    it("offers the same declarations after =?!>", async () => {
-      // `=?!>` is scanned before `-?`, so the optional refusal arrow is one
+    it("offers the same declarations after ?!>", async () => {
+      // `?!>` is scanned before `-?`, so the optional refusal arrow is one
       // token and not a `-?` followed by a stray `/>`.
-      const script = "load coretest\ncoretest:risky =?!> ";
+      const script = "load coretest\ncoretest:risky ?!> ";
       const labels = await labelsOf(script, 2);
       expect(labels).to.include("BelowMinimum");
       expect(labels).to.include("SameToken");
     });
 
     it("offers a helper's declared errors after either refusal arrow", async () => {
-      for (const arrow of ["=!>", "=?!>"]) {
+      for (const arrow of ["!>", "?!>"]) {
         const script = `load coretest\ncoretest:risky @coretest:hfail() ${arrow} `;
         const items = await ctx.completions(script, endOf(script, 2));
         const noExplorer = items.find((c) => c.label === "NoExplorer");
@@ -215,7 +215,7 @@ describe("Core > completions", () => {
     });
 
     it("orders command declarations before helper declarations", async () => {
-      const script = "load coretest\ncoretest:risky @coretest:hfail() =!> ";
+      const script = "load coretest\ncoretest:risky @coretest:hfail() !> ";
       const labels = await labelsOf(script, 2);
       expect(labels.indexOf("BelowMinimum")).to.be.greaterThan(-1);
       expect(labels.indexOf("BelowMinimum")).to.be.lessThan(
@@ -224,7 +224,7 @@ describe("Core > completions", () => {
     });
 
     it("offers no builtins or contract errors after a refusal arrow", async () => {
-      for (const arrow of ["=!>", "=?!>"]) {
+      for (const arrow of ["!>", "?!>"]) {
         const script = `load coretest\ncoretest:risky @coretest:hfail() ${arrow} `;
         const labels = await labelsOf(script, 2);
         expect(labels, arrow).to.include("BelowMinimum");
@@ -258,13 +258,13 @@ describe("Core > completions", () => {
     });
 
     it("keeps offering names while one is being typed", async () => {
-      const script = "load coretest\ncoretest:risky =!> Belo";
+      const script = "load coretest\ncoretest:risky !> Belo";
       const labels = await labelsOf(script, 2);
       expect(labels).to.include("BelowMinimum");
     });
 
     it("offers an ambiguous name only as explicit signatures", async () => {
-      const script = "load coretest\ncoretest:risky @coretest:hfail() =!> ";
+      const script = "load coretest\ncoretest:risky @coretest:hfail() !> ";
       const items = await ctx.completions(script, endOf(script, 2));
       const labels = items.map((c) => c.label);
       expect(labels).to.not.include("Shared");
@@ -276,26 +276,26 @@ describe("Core > completions", () => {
     });
 
     it("dedupes a signature declared by both the command and a helper", async () => {
-      const script = "load coretest\ncoretest:risky @coretest:hfail() =!> ";
+      const script = "load coretest\ncoretest:risky @coretest:hfail() !> ";
       const labels = await labelsOf(script, 2);
       expect(labels.filter((l) => l === "Twin")).to.have.lengthOf(1);
     });
 
     it("does not offer error names in a destructure position", async () => {
-      const script = "load coretest\ncoretest:risky =!> BelowMinimum [";
+      const script = "load coretest\ncoretest:risky !> BelowMinimum [";
       const labels = await labelsOf(script, 2);
       expect(labels).to.not.include("SameToken");
       expect(labels).to.not.include("Error(string)");
     });
 
     it("does not offer error names once the clause has its name", async () => {
-      const script = "load coretest\ncoretest:risky =!> BelowMinimum ";
+      const script = "load coretest\ncoretest:risky !> BelowMinimum ";
       const labels = await labelsOf(script, 2);
       expect(labels).to.not.include("SameToken");
     });
 
     it("ignores an arrow inside a string", async () => {
-      const script = 'load coretest\ncoretest:risky "text =!> Bel';
+      const script = 'load coretest\ncoretest:risky "text !> Bel';
       const labels = await labelsOf(script, 2);
       expect(labels).to.not.include("BelowMinimum");
     });
@@ -318,10 +318,10 @@ describe("Core > completions", () => {
       // that starts a token — `foo#note` is `foo` followed by a comment —
       // and its text may well start with a digit.
       for (const line of [
-        "coretest:risky # =!> Bel",
-        "coretest:risky foo#note =!> Bel",
-        "coretest:risky foo#2nd =!> Bel",
-        "#2 not an occurrence selector =!> Bel",
+        "coretest:risky # !> Bel",
+        "coretest:risky foo#note !> Bel",
+        "coretest:risky foo#2nd !> Bel",
+        "#2 not an occurrence selector !> Bel",
       ]) {
         const script = `load coretest\n${line}`;
         const labels = await labelsOf(script, 2);
@@ -330,15 +330,14 @@ describe("Core > completions", () => {
     });
 
     it("still sees an arrow after an event capture's occurrence selector", async () => {
-      const script =
-        "load coretest\ncoretest:risky -> Transfer#2 [$to] =!> Bel";
+      const script = "load coretest\ncoretest:risky -> Transfer#2 [$to] !> Bel";
       const labels = await labelsOf(script, 2);
       expect(labels).to.include("BelowMinimum");
     });
 
     it("does not carry an arrow over from an earlier line", async () => {
       const script =
-        "load coretest\ncoretest:risky =!> SameToken\ncoretest:risky ";
+        "load coretest\ncoretest:risky !> SameToken\ncoretest:risky ";
       const labels = await labelsOf(script, 3);
       expect(labels).to.not.include("BelowMinimum");
       expect(labels).to.not.include("Error(string)");
@@ -425,7 +424,7 @@ describe("Core > completions", () => {
       const warm = `exec ${customErrorContract.address} `;
       await workspace.getCompletions(warm, endOf(warm, 1));
 
-      const refusalScript = `exec ${customErrorContract.address} "risk(uint256)" 1 =!> `;
+      const refusalScript = `exec ${customErrorContract.address} "risk(uint256)" 1 !> `;
       const items = await offline(() =>
         workspace.getCompletions(refusalScript, endOf(refusalScript, 1)),
       );

@@ -11,7 +11,7 @@ Smart blocks: cannot be nested. This command performs an immediate wallet, RPC, 
 ## Syntax
 
 ```evml
-safe:confirm-offline <safe> <signable> [=> [$signed]]
+safe:confirm-offline <safe> <signable> [> $signed]
 ```
 
 ## Arguments
@@ -42,7 +42,7 @@ safe:confirm-offline <safe> <signable> [=> [$signed]]
 
 ## Outputs
 
-Name them after the line with `=> [$name]`.
+Name them after the line with `> $name`.
 
 | Name | Type | Description |
 |------|------|-------------|
@@ -51,7 +51,7 @@ Name them after the line with `=> [$name]`.
 <!-- HAND-WRITTEN -->
 
 Adds the connected owner's signature to a Safe transaction or Safe message and
-gives the signed JSON, which `=> [$tx]` names, without posting anything. Pass the JSON
+gives the signed JSON, which `> $tx` names, without posting anything. Pass the JSON
 on to the next owner, merge parallel signatures with
 [@safe:merge](../helpers/merge.md), and finally
 [execute](execute.md) it, or post it to the queue with
@@ -100,14 +100,14 @@ the hash for Safe >=1.5.0, the EIP-712 preimage below it.
 ## Examples
 
 ```evml novalidate
-safe:confirm-offline $mySafe $tx => [$tx]
+safe:confirm-offline $mySafe $tx > $tx
 ```
 
 ```evml
 load safe
 
 set $mySafe 0x5afe3855358e112b5647b952709e6165e1c1eeee
-safe:confirm-offline $mySafe 0x2c9c1f8f2a816f9ffe3ee902e08c02e01e9060e353fa892ee7d1cf27454935cb => [$tx]
+safe:confirm-offline $mySafe 0x2c9c1f8f2a816f9ffe3ee902e08c02e01e9060e353fa892ee7d1cf27454935cb > $tx
 ```
 
 This follows the prepare/sign/execute separation in the

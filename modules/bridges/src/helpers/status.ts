@@ -28,7 +28,7 @@ export default defineHelper({
       name: "transferId",
       type: ["string", "task"],
       description:
-        "The transfer, as bridges:bridge gave it with => [$transfer], or the transaction hash of the bridge on the source chain",
+        "The transfer, as bridges:bridge gave it with > $transfer, or the transaction hash of the bridge on the source chain",
     },
     {
       name: "index",

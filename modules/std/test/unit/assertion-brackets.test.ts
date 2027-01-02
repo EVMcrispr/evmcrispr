@@ -73,9 +73,11 @@ describe("assert [ ... ]", () => {
       );
       expect(others).toEqual([]);
       expect(data).toStartWith("0x");
-      expect(await run(`assert ${condition} "it pays the rent"`)).toEqual([
-        data,
-      ]);
+      // `>` names what a command gives, so it compares in brackets only.
+      if (!condition.includes(" > "))
+        expect(await run(`assert ${condition} "it pays the rent"`)).toEqual([
+          data,
+        ]);
     }
   });
 

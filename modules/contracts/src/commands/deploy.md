@@ -9,7 +9,7 @@ Supports runtime fields inside smart blocks. Use explicit `@helper!` expressions
 ## Syntax
 
 ```evml
-contracts:deploy [bytecode] [=> [$contract]]
+contracts:deploy [bytecode] [> $contract]
 ```
 
 ## Arguments
@@ -38,7 +38,7 @@ contracts:deploy [bytecode] [=> [$contract]]
 
 ## Outputs
 
-Name them after the line with `=> [$name]`.
+Name them after the line with `> $name`.
 
 | Name | Type | Description |
 |------|------|-------------|
@@ -52,28 +52,28 @@ Name them after the line with `=> [$name]`.
 load contracts
 
 # Plain CREATE deployment from raw bytecode
-contracts:deploy 0x6080604052348015600f57600080fd5b50603f80601d6000396000f3fe => [$addr]
+contracts:deploy 0x6080604052348015600f57600080fd5b50603f80601d6000396000f3fe > $addr
 
 # Deploy with constructor arguments
-contracts:deploy 0x6080604052348015600f57600080fd5b50603f80601d6000396000f3fe --constructor "constructor(string,string,uint8)" --constructor-args ["My Token" "MTK" 18] => [$token]
+contracts:deploy 0x6080604052348015600f57600080fd5b50603f80601d6000396000f3fe --constructor "constructor(string,string,uint8)" --constructor-args ["My Token" "MTK" 18] > $token
 
 # CREATE2 via the Arachnid deterministic deployer (default)
-contracts:deploy 0x6080604052348015600f57600080fd5b50603f80601d6000396000f3fe --create2 0x0000000000000000000000000000000000000000000000000000000000000001 => [$vault]
+contracts:deploy 0x6080604052348015600f57600080fd5b50603f80601d6000396000f3fe --create2 0x0000000000000000000000000000000000000000000000000000000000000001 > $vault
 
 # CREATE2 via a custom factory (must accept salt || initCode calldata)
-contracts:deploy 0x6080604052348015600f57600080fd5b50603f80601d6000396000f3fe --create2 0x0000000000000000000000000000000000000000000000000000000000000001 --via 0x4e59b44847b379578588920ca78fbf26c0b4956c => [$vault2]
+contracts:deploy 0x6080604052348015600f57600080fd5b50603f80601d6000396000f3fe --create2 0x0000000000000000000000000000000000000000000000000000000000000001 --via 0x4e59b44847b379578588920ca78fbf26c0b4956c > $vault2
 
 # CREATE3 via the CreateX factory (default)
-contracts:deploy 0x6080604052348015600f57600080fd5b50603f80601d6000396000f3fe --create3 0x0000000000000000000000000000000000000000000000000000000000000002 --constructor "constructor(address)" --constructor-args [@me] => [$proxy]
+contracts:deploy 0x6080604052348015600f57600080fd5b50603f80601d6000396000f3fe --create3 0x0000000000000000000000000000000000000000000000000000000000000002 --constructor "constructor(address)" --constructor-args [@me] > $proxy
 
 # Mirror an existing deployment from another chain — fetches the
 # original creation bytecode (with constructor args already baked in)
 # from Etherscan and replays it byte-for-byte on the current chain.
-contracts:deploy --mirror-chain 1 --mirror-address 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2 => [$clone]
+contracts:deploy --mirror-chain 1 --mirror-address 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2 > $clone
 
 # Same flow, deterministically pinned to a CREATE2 address so the
 # clone lands at the same address on every chain that runs this script.
-contracts:deploy --mirror-chain 1 --mirror-address 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2 --create2 0x0000000000000000000000000000000000000000000000000000000000000003 => [$clone2]
+contracts:deploy --mirror-chain 1 --mirror-address 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2 --create2 0x0000000000000000000000000000000000000000000000000000000000000003 > $clone2
 
 # Use the bound address in subsequent calls
 exec $token "transfer(address,uint256)" @me 1e18

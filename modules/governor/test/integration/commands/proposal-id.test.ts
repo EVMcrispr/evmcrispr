@@ -32,7 +32,7 @@ describeCommand("propose", {
       name: "should bind the proposal id to the optional variable",
       script: `governor:propose ${GOVERNOR} "${DESCRIPTION}" (
   exec ${GNO} transfer(address,uint256) ${SOME_ADDRESS} 100e18
-) => [$proposalId]`,
+) > $proposalId`,
       validate: (result, interpreter) => {
         const bound = interpreter.getBinding("$proposalId", BindingsSpace.USER);
         expect(bound).to.be.instanceOf(Num);

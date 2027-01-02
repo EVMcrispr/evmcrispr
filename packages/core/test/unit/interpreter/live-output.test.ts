@@ -104,9 +104,9 @@ async function refused(script: string, message: RegExp) {
   expect((await said(script)).join("\n")).toMatch(message);
 }
 
-describe("=> [$name!] of a command in a smart block", () => {
+describe("> $name! of a command in a smart block", () => {
   it("names what it computes on-chain, for the lines after it", async () => {
-    const script = smart(`  maker:make => [$made!]\n${use("$made!")}`);
+    const script = smart(`  maker:make > $made!\n${use("$made!")}`);
     expect(await said(script)).toEqual([]);
     const [batch] = (await run(script)) as [SmartBatchAction];
     const last = batch.plan.steps.at(-1)!;
@@ -115,7 +115,7 @@ describe("=> [$name!] of a command in a smart block", () => {
 
   it("keeps the value it had at that line", async () => {
     const [batch] = (await run(
-      smart(`  maker:make => [$made!]\n${use("$made!")}\n${use("$made!")}`),
+      smart(`  maker:make > $made!\n${use("$made!")}\n${use("$made!")}`),
     )) as [SmartBatchAction];
     // One snapshot, and its command and the two calls.
     expect(batch.plan.steps.map(({ label }) => label)).toEqual([
@@ -127,21 +127,21 @@ describe("=> [$name!] of a command in a smart block", () => {
   });
 
   it("is written with its `!`", async () => {
-    await expect(run(smart("  maker:make => [$made]"))).rejects.toThrow(
+    await expect(run(smart("  maker:make > $made"))).rejects.toThrow(
       "$made is live here, as it is known when the block runs: write $made!",
     );
   });
 
   it("is asked for its `!` by the editor too, where an argument decides", async () => {
     await refused(
-      smart("  maker:take max => [$made]"),
+      smart("  maker:take max > $made"),
       /\$made is live here, .* write \$made!/,
     );
     for (const script of [
-      smart("  maker:take max => [$made!]"),
-      smart("  maker:take max => [_]"),
-      smart("  maker:take 5 => [$made]"),
-      "maker:take max => [$made]",
+      smart("  maker:take max > $made!"),
+      smart("  maker:take max > _"),
+      smart("  maker:take 5 > $made"),
+      "maker:take max > $made",
     ]) {
       expect(await said(script)).toEqual([]);
       await run(script);
@@ -150,21 +150,21 @@ describe("=> [$name!] of a command in a smart block", () => {
 
   it("takes a fixed value too, and `$name` stays for one", async () => {
     for (const name of ["$made", "$made!"]) {
-      const script = smart(`  maker:fixed => [${name}]\n${use(name)}`);
+      const script = smart(`  maker:fixed > ${name}\n${use(name)}`);
       expect(await said(script)).toEqual([]);
       expect(await run(script)).toHaveLength(1);
     }
   });
 
   it("exists only in the smart block", async () => {
-    await refused("maker:make => [$made!]", /only in a smart block/);
+    await refused("maker:make > $made!", /only in a smart block/);
     await refused(
-      `${smart("  maker:make => [$made!]")}\n${smart(use("$made!"))}`,
+      `${smart("  maker:make > $made!")}\n${smart(use("$made!"))}`,
       /\$made! is not assigned/,
     );
     await refused(
       smart(
-        `  if @bool!(${C}::!{ok()(bool)} == true) (\n    maker:make => [$made!]\n  )\n${use("$made!")}`,
+        `  if @bool!(${C}::!{ok()(bool)} == true) (\n    maker:make > $made!\n  )\n${use("$made!")}`,
       ),
       /\$made! is not assigned/,
     );
@@ -172,7 +172,7 @@ describe("=> [$name!] of a command in a smart block", () => {
 
   it("does not replace a variable from outside the block", async () => {
     await refused(
-      `set $made 1\n${smart("  maker:make => [$made!]")}`,
+      `set $made 1\n${smart("  maker:make > $made!")}`,
       /\$made and \$made! are one variable/,
     );
   });
@@ -181,7 +181,7 @@ describe("=> [$name!] of a command in a smart block", () => {
     await expect(
       run(
         smart(
-          `  maker:make => [$made!]\n  maker:refuse => [$made!] =?!> $no\n${use("$made!")}`,
+          `  maker:make > $made!\n  maker:refuse > $made! ?!> $no\n${use("$made!")}`,
         ),
       ),
     ).rejects.toThrow(/made/);
@@ -189,7 +189,7 @@ describe("=> [$name!] of a command in a smart block", () => {
 
   it("is not seen after the block, which the editor says too", async () => {
     await refused(
-      `${smart("  maker:make => [$made!]")}\n${use("$made").trim()}`,
+      `${smart("  maker:make > $made!")}\n${use("$made").trim()}`,
       /\$made/,
     );
   });
@@ -197,7 +197,7 @@ describe("=> [$name!] of a command in a smart block", () => {
   it("leaves a fixed name a variable of the script for a definition", async () => {
     const script = (line: string) =>
       `def reads "" (\n${use("$made")}\n)\ndef other "$made: number" (\n${use("$made")}\n)\n${line}\nreads`;
-    expect(await said(script("maker:fixed => [$made]"))).toEqual(
+    expect(await said(script("maker:fixed > $made"))).toEqual(
       await said(script("set $made 7")),
     );
   });

@@ -363,7 +363,7 @@ for (const kind of ["nexus", "kernel"] as const)
       } as never);
       const receipt = await submit(`
 exec ${target} "setAddress(address)" ${holder}
-exec ${target} "getAddress() returns (address)" -> [$who!]
+exec ${target} "getAddress() returns (address)" > $who!
 assert [@balance!(ETH $who!) == 42]
 assert [@balance!(ETH @ifElse!(@bool!($who! == ${holder}) ? ${holder} : @me)) == 42]`);
       expect(receipt.status).toBe("success");
@@ -373,7 +373,7 @@ assert [@balance!(ETH @ifElse!(@bool!($who! == ${holder}) ? ${holder} : @me)) ==
       const check = (word: bigint, type: string, comparison: string) =>
         submit(`
 exec ${target} "setValue(uint256)" ${word}
-exec ${target} "getValue() returns (${type})" -> [$v!]
+exec ${target} "getValue() returns (${type})" > $v!
 assert $v! ${comparison}`);
       expect((await check(prefix, "bytes4", "== 0x11223344")).status).toBe(
         "success",
@@ -445,7 +445,7 @@ exec ${target} "setValue(uint256)" 7
 send ${target} --data @abi.encodeCall!("setValue(uint256)" @calc!(${target}::!{getValue()(uint256)} + 2))
 assert @near!(${target}::!{getValue()(uint256)} @calc!(${target}::!{getValue()(uint256)} + 3) @calc!(${target}::!{getValue()(uint256)} - 6))
 assert @near!(@calc!(-1 * ${target}::!{getValue()(uint256)}) -10 @calc!(${target}::!{getValue()(uint256)} - 8))
-exec ${target} "getValue() returns (uint256)" -> [$tolerance!]
+exec ${target} "getValue() returns (uint256)" > $tolerance!
 assert @near!(${target}::!{getValue()(uint256)} 18 $tolerance!)
 `);
       expect(await readValue()).toBe(9n);
@@ -738,14 +738,14 @@ token:disperse ${protocol} ${protocol}::!{recipients()(address[])} [3 4] --max-r
       it(`deploys CREATE3 with live bytecode, value and the constructor signature ${signature}`, async () => {
         await submit(`
 exec ${target} "setValue(uint256)" 7
-contracts:deploy ${protocol}::!{creationCode()(bytes)} --via ${protocol} --create3 0x${"00".repeat(31)}${salt} --constructor "${signature}" --constructor-args [${target}::!{getValue()(uint256)}] --value ${target}::!{getValue()(uint256)} => [$child]
+contracts:deploy ${protocol}::!{creationCode()(bytes)} --via ${protocol} --create3 0x${"00".repeat(31)}${salt} --constructor "${signature}" --constructor-args [${target}::!{getValue()(uint256)}] --value ${target}::!{getValue()(uint256)} > $child
 assert [$child::!{amount()(uint256)} == 7]
 assert [@balance!(ETH $child) == 7]
 `);
       });
     it("preserves caller identity, capture namespaces and account ownership", async () => {
       await submit(
-        `exec ${target} "setValue(uint256)" 82\nexec ${target} "getValue() returns (uint256)" -> [$x]\nexec ${target} "setValue(uint256)" @calc!($x + 1)\nexec ${target} "caller() returns (address)" -> [$caller]\nexec ${target} "setAddress(address)" $caller`,
+        `exec ${target} "setValue(uint256)" 82\nexec ${target} "getValue() returns (uint256)" > $x\nexec ${target} "setValue(uint256)" @calc!($x + 1)\nexec ${target} "caller() returns (address)" > $caller\nexec ${target} "setAddress(address)" $caller`,
       );
       expect(await readValue()).toBe(83n);
       expect(
@@ -767,7 +767,7 @@ assert [@balance!(ETH $child) == 7]
         address: account.address,
       });
       await submit(
-        `exec ${target} "setValue(uint256)" 41\nsend ${fixtureOwner.address} --value 123\nexec ${target} "getValue() returns (uint256)" -> [$x]\nexec ${target} "setValue(uint256)" @calc!($x + 1)`,
+        `exec ${target} "setValue(uint256)" 41\nsend ${fixtureOwner.address} --value 123\nexec ${target} "getValue() returns (uint256)" > $x\nexec ${target} "setValue(uint256)" @calc!($x + 1)`,
       );
       expect(await readValue()).toBe(42n);
       expect(
@@ -816,7 +816,7 @@ assert [@balance!(ETH $child) == 7]
         }),
       });
       await submit(
-        `vault:deposit @balance!(${protocol} @sender) into ${protocol} --allowance exact -> [$shares]\nexec ${target} "setValue(uint256)" $shares`,
+        `vault:deposit @balance!(${protocol} @sender) into ${protocol} --allowance exact > $shares\nexec ${target} "setValue(uint256)" $shares`,
       );
       expect(
         await client.readContract({
@@ -858,7 +858,7 @@ assert [@balance!(ETH $child) == 7]
     });
     it("executes nested ABI inputs and destructures static tuples, arrays and ignored outputs", async () => {
       await submit(
-        `exec ${protocol} "outputs() returns (uint256,(uint256,address),bool,bytes4,uint256[2])" -> [$a [$b _] $ok $tag [$c $d]]\nexec ${protocol} "nested((uint256,address)[],string,bytes)" [[@calc!($a + $b + $c + $d) @sender]] "hello" 0x1234`,
+        `exec ${protocol} "outputs() returns (uint256,(uint256,address),bool,bytes4,uint256[2])" > $a [$b _] $ok $tag [$c $d]\nexec ${protocol} "nested((uint256,address)[],string,bytes)" [[@calc!($a + $b + $c + $d) @sender]] "hello" 0x1234`,
       );
       expect(
         await client.readContract({
@@ -943,7 +943,7 @@ assert [@balance!(ETH $child) == 7]
       };
       const action = await compile(
         account.address,
-        `exec ${target} "setValue(uint256)" 93\nsend ${fixtureOwner.address} --value 1\nexec ${target} "getValue() returns (uint256)" -> [$x]`,
+        `exec ${target} "setValue(uint256)" 93\nsend ${fixtureOwner.address} --value 1\nexec ${target} "getValue() returns (uint256)" > $x`,
       );
       await handlers.smartBatch(action, ctx);
       expect(submitted).toBe(1);
@@ -1006,7 +1006,7 @@ assert [@balance!(ETH $child) == 7]
         transports: { 1: transport },
       });
       await interpreter.interpret(
-        `load sim\nsim:fork --using ethereumjs (\nbatch !(\nexec ${target} "setValue(uint256)" 615\nexec ${target} "caller() returns (address)" -> [$caller]\nexec ${target} "setAddress(address)" $caller\n)\nsim:expect @bool(@get(${target} "getValue()(uint256)") == 615)\nsim:expect @bool(@get(${target} "getAddress()(address)") == @sender)\n)`,
+        `load sim\nsim:fork --using ethereumjs (\nbatch !(\nexec ${target} "setValue(uint256)" 615\nexec ${target} "caller() returns (address)" > $caller\nexec ${target} "setAddress(address)" $caller\n)\nsim:expect @bool(@get(${target} "getValue()(uint256)") == 615)\nsim:expect @bool(@get(${target} "getAddress()(address)") == @sender)\n)`,
       );
       expect(await readValue()).toBe(before);
     }, 30_000);

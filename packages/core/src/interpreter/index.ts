@@ -879,7 +879,7 @@ export function makeExecutionResolveCommand(
     const simulated = options?.simulation === true;
     const batchContext: BatchContext | undefined = options?.batchContext;
     // The two capture families observe different phases of the line:
-    // refusals (`=!>`, `=?!>`) the failure of the line before anything is
+    // refusals (`!>`, `?!>`) the failure of the line before anything is
     // sent, reverts (`-!>`, `-?!>`) the outcome of its own transaction.
     const { refusal, revert } = splitByTiming(
       (c.errorCaptures ?? []) as ErrorCaptureNode[],
@@ -1809,7 +1809,7 @@ export function makeExecuteWithCaptures(
           );
         }
         for (const capture of c.txCaptures as TxCaptureNode[]) {
-          // `$> $var` binds the last (primary) tx's hash; `$*> $var`
+          // `-> $var` binds the last (primary) tx's hash; `-*> $var`
           // binds every hash as an array.
           bindings.assignAt(
             bindings.callDepth ?? 0,

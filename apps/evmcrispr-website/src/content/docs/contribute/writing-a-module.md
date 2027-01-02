@@ -312,14 +312,14 @@ before signing. What a simulation does instead comes before that call.
 
 What a command makes (an address, a signature, an id) is declared in `outputs`
 and given with `output(name, value)`. A script names it at the end of the line:
-`contracts:deploy $code => [$contract]`. Never take the name as an argument.
+`contracts:deploy $code > $contract`. Never take the name as an argument.
 In a smart batch the value can be live: it is kept as it was before the command's
-calls, and the script names it `=> [$name!]`. When one word of an argument makes
+calls, and the script names it `> $name!`. When one word of an argument makes
 it live, declare it on the output (`live: { arg: "amount", is: "max" }`), and the
 editor asks for the `!` too.
 
 A command whose work goes on after its transaction (an order, a transfer) gives
-a task that the script can name with `=>`. Describe its kind once with
+a task that the script can name with `>`. Describe its kind once with
 `defineTaskKind`: how to read where it stands (`reading`), what can happen to
 it in a simulation (`events`) and which of those is a good end (`completes`).
 The command declares it in `outputs`, makes it with `reference`, gives it with
@@ -364,7 +364,7 @@ same way:
 | Name | From | What it does |
 |------|------|--------------|
 | `requireLive(module, does, instead?)` | `@evmcrispr/sdk` | Stops what the real world would see in a run that is not live or was cancelled |
-| `output(name, value)` | the third argument of `run` | Gives what the command made, one of its `outputs`, for `=> [$name]` |
+| `output(name, value)` | the third argument of `run` | Gives what the command made, one of its `outputs`, for `> $name` |
 | `collectBlock(module, block, interpreters, { name, sender })` | `@evmcrispr/sdk` | Runs the block of a command that sends its calls itself, and returns its transactions |
 | `asCalls(actions, name)` | `@evmcrispr/sdk` | Those transactions as `(to, value, data)`, refusing deployments and delegatecalls |
 | `chainArgType` | `@evmcrispr/sdk` | Argument type for a chain, by name or id |
@@ -425,7 +425,7 @@ number, boolean or address string. Use the executing account from
 `module.getSender()` for sender-dependent defaults.
 
 When a command sends several transactions, `primaryCall` is the index of the
-protocol call whose declared ABI outputs can be captured with `-> [$result]`;
+protocol call whose declared ABI outputs can be captured with `> $result`;
 approvals must not be selected implicitly. AST nodes, module instances and SDK
 clients must not be included in the final execution action.
 

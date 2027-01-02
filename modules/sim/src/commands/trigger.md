@@ -16,7 +16,7 @@ sim:trigger <task> <event>
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `task` | `task` | Build time | The task, as its command gave it with => [$name] |
+| `task` | `task` | Build time | The task, as its command gave it with > $name |
 | `event` | `string` | Build time | What happens to it (e.g. fill, expire) |
 
 ## Options
@@ -36,9 +36,9 @@ sim:trigger <task> <event>
 load sim
 load cow
 sim:fork --on gnosis (
-  cow:sell 100e18 @token(WXDAI) to @token(GNO) --min 0.1e18 --async true => [$order]
+  cow:sell 100e18 @token(WXDAI) to @token(GNO) --min 0.1e18 --async true > $order
   sim:trigger $order expire
-  wait for $order =!> Expired
+  wait for $order !> Expired
 )
 ```
 

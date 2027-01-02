@@ -9,7 +9,7 @@ Smart blocks: cannot be nested. This command performs an immediate wallet, RPC, 
 ## Syntax
 
 ```evml
-sign [message] [=> [$signature]]
+sign [message] [> $signature]
 ```
 
 ## Arguments
@@ -26,7 +26,7 @@ sign [message] [=> [$signature]]
 
 ## Outputs
 
-Name them after the line with `=> [$name]`.
+Name them after the line with `> $name`.
 
 | Name | Type | Description |
 |------|------|-------------|
@@ -46,13 +46,13 @@ integers outside the safe range of ±9007199254740991, as in
 
 ```evml
 # Sign a plain-text message
-sign "hello world" => [$sig]
+sign "hello world" > $sig
 
 # Sign typed data (EIP-712)
-sign --typed '{"types":{"Mail":[{"name":"to","type":"address"}]},"primaryType":"Mail","message":{"to":"0x1234..."}}' => [$sig]
+sign --typed '{"types":{"Mail":[{"name":"to","type":"address"}]},"primaryType":"Mail","message":{"to":"0x1234..."}}' > $sig
 
 # Store and print the signature
-sign "approve this action" => [$sig]
+sign "approve this action" > $sig
 print $sig
 ```
 

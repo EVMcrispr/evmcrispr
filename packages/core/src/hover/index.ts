@@ -208,7 +208,7 @@ function formatCommandHover(
     result += `\n\nRuntime fields in smart blocks: ${runtime.join(", ")}. Other fields are build-time values.`;
   if (command.argDefs.some((arg) => arg.supportsSmartBlock))
     result +=
-      "\n\nAccepts (...) or !(...). Use explicit @helper! expressions and -> [$result] capture inside smart blocks.";
+      "\n\nAccepts (...) or !(...). Use explicit @helper! expressions and name what a call returns with `> $result!` inside smart blocks.";
   if (command.smartSupport?.reason)
     result += `\n\nSmart batches: ${command.smartSupport.reason}`;
   const errors = formatDeclaredErrorsSection(command.errors);
@@ -664,7 +664,7 @@ export async function getHoverInfo(
 
   // --- a name captured with one of the four capture arrows ---
   // The clause's timing picks the source, exactly as the resolver does. A
-  // refusal (`=!>`, `=?!>`) names a declaration of the line: the command's
+  // refusal (`!>`, `?!>`) names a declaration of the line: the command's
   // own, then those of every helper reachable in its arguments and options;
   // a name several of them declare with different signatures gets one card
   // per signature — the bare name is ambiguous and the script must spell one

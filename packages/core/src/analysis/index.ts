@@ -41,6 +41,7 @@ import {
   experimentalDisabledMessage,
   facesDifferMessage,
   findAbiArgForRest,
+  givesNothing,
   isExperimentalEnabled,
   isSpecialArgType,
   nodeMatchesSpecialType,
@@ -159,7 +160,15 @@ const CHECKABLE_LITERAL_TYPES = new Set(["address", "number", "bool"]);
 
 /** The numbers of the next version that are not numbers yet: with a `_`
  *  between digits, or a negative scale. */
-const ERROR_ARROW_RE = /^-\??[/!]>$/;
+/** Arrows that never were in a release, and what they are now. */
+const FORMER_ARROWS: Record<string, string | undefined> = {
+  "=>": "`> $name`, without brackets",
+  "=!>": "`!>`",
+  "=?!>": "`?!>`",
+};
+const ERROR_ARROW_RE = /^-?\??[/!]>$/;
+/** The arrows that names follow. */
+const NAME_ARROW_RE = /^(?:>|->|-\*>)$/;
 const NEW_NUMBER_RE =
   /^(?=.*(?:_|e-))-?\d+(?:_\d+)*(?:\.\d+(?:_\d+)*)?(?:e-?\d+|eth|gwei|wei)?(?:\/?(?:mo|[smhdwy]))?$/;
 
@@ -1257,11 +1266,7 @@ export class SemanticAnalyzer {
     this.#checkReturnCaptures(c);
     if (c.returnCapture && !batchStack.some((frame) => frame.smart)) {
       this.#diagnostics.push(
-        diag(
-          c,
-          "-> [...] return capture is only valid inside a smart batch",
-          "return-capture-context",
-        ),
+        diag(c, givesNothing(this.#displayName(c)), "return-capture-context"),
       );
     }
 
@@ -1388,7 +1393,7 @@ export class SemanticAnalyzer {
         this.#diagnostics.push(
           diag(
             c,
-            `What ${this.#displayName(c)} gives is named after the line now: write \`=> [${former}]\` at its end`,
+            `What ${this.#displayName(c)} gives is named after the line now: write \`> ${former}\` at its end`,
             "deprecated-output",
             "warning",
           ),
@@ -1847,12 +1852,19 @@ export class SemanticAnalyzer {
     }
   }
 
-  /** `1e-3` and `1_000` are text today and will be numbers. */
-  /** An error arrow with nothing to capture is a word like any other to the
+  /** An arrow with nothing to capture is a word like any other to the
    *  grammar. Inside a helper it may be one: `@reverts(... -!> Error(string))`. */
   #checkEmptyCaptures(c: CommandExpressionNode): void {
     for (const node of c.args)
-      if (
+      if (node.type === NodeType.Bareword && FORMER_ARROWS[String(node.value)])
+        this.#diagnostics.push(
+          diag(
+            node,
+            `\`${node.value}\` is written ${FORMER_ARROWS[String(node.value)]}`,
+            "former-arrow",
+          ),
+        );
+      else if (
         node.type === NodeType.Bareword &&
         ERROR_ARROW_RE.test(String(node.value))
       )
@@ -1863,8 +1875,20 @@ export class SemanticAnalyzer {
             "empty-capture",
           ),
         );
+      else if (
+        node.type === NodeType.Bareword &&
+        NAME_ARROW_RE.test(String(node.value))
+      )
+        this.#diagnostics.push(
+          diag(
+            node,
+            `Nothing follows ${node.value}: write a $variable after it, or quote it if it is a text.`,
+            "empty-capture",
+          ),
+        );
   }
 
+  /** `1e-3` and `1_000` are text today and will be numbers. */
   #checkNumberForms(c: CommandExpressionNode): void {
     const barewords: Node[] = [];
     for (const arg of c.args) collectBarewords(arg, barewords);
@@ -3057,7 +3081,7 @@ export class SemanticAnalyzer {
 
   // --- Shared helpers ------------------------------------------------------
 
-  /** Structural validation shared by all capture kinds (`->`, `-!>`, `$>`, `$*>`). */
+  /** Structural validation shared by all capture kinds (`-> Event`, `-!>`, `-> $tx`, `-*>`). */
   #checkCaptures(
     c: CommandExpressionNode,
     owningModule: string,
@@ -3071,6 +3095,29 @@ export class SemanticAnalyzer {
     const blockCommand =
       runsBlockInline(owningModule, c.name, c) ||
       (!c.module && this.#meta.defCommands.has(c.name));
+    for (const tx of c.txCaptures ?? []) {
+      if (!tx.older) continue;
+      const found = diag(
+        tx,
+        `A transaction's hash is captured with \`${tx.all ? "-*>" : "->"} $${tx.variable}\` now`,
+        "older-tx-capture",
+        "warning",
+      );
+      const start = tx.loc?.start;
+      if (start)
+        found.fix = {
+          title: `Write ${tx.all ? "-*>" : "->"}`,
+          edits: [
+            {
+              line: start.line,
+              col: start.col,
+              endCol: start.col + 1,
+              text: "-",
+            },
+          ],
+        };
+      this.#diagnostics.push(found);
+    }
     for (const issue of captureStructureIssues(c, {
       blockCommand,
       context: batchStack.some((frame) => frame.smart)
@@ -3090,7 +3137,7 @@ export class SemanticAnalyzer {
   }
 
   /**
-   * Error-capture checks by timing. A refusal clause (`=!>`, `=?!>`) names
+   * Error-capture checks by timing. A refusal clause (`!>`, `?!>`) names
    * an error the line itself declares: the command's declarations plus
    * those of every helper reachable in its arguments and options — the
    * same union the interpreter resolves against, gathered offline.
@@ -3126,7 +3173,7 @@ export class SemanticAnalyzer {
       const refusal = capture.timing === "refusal";
 
       // Cross-family hints. An inline signature never triggers one: it
-      // carries its own decoding, and `=!> Error(string)` is a legal
+      // carries its own decoding, and `!> Error(string)` is a legal
       // refusal clause — a read that reverted while the line's arguments
       // were evaluated fails before any send.
       if (capture.errorParams == null) {
@@ -3134,7 +3181,7 @@ export class SemanticAnalyzer {
           this.#diagnostics.push(
             diag(
               capture,
-              `"${errorName}" is a refusal declared by this line; capture it with =!> or =?!>`,
+              `"${errorName}" is a refusal declared by this line; capture it with !> or ?!>`,
               "refusal-under-revert-arrow",
             ),
           );

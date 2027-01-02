@@ -86,7 +86,7 @@ describe("what is sent is what was written", () => {
 
   it("V18a: a tuple with a live value too", () =>
     refuses(
-      `batch !(\n  exec ${C} "f() returns (uint256)" -> [$a]\n  exec ${C} "g((address,uint256))" [@me $a 3]\n)`,
+      `batch !(\n  exec ${C} "f() returns (uint256)" > $a\n  exec ${C} "g((address,uint256))" [@me $a 3]\n)`,
       /tuple of 2 values, got 3/,
     ));
 
@@ -169,7 +169,7 @@ describe("what is sent is what was written", () => {
   it("C11: an event capture does not go with a required failure", async () => {
     const line = "send @me --value 1 -> Amount(uint256) [$a]";
     await refuses(`${line} -!> $failed`, /event capture/, [receipt]);
-    await refuses(`${line} =!> $failed`, /event capture/, [receipt]);
+    await refuses(`${line} !> $failed`, /event capture/, [receipt]);
   });
 
   it("V12a: a text is never an operator", async () => {
@@ -279,7 +279,7 @@ describe("whole numbers", () => {
 set $x 2.5
 set $y 4
 set $items [$x $y]
-contracts:deploy 0x6000 --constructor "constructor(uint256,uint256)" --constructor-args ${args} => [$c]`,
+contracts:deploy 0x6000 --constructor "constructor(uint256,uint256)" --constructor-args ${args} > $c`,
       );
       expect(diagnostics).toMatchObject([
         { code: "decimals-without-unit", line: 5, severity: "error" },
@@ -442,7 +442,7 @@ const CALL = `exec ${C} "f() returns (uint256)"`;
 describe("live names", () => {
   it("T9, T10: `$x!` is captured, used, and readable until the smart block ends", async () => {
     const source = smart(
-      `  if true (\n    ${CALL} -> [$a!]\n    set $b! @calc!($a! * 2)\n  )\n  exec ${C} "g(uint256,uint256)" $a! $b!`,
+      `  if true (\n    ${CALL} > $a!\n    set $b! @calc!($a! * 2)\n  )\n  exec ${C} "g(uint256,uint256)" $a! $b!`,
     );
     expect(await codes(source)).toEqual([]);
     const { planned } = await run(source);
@@ -452,7 +452,7 @@ describe("live names", () => {
 
   it("T5, T9: the form without `!` still works, and warns", async () => {
     const source = smart(
-      `  ${CALL} -> [$a]\n  set $b @calc!($a * 2)\n  exec ${C} "g(uint256)" $b`,
+      `  ${CALL} > $a\n  set $b @calc!($a * 2)\n  exec ${C} "g(uint256)" $b`,
     );
     expect(await codes(source)).toEqual([
       "warning live-name",
@@ -463,11 +463,11 @@ describe("live names", () => {
 
   it("T4: `$x` and `$x!` are one name", async () => {
     await refuses(
-      smart(`  ${CALL} -> [$a!]\n  exec ${C} "g(uint256)" $a`),
+      smart(`  ${CALL} > $a!\n  exec ${C} "g(uint256)" $a`),
       /\$a was assigned as \$a!/,
     );
     await refuses(
-      `set $a 1\n${smart(`  ${CALL} -> [$a!]`)}`,
+      `set $a 1\n${smart(`  ${CALL} > $a!`)}`,
       /\$a and \$a! are one variable/,
     );
   });

@@ -1722,7 +1722,7 @@ describeCommand("assert", {
     },
     {
       name: "rejects unwrapped top-level infix with a wrap hint",
-      script: `assert ${TOKEN}::!{supply()(uint256)} + 1 > 0`,
+      script: `assert ${TOKEN}::!{supply()(uint256)} + 1 < 0`,
       error: "wrap arithmetic in @calc!",
     },
     {

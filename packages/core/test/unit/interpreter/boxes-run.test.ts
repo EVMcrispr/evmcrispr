@@ -861,7 +861,7 @@ describe("Interpreter - status boxes", () => {
   it("captures all receipts behind a wallet batch even when only the last hash was reported", async () => {
     const hashes = [`0x${"aa".repeat(32)}`, `0x${"bb".repeat(32)}`] as const;
     const { interpreter, done } = run(
-      `batch (\n${EXEC}\n${EXEC}\n) $> $id $*> $ids`,
+      `batch (\n${EXEC}\n${EXEC}\n) -> $id -*> $ids`,
       async (_action, report) => {
         report?.sent(hashes[1]);
         return { status: "success", transactionHashes: hashes, logs: [] };
@@ -888,7 +888,7 @@ describe("Interpreter - status boxes", () => {
           report?.sent(hash);
         return result;
       };
-      const { interpreter, done } = run(`${EXEC} $> $id`, callback);
+      const { interpreter, done } = run(`${EXEC} -> $id`, callback);
       await done;
       expect(interpreter.getBinding("$id", BindingsSpace.USER)).toBe(hash);
       await run("load stub\nstub:create", callback).done;
@@ -964,7 +964,7 @@ describe("Interpreter - status boxes", () => {
   });
 
   it("refuses a malformed receipt hash in a transaction capture", async () => {
-    const { done } = run(`${EXEC} $> $id`, async () => ({
+    const { done } = run(`${EXEC} -> $id`, async () => ({
       transactionHash: "0x01",
     }));
     await expect(done).rejects.toThrow("transaction hash");
@@ -1018,7 +1018,7 @@ describe("Interpreter - status boxes", () => {
     for (const command of ["create", "ask"]) {
       let calls = 0;
       const { done } = run(
-        `load stub\nstub:${command} =?!> $refused\n${EXEC}`,
+        `load stub\nstub:${command} ?!> $refused\n${EXEC}`,
         async () => {
           calls++;
           if (command === "ask") throw new Error("wallet rejected");

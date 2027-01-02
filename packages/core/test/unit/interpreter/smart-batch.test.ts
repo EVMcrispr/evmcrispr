@@ -46,18 +46,18 @@ const compile = async (body: string, salt = "") => {
 describe("smart batch compiler", () => {
   it("parses bangs and nested capture placeholders", () => {
     const result = parseScript(
-      `safe:execute ${account} !(\nexec ${target} "f() returns ((uint256,address),bool)" -> [[$x _] $ok]\n)`,
+      `safe:execute ${account} !(\nexec ${target} "f() returns ((uint256,address),bool)" > [$x _] $ok\n)`,
     );
     expect(result.errors).toEqual([]);
     expect(result.ast.body[0].name).toBe("execute");
-    expect((result.ast.body[0].args[1] as any).body[0].returnCapture).toEqual([
+    expect((result.ast.body[0].args[1] as any).body[0].outputCapture).toEqual([
       ["x", null],
       "ok",
     ]);
   });
   it("serializes ordered output dependencies and deterministic lowering", async () => {
     const salt = `--salt 0x${"ab".repeat(32)}`;
-    const body = `exec ${target} "f() returns (uint256,address)" -> [$amount $to]\nexec $to "g(uint256)" $amount`;
+    const body = `exec ${target} "f() returns (uint256,address)" > $amount $to\nexec $to "g(uint256)" $amount`;
     const action = await compile(body, salt);
     expect(action.plan.captures.map((c) => [c.name, c.step, c.word])).toEqual([
       ["amount", 0, 0],
@@ -94,7 +94,7 @@ describe("smart batch compiler", () => {
   });
   it("captures the first output without requiring slots for trailing outputs", async () => {
     const action = await compile(
-      `exec ${target} "f() returns (uint256,address,bool)" -> [$result]`,
+      `exec ${target} "f() returns (uint256,address,bool)" > $result`,
     );
     expect(
       action.plan.captures.map((c) => [c.name, c.word, c.type.type]),
@@ -103,13 +103,11 @@ describe("smart batch compiler", () => {
   it("requires a smart block for return slots while retaining ordinary event capture", async () => {
     const interpreter = new Interpreter(tag.registry, { account, chainId: 1 });
     await expect(
-      interpreter.interpret(
-        `exec ${target} "f() returns (uint256)" -> [$result]`,
-      ),
-    ).rejects.toThrow("return capture is only valid");
+      interpreter.interpret(`exec ${target} "f() returns (uint256)" > $result`),
+    ).rejects.toThrow("only inside a smart block");
   });
   it("allocates fresh salts by default", async () => {
-    const body = `exec ${target} "f() returns (uint256)" -> [$x]`;
+    const body = `exec ${target} "f() returns (uint256)" > $x`;
     expect((await compile(body)).plan.salt).not.toBe(
       (await compile(body)).plan.salt,
     );
@@ -124,19 +122,19 @@ describe("smart batch compiler", () => {
   });
   it("rejects dynamic returns, undeclared outputs, and use before definition", async () => {
     await expect(
-      compile(`exec ${target} "f() returns (bytes)" -> [$x]`),
+      compile(`exec ${target} "f() returns (bytes)" > $x`),
     ).rejects.toThrow("static ABI results");
-    await expect(compile(`exec ${target} "f()" -> [$x]`)).rejects.toThrow(
+    await expect(compile(`exec ${target} "f()" > $x`)).rejects.toThrow(
       "ABI outputs",
     );
     await expect(
       compile(
-        `exec ${target} "g(uint256)" $x\nexec ${target} "f() returns (uint256)" -> [$x]`,
+        `exec ${target} "g(uint256)" $x\nexec ${target} "f() returns (uint256)" > $x`,
       ),
     ).rejects.toThrow();
   });
   it("copies runtime bindings without leaking them outside the batch", async () => {
-    const prefix = `exec ${target} "f() returns (uint256)" -> [$x]\n`;
+    const prefix = `exec ${target} "f() returns (uint256)" > $x\n`;
     expect(
       (
         await compile(
@@ -231,7 +229,7 @@ loop ${control} extra
     }
     const [action] = await evm.interpret(`batch !(
       remember
-      discardread =!> $failed
+      discardread !> $failed
       reuse
     )`);
     expect(kept[0].scale).toBe(6);
@@ -266,7 +264,7 @@ loop ${control} extra
       });
       const [action] = await evm.interpret(`batch !(
         ${prior ? "remote" : ""}
-        remote -> [$unavailable] =!> $failed
+        remote > $unavailable !> $failed
         send @me --value 1
       )`);
       const plan = (action as SmartBatchAction).plan;
@@ -311,7 +309,7 @@ loop ${control} extra
     const [action] = await evm.interpret(`batch !(
 loop $i of [1] (
 if @bool!(${target}::!{f()(uint256)} > 0) (
-discard =?!> $failed
+discard ?!> $failed
 )
 exec ${target} "g(uint256)" 7
 )
@@ -347,7 +345,7 @@ print hello
     ).rejects.toThrow("build-time operations");
     await expect(
       compile(`if ${condition} (
-exec ${target} "f() returns (uint256)" -> [$x]
+exec ${target} "f() returns (uint256)" > $x
 )`),
     ).rejects.toThrow("conditional output storage");
     await expect(
@@ -438,7 +436,7 @@ exec ${target} "g(uint256)" $v
       },
     });
     const [action] = await evm.interpret(`batch !(
-      send ${target} --gas 21000 =!> $failed
+      send ${target} --gas 21000 !> $failed
       set $amount ${target}::{amount()(uint256)}
       exec ${target} "g(uint256)" $amount
     )`);
@@ -464,18 +462,18 @@ exec ${target} "g(uint256)" $v
   });
   it("compiles nested ABI literals and checks captured types", async () => {
     const action = await compile(
-      `exec ${target} "f() returns (uint256)" -> [$x]\nexec ${target} "g((uint256,address)[],uint8)" [[$x @sender]] $x`,
+      `exec ${target} "f() returns (uint256)" > $x\nexec ${target} "g((uint256,address)[],uint8)" [[$x @sender]] $x`,
     );
     expect(action.plan.steps).toHaveLength(2);
     await expect(
       compile(
-        `exec ${target} "f() returns (bool)" -> [$x]\nexec ${target} "g(uint256)" $x`,
+        `exec ${target} "f() returns (bool)" > $x\nexec ${target} "g(uint256)" $x`,
       ),
     ).rejects.toThrow("expected uint256");
   });
   it("expands compile-time loops and user-defined commands without evaluating captured arguments", async () => {
     const action = await compile(
-      `def relay "$x: number" (\nexec ${target} "g(uint256)" $x\n)\nexec ${target} "f() returns (uint256)" -> [$x]\nloop $i of [1 2] (\nrelay $x\n)`,
+      `def relay "$x: number" (\nexec ${target} "g(uint256)" $x\n)\nexec ${target} "f() returns (uint256)" > $x\nloop $i of [1 2] (\nrelay $x\n)`,
     );
     expect(action.plan.steps).toHaveLength(3);
   });
@@ -548,25 +546,25 @@ exec ${target} "g(uint256)" $v
 
   it("round-trips JSON plans and rejects dynamic short calldata", async () => {
     const action = await compile(
-      `send ${target} --value 4\nexec ${target} "f() returns (uint256)" -> [$x]\nsend ${target} --data 0x12345678 --value $x`,
+      `send ${target} --value 4\nexec ${target} "f() returns (uint256)" > $x\nsend ${target} --data 0x12345678 --value $x`,
     );
     expect(
       deserializeSmartBatchPlan(serializeSmartBatchPlan(action.plan)),
     ).toEqual(action.plan);
     await expect(
       compile(
-        `exec ${target} "f() returns (uint256)" -> [$x]\nsend ${target} --value $x`,
+        `exec ${target} "f() returns (uint256)" > $x\nsend ${target} --value $x`,
       ),
     ).rejects.toThrow("short-calldata");
   });
 
   it("does not leave partial steps after optional compilation error capture", async () => {
     const action = await compile(
-      `exec ${target} "f() returns (uint256,bool)" -> [$x [$bad]] =?!> $failed\nexec ${target} "g(uint256)" 7`,
+      `exec ${target} "f() returns (uint256,bool)" > $x [$bad] ?!> $failed\nexec ${target} "g(uint256)" 7`,
     );
     expect(action.plan.steps).toHaveLength(1);
     expect(action.plan.captures).toHaveLength(0);
-    await expect(compile(`exec ${target} "f()" $> $hash`)).rejects.toThrow(
+    await expect(compile(`exec ${target} "f()" -> $hash`)).rejects.toThrow(
       "receipt-dependent",
     );
   });
@@ -574,14 +572,14 @@ exec ${target} "g(uint256)" $v
   it("allows refusal captures and rolls a matched required one back", async () => {
     const evm = new Interpreter(tag.registry, { account, chainId: 1 });
     const [action] = await evm.interpret(
-      `batch !(\nexec ${target} "f() returns (uint256,bool)" -> [$x [$bad]] =!> $failed\nexec ${target} "g(uint256)" 7\n)`,
+      `batch !(\nexec ${target} "f() returns (uint256,bool)" > $x [$bad] !> $failed\nexec ${target} "g(uint256)" 7\n)`,
     );
     const plan = (action as SmartBatchAction).plan;
     expect(plan.steps).toHaveLength(1);
     expect(plan.captures).toHaveLength(0);
     expect(String(evm.getBinding("$failed", BindingsSpace.USER))).toBe("true");
 
-    await expect(compile(`exec ${target} "f()" =!> $failed`)).rejects.toThrow(
+    await expect(compile(`exec ${target} "f()" !> $failed`)).rejects.toThrow(
       "expected the line to refuse, but it succeeded",
     );
   });
@@ -595,9 +593,7 @@ exec ${target} "g(uint256)" $v
     ).rejects.toThrow(
       "revert captures cannot catch a revert inside a smart batch; branch on it instead: if @reverts!(<target>::!{<signature>} -!> Name()) ( … )",
     );
-    await expect(
-      compile(`exec ${target} "f()" -> [$x] $*> $txs`),
-    ).rejects.toThrow(
+    await expect(compile(`exec ${target} "f()" > $x -*> $txs`)).rejects.toThrow(
       "inner receipt-dependent captures are unsupported in a smart batch; capture the outer command instead",
     );
   });

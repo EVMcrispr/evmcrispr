@@ -66,8 +66,8 @@ template Multiplier2() {
 component main = Multiplier2();
 CIRCOM
 
-contracts:deploy @contracts:solidity(@circom:verifier($src ptau:dev)) => [$verifier]
-circom:prove --circom $src --ptau dev --inputs [[a 3] [b 11]] => [$proof]
+contracts:deploy @contracts:solidity(@circom:verifier($src ptau:dev)) > $verifier
+circom:prove --circom $src --ptau dev --inputs [[a 3] [b 11]] > $proof
 set [$a $b $c $signals] @circom:proof($proof)
 print "Valid:" @get($verifier "verifyProof(uint256[2],uint256[2][2],uint256[2],uint256[1])(bool)" $a $b $c $signals)
 ```

@@ -147,7 +147,7 @@ export interface SmartBatchPlan {
 
 export interface SmartCommandPlan {
   actions: Action[];
-  /** Index of the call whose ABI outputs a -> [...] clause captures. */
+  /** Index of the call whose ABI outputs a > ... clause captures. */
   primaryCall?: number;
 }
 

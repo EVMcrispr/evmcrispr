@@ -13,7 +13,7 @@ Accepts ordinary `(...)` and smart `!(...)` payload blocks. Smart blocks support
 ## Syntax
 
 ```evml
-safe:propose-offline <safe> <proposal> [=> [$unsigned]]
+safe:propose-offline <safe> <proposal> [> $unsigned]
 ```
 
 ## Arguments
@@ -33,7 +33,7 @@ safe:propose-offline <safe> <proposal> [=> [$unsigned]]
 
 ## Outputs
 
-Name them after the line with `=> [$name]`.
+Name them after the line with `> $name`.
 
 | Name | Type | Description |
 |------|------|-------------|
@@ -82,7 +82,7 @@ load safe
 set $mySafe 0x5afe3855358e112b5647b952709e6165e1c1eeee
 safe:propose-offline $mySafe (
   safe:change-threshold 2
-) => [$tx]
+) > $tx
 ```
 
 A rejection of the transaction pending at a nonce:
@@ -91,7 +91,7 @@ A rejection of the transaction pending at a nonce:
 load safe
 
 set $mySafe 0x5afe3855358e112b5647b952709e6165e1c1eeee
-safe:propose-offline $mySafe cancel --nonce 42 => [$rejection]
+safe:propose-offline $mySafe cancel --nonce 42 > $rejection
 ```
 
 A message a dapp asks the Safe to sign:
@@ -100,5 +100,5 @@ A message a dapp asks the Safe to sign:
 load safe
 
 set $mySafe 0x5afe3855358e112b5647b952709e6165e1c1eeee
-safe:propose-offline $mySafe "I agree to the terms" => [$msg]
+safe:propose-offline $mySafe "I agree to the terms" > $msg
 ```

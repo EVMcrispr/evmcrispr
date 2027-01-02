@@ -79,13 +79,13 @@ load aragonos [install grant]
 
 aragonos:connect my-dao.aragonid.eth (
   # Install a new agent app
-  install agent => [$agent]
+  install agent > $agent
 
   # Install with initialization parameters
-  install token-manager @token(ANT) false 1e18 => [$tm]
+  install token-manager @token(ANT) false 1e18 > $tm
 
   # Install a specific version
-  install vault --version 2.0.0 => [$vault]
+  install vault --version 2.0.0 > $vault
 
   # Use the installed app
   grant MINT_ROLE on $tm to @me
@@ -169,10 +169,10 @@ aragonos:connect my-dao.aragonid.eth (
 load aragonos
 
 # Create a new DAO
-aragonos:new-dao "my-new-dao" => [$dao]
+aragonos:new-dao "my-new-dao" > $dao
 
 # Create a token for the DAO, controlled by the connected wallet
-aragonos:new-token "My Token" "MTK" @me => [$token]
+aragonos:new-token "My Token" "MTK" @me > $token
 ```
 
 ## Combining with Simulation
@@ -186,7 +186,7 @@ load sim
 sim:fork (
   aragonos:connect my-dao.aragonid.eth (
     grant CREATE_VOTES_ROLE on @app(voting) to @me
-    install agent => [$agent]
+    install agent > $agent
     sim:expect @bool($agent != 0x0000000000000000000000000000000000000000)
   )
 )

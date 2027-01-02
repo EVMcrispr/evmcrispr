@@ -18,7 +18,7 @@ Progress of a bridge transfer: pending, claimable, done, failed (arrived but did
 
 | Name | Type | Description |
 |------|------|-------------|
-| `transferId` | `string \| task` | The transfer, as bridges:bridge gave it with => [$transfer], or the transaction hash of the bridge on the source chain |
+| `transferId` | `string \| task` | The transfer, as bridges:bridge gave it with > $transfer, or the transaction hash of the bridge on the source chain |
 | `[index]` | `number` | Which transfer of the transaction, counted from 0, when it holds several with the same adapter |
 | `adapter:` | `bridge-adapter` | Adapter that initiated the transfer (default: detected from the source transaction) |
 | `fromChain:` | `chain` | Source chain of the transfer (default: probed across supported chains) |
@@ -48,7 +48,6 @@ later successful replay. When the check is unavailable it returns `unknown`.
 
 ```evml
 load bridges
-load std
 
 print @bridges:status(0x1111111111111111111111111111111111111111111111111111111111111111)
 ```
@@ -57,7 +56,6 @@ Poll a transfer of an earlier script until it is ready to claim, then finalize i
 
 ```evml
 load bridges
-load std
 
 set $transferId 0x1111111111111111111111111111111111111111111111111111111111111111
 loop until @bool(@bridges:status($transferId) == "claimable") (

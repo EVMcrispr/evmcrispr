@@ -72,16 +72,16 @@ describe("an output that was the first argument", () => {
         code: "deprecated-output",
         severity: "warning",
         message:
-          "What formerly:make gives is named after the line now: write `=> [$n]` at its end",
+          "What formerly:make gives is named after the line now: write `> $n` at its end",
       },
     ]);
   });
 
   it("is an input with the names at the end", async () => {
-    const script = "set $x 7\nformerly:make $x 2 => [$n]\nprint $n";
+    const script = "set $x 7\nformerly:make $x 2 > $n\nprint $n";
     expect(await run(script)).toEqual(["2"]);
     expect(await said(script)).toEqual([]);
-    expect(await run("set $x 7\nformerly:make $x 2 => [_]\nprint $x")).toEqual([
+    expect(await run("set $x 7\nformerly:make $x 2 > _\nprint $x")).toEqual([
       "7",
     ]);
   });
@@ -99,17 +99,17 @@ describe("an output that was the first argument", () => {
   });
 
   it("is refused together with the names at the end", async () => {
-    const script = 'formerly:note $x "hi" => [$y]';
-    const message = /named twice: keep `=> \[\$y\]` and remove \$x/;
+    const script = 'formerly:note $x "hi" > $y';
+    const message = /named twice: keep `> \$y` and remove \$x/;
     await expect(run(script)).rejects.toThrow(message);
     expect((await said(script)).map((d) => d.message).join()).toMatch(message);
   });
 
   it("more names than it gives are refused in the editor too", async () => {
-    expect(await said("formerly:note => [$a $b]")).toMatchObject([
+    expect(await said("formerly:note > $a $b")).toMatchObject([
       {
         code: "outputs",
-        message: "note gives 1 value, and `=>` names 2",
+        message: "note gives 1 value, and `>` names 2",
       },
     ]);
   });

@@ -30,7 +30,7 @@ fn main(x: Field, y: pub Field) {
     assert(x != y);
 }
 NOIR
-noir:prove --noir $src --inputs [x:3 y:5] => [$proof]
+noir:prove --noir $src --inputs [x:3 y:5] > $proof
 set [$p $signals] @noir:proof($proof)
 exec $verifier "verify(bytes,bytes32[])(bool)" $p $signals
 ```

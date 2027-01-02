@@ -44,7 +44,7 @@ describe("Semaphore > commands > identity", () => {
     };
 
     await evm.interpret(
-      "load semaphore\nsemaphore:identity => [$id]",
+      "load semaphore\nsemaphore:identity > $id",
       actionCallback,
     );
     bunExpect(signed).toEqual([stringToHex(IDENTITY_MESSAGE)]);
@@ -68,7 +68,7 @@ describeCommand("identity", {
   errorCases: [
     {
       name: "should fail without an execution context",
-      script: "semaphore:identity => [$id]",
+      script: "semaphore:identity > $id",
       error: "requires an execution context with wallet access",
     },
   ],

@@ -37,7 +37,9 @@ load vault
 
 switch mainnet
 vault:request-deposit 1000e6 into 0xFE6920eB6C421f1179cA8c8d4170530CDBdfd77A
+```
 
+```evml
 # Request a deposit for another controller, who will claim the shares
 load vault
 
@@ -55,7 +57,6 @@ Wait for fulfillment and claim in one long-running script:
 
 ```evml
 load vault
-load std
 
 switch mainnet
 vault:request-deposit 1000e6 into 0xFE6920eB6C421f1179cA8c8d4170530CDBdfd77A

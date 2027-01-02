@@ -184,7 +184,7 @@ describe("Core > hover", () => {
       // command's own argDefs to decide what to bind, so any
       // `type: "variable"` argDef on any command participates in
       // prewarm automatically.
-      const script = 'sign "hello" => [$sig]\nprint $sig';
+      const script = 'sign "hello" > $sig\nprint $sig';
       const evm = ctx.createWorkspace();
       await evm.prewarm(script);
       const result = await evm.getHoverInfo(script, { line: 2, col: 8 });
@@ -240,7 +240,7 @@ describe("Core > hover", () => {
     it("seeds capture slots and flags under every capture arrow", async () => {
       // Seeding is a property of the clause, not of its timing: all four
       // arrows bind their destructure slot and their bool flag.
-      for (const arrow of ["=!>", "=?!>", "-!>", "-?!>"]) {
+      for (const arrow of ["!>", "?!>", "-!>", "-?!>"]) {
         const script = [
           `exec $contract transfer(uint) 100 ${arrow} Boom(uint) [$slot]`,
           `exec $contract approve(address,uint) $spender 1 ${arrow} $flag`,
@@ -615,8 +615,8 @@ describe("Core > hover", () => {
       );
       expect(text).to.include("SameToken()");
       // Declarations are refusals: the card points at the refusal arrows.
-      expect(text).to.include("=!>");
-      expect(text).to.include("=?!>");
+      expect(text).to.include("!>");
+      expect(text).to.include("?!>");
       expect(text).to.not.include("-!>");
     });
 
@@ -631,7 +631,7 @@ describe("Core > hover", () => {
       expect(text).to.include("**Errors**");
       expect(text).to.include("NoExplorer(uint256)");
       expect(text).to.include("The chain has no supported explorer");
-      expect(text).to.include("=!>");
+      expect(text).to.include("!>");
       expect(text).to.not.include("-!>");
     });
 
@@ -642,7 +642,7 @@ describe("Core > hover", () => {
     });
 
     it("describes a captured name declared by the command", async () => {
-      const script = "load coretest\ncoretest:risky =!> BelowMinimum [$min]";
+      const script = "load coretest\ncoretest:risky !> BelowMinimum [$min]";
       const result = await ctx.hover(script, {
         line: 2,
         col: colOf(script, 2, "BelowMinimum"),
@@ -661,7 +661,7 @@ describe("Core > hover", () => {
     });
 
     it("describes a captured name declared by a helper, under either refusal arrow", async () => {
-      for (const arrow of ["=!>", "=?!>"]) {
+      for (const arrow of ["!>", "?!>"]) {
         const script = `load coretest\ncoretest:risky @coretest:hfail() ${arrow} NoExplorer`;
         const result = await ctx.hover(script, {
           line: 2,
@@ -677,10 +677,10 @@ describe("Core > hover", () => {
 
     it("shows every declaration of an ambiguous captured name", async () => {
       const script =
-        "load coretest\ncoretest:risky @coretest:hfail() =!> Shared";
+        "load coretest\ncoretest:risky @coretest:hfail() !> Shared";
       const result = await ctx.hover(script, {
         line: 2,
-        col: colOf(script, 2, "=!> Shared") + 4,
+        col: colOf(script, 2, "!> Shared") + 4,
       });
       expect(result).to.not.be.null;
       const text = result!.contents.join("\n");
@@ -710,7 +710,7 @@ describe("Core > hover", () => {
         .with({ chainId: gnosis.id, transports })
         .workspace();
       const script =
-        "load coretest\ncoretest:risky @coretest:hfail() =!> NoExplorer";
+        "load coretest\ncoretest:risky @coretest:hfail() !> NoExplorer";
       const position = {
         line: 2,
         col: colOf(script, 2, "NoExplorer"),
@@ -739,7 +739,7 @@ describe("Core > hover", () => {
     });
 
     it("returns nothing for a name no declaration covers", async () => {
-      const script = "load coretest\ncoretest:risky =!> Whatever";
+      const script = "load coretest\ncoretest:risky !> Whatever";
       const result = await ctx.hover(script, {
         line: 2,
         col: colOf(script, 2, "Whatever"),

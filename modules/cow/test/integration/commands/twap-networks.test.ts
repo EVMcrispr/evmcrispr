@@ -73,7 +73,7 @@ describe("TWAP > five-network deployment and lifecycle smoke", () => {
           );
           return interpreter;
         };
-        const create = `cow:twap 2e18 ${WRAPPED_NATIVE[chain.id]} to ${TWAP_NETWORKS[chain.id].usdc} --parts 2 --every 300 --min 2 --offline true => [$order]`;
+        const create = `cow:twap 2e18 ${WRAPPED_NATIVE[chain.id]} to ${TWAP_NETWORKS[chain.id].usdc} --parts 2 --every 300 --min 2 --offline true > $order`;
         const readRef = (interpreter: Interpreter) =>
           findReference(
             client as any,

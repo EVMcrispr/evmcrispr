@@ -12,7 +12,7 @@ export default defineHelper({
     {
       name: "order",
       type: "task",
-      description: "The order, as cow:sell or cow:buy gave it with => [$order]",
+      description: "The order, as cow:sell or cow:buy gave it with > $order",
     },
   ],
   async run(module: Cow, { order }) {

@@ -18,7 +18,7 @@ bridges:claim <transferId> [index]
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `transferId` | `string \| task` | Build time | The transfer, as bridges:bridge gave it with => [$transfer], or the transaction hash of the bridge on the source chain |
+| `transferId` | `string \| task` | Build time | The transfer, as bridges:bridge gave it with > $transfer, or the transaction hash of the bridge on the source chain |
 | `[index]` | `number` | Build time | Which transfer of the transaction, counted from 0, when it holds several with the same adapter |
 
 ## Options
@@ -47,7 +47,7 @@ Send, wait for the attestation and claim, in one long-running script:
 load bridges
 
 switch mainnet
-bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using CCTPv2 => [$transfer]
+bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using CCTPv2 > $transfer
 switch base
 bridges:claim $transfer
 ```
@@ -56,7 +56,6 @@ Claim one of an earlier script once it is attested:
 
 ```evml
 load bridges
-load std
 
 set $transferId 0x1111111111111111111111111111111111111111111111111111111111111111
 loop until @bool(@bridges:status($transferId) == "claimable") (
@@ -91,7 +90,7 @@ load sim
 
 switch mainnet
 sim:fork --using anvil (
-  bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using CCTPv2 => [$transfer]
+  bridges:bridge 100e6 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 to base --using CCTPv2 > $transfer
   switch base
   sim:set-balance @me 1e18
   bridges:claim $transfer

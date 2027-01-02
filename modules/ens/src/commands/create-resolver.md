@@ -9,7 +9,7 @@ Smart blocks: build-time inputs only. The resolver's address is predicted from i
 ## Syntax
 
 ```evml
-ens:create-resolver [=> [$resolver]]
+ens:create-resolver [> $resolver]
 ```
 
 ## Options
@@ -21,7 +21,7 @@ ens:create-resolver [=> [$resolver]]
 
 ## Outputs
 
-Name them after the line with `=> [$name]`.
+Name them after the line with `> $name`.
 
 | Name | Type | Description |
 |------|------|-------------|
@@ -35,12 +35,12 @@ Name them after the line with `=> [$name]`.
 load ens
 
 # A resolver of your own, then a name that uses it
-ens:create-resolver => [$resolver]
+ens:create-resolver > $resolver
 ens:set-resolver mydao.eth $resolver
 ens:set-text mydao.eth url "https://mydao.example"
 
 # Or register a name with it from the start
-ens:create-resolver --salt @hash("mydao resolver") => [$resolver]
+ens:create-resolver --salt @hash("mydao resolver") > $resolver
 ens:register mydao @me 1y --secret @hash("my registration secret") --resolver $resolver
 ```
 

@@ -9,7 +9,7 @@ Smart blocks: build-time inputs only. DAO name registration and deterministic co
 ## Syntax
 
 ```evml
-aragonos:new-dao <daoName> [=> [$dao]]
+aragonos:new-dao <daoName> [> $dao]
 ```
 
 ## Arguments
@@ -20,7 +20,7 @@ aragonos:new-dao <daoName> [=> [$dao]]
 
 ## Outputs
 
-Name them after the line with `=> [$name]`.
+Name them after the line with `> $name`.
 
 | Name | Type | Description |
 |------|------|-------------|
@@ -30,7 +30,7 @@ Name them after the line with `=> [$name]`.
 
 ```evml
 # Create a new DAO
-aragonos:new-dao "my-dao" => [$dao]
+aragonos:new-dao "my-dao" > $dao
 ```
 
 <!-- HAND-WRITTEN -->

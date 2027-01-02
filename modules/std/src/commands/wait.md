@@ -9,7 +9,7 @@ Smart blocks: cannot be nested. This command performs an immediate wallet, RPC, 
 ## Syntax
 
 ```evml
-wait [for] [...duration] [=> [...result]]
+wait [for] [...duration] [> ...result]
 ```
 
 ## Arguments
@@ -27,7 +27,7 @@ wait [for] [...duration] [=> [...result]]
 
 ## Outputs
 
-Name them after the line with `=> [$name]`.
+Name them after the line with `> $name`.
 
 | Name | Type | Description |
 |------|------|-------------|
@@ -35,7 +35,7 @@ Name them after the line with `=> [$name]`.
 
 ## Errors
 
-Failures this command declares. Capture them by name with the refusal arrows `=?!>` or `=!>` — see [Refusal captures](/language/captures/#refusal-captures).
+Failures this command declares. Capture them by name with the refusal arrows `?!>` or `!>` — see [Refusal captures](/language/captures/#refusal-captures).
 
 | Error | Description |
 |-------|-------------|
@@ -67,8 +67,8 @@ sim:fork (
 # Two transfers at once, going on when both arrived
 load bridges
 switch mainnet
-bridges:bridge 1e18 @token(ETH) to base --using NativeBridge --async true => [$a]
-bridges:bridge 1e18 @token(ETH) to optimism --using NativeBridge --async true => [$b]
+bridges:bridge 1e18 @token(ETH) to base --using NativeBridge --async true > $a
+bridges:bridge 1e18 @token(ETH) to optimism --using NativeBridge --async true > $b
 wait for $a $b --timeout 1h
 ```
 
@@ -76,8 +76,8 @@ wait for $a $b --timeout 1h
 
 - `wait for` goes on once every task ended well. The first that fails stops
   it, and the others go on by themselves. `--timeout` is of the whole wait.
-- One task gives its values: `wait for $order => [$spent $received]`. Several
-  give a list each: `wait for $a $b => [[$spent] [_ $received]]`.
+- One task gives its values: `wait for $order > $spent $received`. Several
+  give a list each: `wait for $a $b > [$spent] [_ $received]`.
 
 - In live execution the client really waits (the script pauses between
   transactions); in `sim:fork` blocks the fork's timestamp is advanced

@@ -227,7 +227,7 @@ and inclusion evidence. Show the actionable cause first.
 | Sent with unknown outcome | Preserve the identifier. Block dependent work and reconcile before resubmission |
 | Declared task refusal, timeout or run cancellation | Match declared refusals on the command. Timeout ends this wait only. Run cancellation bypasses captures |
 
-Use `=!>` and `=?!>` for declared command failures and `-!>` and `-?!>`
+Use `!>` and `?!>` for declared command failures and `-!>` and `-?!>`
 for the relevant contract revert. An earlier transaction's revert cannot
 be caught by a later helper. Handle the original action's matching capture
 once. A pending transfer at scope exit remains pending. A recorded failure

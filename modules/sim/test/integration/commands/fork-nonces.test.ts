@@ -163,9 +163,9 @@ sim:fork ${forkOpts} (
 load contracts
 sim:fork ${forkOpts} (
   sim:set-balance @me 100e18
-  contracts:deploy ${INIT_CODE} => [$c]
+  contracts:deploy ${INIT_CODE} > $c
 )
-contracts:deploy ${INIT_CODE} => [$c]`,
+contracts:deploy ${INIT_CODE} > $c`,
         client,
       );
       await interpreter.interpret();
@@ -180,11 +180,11 @@ send @me --value 1
 sim:fork ${engine} (
   sim:expect @bool(@contracts:next(@me) == ${second})
   send @me --value 1
-  contracts:deploy ${INIT_CODE} => [$b]
+  contracts:deploy ${INIT_CODE} > $b
   sim:expect @bool($b == ${third})
   sim:expect @bool(@contracts:codeAt($b) == 0x01)
 )
-contracts:deploy ${INIT_CODE} => [$c]`,
+contracts:deploy ${INIT_CODE} > $c`,
         client,
       );
       await interpreter.interpret();
@@ -195,13 +195,13 @@ contracts:deploy ${INIT_CODE} => [$c]`,
       const interpreter = createInterpreter(
         `load sim
 load contracts
-contracts:deploy ${INIT_CODE} => [$a]
+contracts:deploy ${INIT_CODE} > $a
 sim:fork ${engine} (
   sim:expect @bool(@contracts:codeAt($a) == 0x01)
-  contracts:deploy ${INIT_CODE} => [$b]
+  contracts:deploy ${INIT_CODE} > $b
   sim:expect @bool($b == ${second})
 )
-contracts:deploy ${INIT_CODE} => [$c]`,
+contracts:deploy ${INIT_CODE} > $c`,
         client,
       );
       await interpreter.interpret();

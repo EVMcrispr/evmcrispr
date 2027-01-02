@@ -8,11 +8,9 @@ const read = (script: string) => {
   return { command: ast.body[0] as CommandExpressionNode, errors };
 };
 
-describe("=> [...] after a command", () => {
+describe("> ... after a command", () => {
   it("is what its outputs are captured in, and no argument", () => {
-    const { command, errors } = read(
-      "cow:sell 1 $a to $b --min 3 => [$order _]",
-    );
+    const { command, errors } = read("cow:sell 1 $a to $b --min 3 > $order _");
     expect(errors).toEqual([]);
     expect(command.args).toHaveLength(4);
     expect(command.opts).toHaveLength(1);
@@ -20,7 +18,7 @@ describe("=> [...] after a command", () => {
   });
 
   it("comes after a block, inside a block too", () => {
-    const { command, errors } = read("batch (\n  a:b 1 => [$x]\n) => [$y]");
+    const { command, errors } = read("batch (\n  a:b 1 > $x\n) > $y");
     expect(errors).toEqual([]);
     expect(command.outputCapture).toEqual(["y"]);
     expect(command.args).toHaveLength(1);
@@ -35,7 +33,7 @@ describe("=> [...] after a command", () => {
 
   it("goes with the captures of a refusal", () => {
     const { command, errors } = read(
-      "wait for $order => [_ $got] =?!> Expired $expired",
+      "wait for $order > _ $got ?!> Expired $expired",
     );
     expect(errors).toEqual([]);
     expect(command.outputCapture).toEqual([null, "got"]);
@@ -43,17 +41,20 @@ describe("=> [...] after a command", () => {
   });
 
   it("says which names are live", () => {
-    const { command, errors } = read("print 1 => [$a! [_ $b]]");
+    const { command, errors } = read("print 1 > $a! [_ $b]");
     expect(errors).toEqual([]);
     expect(command.outputCapture).toEqual(["a", [null, "b"]]);
     expect(command.outputLive).toEqual(["a"]);
   });
 
+  it("is refused before an argument", () => {
+    expect(read("print > $a 2").errors).toHaveLength(1);
+  });
+
   for (const [script, said] of [
-    ["print 1 =>", "after `=>` come the names"],
-    ["print 1 => $x", "after `=>` come the names"],
-    ["print => [$a] 2", "`=>` comes after the arguments"],
-    ["print 1 => [$a] --b 2", "`=>` comes after the arguments"],
+    ["print 1 > 5", "after `>` come the names"],
+    ["print 1 > $a > $b", "one `>` names all that the command gives"],
+    ["print 1 > $a --b 2", "the captures come after the options"],
   ])
     it(`is refused in ${script}`, () => {
       const { errors } = read(script);

@@ -23,8 +23,8 @@ placeholders. Each code block is a separate script, unless stated otherwise.
 
 | Step | Command | Result |
 |---|---|---|
-| Propose | [`safe:propose-offline <safe> <block \| cancel \| "message"> => [$tx]`](/reference/safe/commands/propose-offline/) | Unsigned JSON in `$tx`. No wallet needed. |
-| Confirm | [`safe:confirm-offline <safe> <$tx \| safeTxHash> => [$tx]`](/reference/safe/commands/confirm-offline/) | The JSON with your signature added, after reviewing it. |
+| Propose | [`safe:propose-offline <safe> <block \| cancel \| "message"> > $tx`](/reference/safe/commands/propose-offline/) | Unsigned JSON in `$tx`. No wallet needed. |
+| Confirm | [`safe:confirm-offline <safe> <$tx \| safeTxHash> > $tx`](/reference/safe/commands/confirm-offline/) | The JSON with your signature added, after reviewing it. |
 | Combine | [`@safe:merge($a $b …)`](/reference/safe/helpers/merge/) | One JSON with the signatures of copies signed in parallel. |
 | Confirm on-chain | [`safe:confirm-onchain <safe> $tx`](/reference/safe/commands/confirm-onchain/) | An `approveHash` transaction; nothing to exchange. |
 | Execute | [`safe:execute <safe> $tx`](/reference/safe/commands/execute/) | The transaction, executed. |
@@ -41,10 +41,10 @@ signing anything.
 |---|---|---|---|
 | 1 | Team exchanging JSON | `propose-offline` → `confirm-offline` (each owner) → `@safe:merge` → `execute $tx` | [Prepare](#prepare-a-safe-transaction), [sign](#review-and-sign), [execute](#combine-and-execute) |
 | 2 | On-chain confirmations from JSON | `propose-offline` → `confirm-onchain $tx` (each owner) → `execute $tx` | [Confirm on-chain](#confirm-on-chain-from-json) |
-| 3 | Moving between the service and JSON | `propose $tx` (JSON → service), `confirm-offline <hash> => [$tx]` (service → JSON) | [Service and JSON](#move-between-the-service-and-json) |
+| 3 | Moving between the service and JSON | `propose $tx` (JSON → service), `confirm-offline <hash> > $tx` (service → JSON) | [Service and JSON](#move-between-the-service-and-json) |
 | 4 | Owner Safes | `confirm-offline`, run by each owner of the owner Safe | [Owner Safes](#owner-safes) |
-| 5 | Signing a message for a dapp | `propose-offline "text" => [$msg]` → `confirm-offline $msg => [$msg]` → `@safe:signature` | [Sign messages](#sign-messages-offline) |
-| 6 | Cancelling a pending transaction | `propose-offline cancel --nonce <n> => [$r]`, then flow 1 or 2 | [Cancel](#cancel-offline) |
+| 5 | Signing a message for a dapp | `propose-offline "text" > $msg` → `confirm-offline $msg > $msg` → `@safe:signature` | [Sign messages](#sign-messages-offline) |
+| 6 | Cancelling a pending transaction | `propose-offline cancel --nonce <n> > $r`, then flow 1 or 2 | [Cancel](#cancel-offline) |
 | 7 | Air-gapped review | `@safe:verify($safe $tx no-rpc:true)` | [Review without signing](#review-without-signing) |
 
 ## Prepare a Safe transaction
@@ -60,7 +60,7 @@ set $receiver 0x2222222222222222222222222222222222222222
 
 safe:propose-offline $safe (
   exec @token(DAI) "transfer(address,uint256)" $receiver 100e18
-) => [$tx]
+) > $tx
 print $tx
 ```
 
@@ -110,7 +110,7 @@ load http [@fetch]
 set $safe 0x1111111111111111111111111111111111111111
 set $tx @fetch(stdin:)
 
-safe:confirm-offline $safe $tx => [$tx]
+safe:confirm-offline $safe $tx > $tx
 print $tx
 ```
 
@@ -224,14 +224,14 @@ Signed JSON can be handed to the Safe web app at any point.
 the rest become confirmations, with no wallet prompt, so a non-owner can post
 owner-signed JSON. It reviews the JSON first, like `safe:confirm-offline`,
 and also checks the service for other transactions queued at its nonce. In the other direction,
-`safe:confirm-offline $safe <safeTxHash> => [$tx]` exports a queued transaction
+`safe:confirm-offline $safe <safeTxHash> > $tx` exports a queued transaction
 with its confirmations plus your signature:
 
 ```evml
 load safe
 
 set $safe 0x1111111111111111111111111111111111111111
-safe:confirm-offline $safe 0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa => [$tx]
+safe:confirm-offline $safe 0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa > $tx
 print $tx
 ```
 
@@ -259,10 +259,10 @@ transaction:
 ```evml novalidate
 safe:propose-offline $safe (
   safe:add-owner $newOwner
-) => [$tx]
+) > $tx
 safe:propose-offline $ownerSafe (
   safe:confirm-onchain $safe $tx --allow-new-owners $newOwner
-) => [$approval]
+) > $approval
 ```
 
 ```evml novalidate
@@ -289,8 +289,8 @@ threshold is met:
 load safe
 
 set $safe 0x1111111111111111111111111111111111111111
-safe:propose-offline $safe "I agree to the terms" => [$msg]
-safe:confirm-offline $safe $msg => [$msg]
+safe:propose-offline $safe "I agree to the terms" > $msg
+safe:confirm-offline $safe $msg > $msg
 print @safe:signature($safe $msg)
 ```
 
@@ -308,7 +308,7 @@ a zero-value call from the Safe to itself:
 load safe
 
 set $safe 0x1111111111111111111111111111111111111111
-safe:propose-offline $safe cancel --nonce 42 => [$rejection]
+safe:propose-offline $safe cancel --nonce 42 > $rejection
 print $rejection
 ```
 

@@ -55,10 +55,10 @@ describe("Sim > commands > fork > cross-chain (ethereumjs)", () => {
       await evm.interpret(`load sim
 sim:fork --using ${mode} (
   sim:set-balance @me 1e18
-  send ${ADDR_A} --value 1 $> $first
+  send ${ADDR_A} --value 1 -> $first
   switch mainnet
   sim:set-balance @me 1e18
-  send ${ADDR_A} --value 1 $> $other
+  send ${ADDR_A} --value 1 -> $other
   sim:expect @bool($first != $other)
 )`);
     });

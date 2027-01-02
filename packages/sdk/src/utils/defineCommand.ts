@@ -122,7 +122,7 @@ export interface CommandContext<
   interpreters: NodesInterpreters;
   /** Says what the command does. */
   report: CommandReport;
-  /** Leaves one of the command's `outputs`, for `=> [$name]`. */
+  /** Leaves one of the command's `outputs`, for `> $name`. */
   /** A value a smart batch computes on-chain is named `$name!`, and is what
    *  it was before the command's calls. */
   output(name: string, value: Data | Live | TaskReference): void;
@@ -144,7 +144,7 @@ export interface CommandConfig<
   description?: string;
   args: A;
   opts?: O;
-  /** What it gives, for a script to name with `=> [$name]` after the line.
+  /** What it gives, for a script to name with `> $name` after the line.
    *  `run` leaves each with `output`. */
   outputs?: OutputDef[];
   /** Its only output was its first argument, `$name`, before it was named
@@ -189,6 +189,10 @@ export interface CommandConfig<
   experimental?: boolean;
 }
 
+/** What is said of a command without outputs that is to name one. */
+export const givesNothing = (name: string) =>
+  `${name} gives nothing that \`>\` could name. What a call returns can be named only inside a smart block: \`batch !( … )\``;
+
 /** Whether a line may name what its command gives. */
 export function checkOutputs(
   { outputCapture }: CommandExpressionNode,
@@ -196,11 +200,10 @@ export function checkOutputs(
   outputs: readonly OutputDef[] = [],
 ): void {
   if (!outputCapture) return;
-  if (!outputs.length)
-    throw new ErrorException(`${name} gives nothing that \`=>\` could name`);
+  if (!outputs.length) throw new ErrorException(givesNothing(name));
   if (outputs.at(-1)!.rest || outputCapture.length <= outputs.length) return;
   throw new ErrorException(
-    `${name} gives ${outputs.length} value${outputs.length > 1 ? "s" : ""}, and \`=>\` names ${outputCapture.length}`,
+    `${name} gives ${outputs.length} value${outputs.length > 1 ? "s" : ""}, and \`>\` names ${outputCapture.length}`,
   );
 }
 
@@ -238,7 +241,7 @@ function checkWaited(
     );
   const rest = outputs.filter(({ waited }) => waited);
   throw new ErrorException(
-    `with --async true only the task of ${name} can be named: \`wait for $${known[0]?.name} => [${rest.map((o) => `$${o.name}`).join(" ")}]\` gives the rest`,
+    `with --async true only the task of ${name} can be named: \`wait for $${known[0]?.name} > ${rest.map((o) => `$${o.name}`).join(" ")}\` gives the rest`,
   );
 }
 
@@ -286,9 +289,7 @@ export function defineCommand<
 
       const smartState = interpreters.batchContext?.smartState;
       if (c.returnCapture && !smartState) {
-        throw new ErrorException(
-          "-> [...] return capture is only valid inside a smart batch",
-        );
+        throw new ErrorException(givesNothing(config.name));
       }
       if (smartState && config.smartSupport?.kind === "incompatible") {
         throw new ErrorException(

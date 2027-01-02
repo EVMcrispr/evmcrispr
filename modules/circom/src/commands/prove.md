@@ -11,7 +11,7 @@ Smart blocks: build-time inputs only. Witness generation and proving artifacts a
 ## Syntax
 
 ```evml
-circom:prove [=> [$proof]]
+circom:prove [> $proof]
 ```
 
 ## Options
@@ -27,7 +27,7 @@ circom:prove [=> [$proof]]
 
 ## Outputs
 
-Name them after the line with `=> [$name]`.
+Name them after the line with `> $name`.
 
 | Name | Type | Description |
 |------|------|-------------|
@@ -41,7 +41,7 @@ Name them after the line with `=> [$name]`.
 load circom
 
 # From pre-built artifacts (production workflow — zkey from a real ceremony)
-circom:prove --wasm ipfs://<wasm-cid> --zkey ipfs://<zkey-cid> --inputs [a:3 b:11] => [$proof]
+circom:prove --wasm ipfs://<wasm-cid> --zkey ipfs://<zkey-cid> --inputs [a:3 b:11] > $proof
 
 # From circom source, DEV-ONLY in-place setup
 set $src <<<CIRCOM
@@ -54,13 +54,13 @@ template Multiplier2() {
 }
 component main = Multiplier2();
 CIRCOM
-circom:prove --circom $src --ptau dev --inputs [a:3 b:11] => [$proof]
+circom:prove --circom $src --ptau dev --inputs [a:3 b:11] > $proof
 
 set [$a $b $c $signals] @circom:proof($proof)
 exec $verifier "verifyProof(uint256[2],uint256[2][2],uint256[2],uint256[1])" $a $b $c $signals
 
 # plonk: deterministic setup, production-grade with a real ptau
-circom:prove --circom $src --system plonk --inputs [a:3 b:11] => [$proof]
+circom:prove --circom $src --system plonk --inputs [a:3 b:11] > $proof
 set [$p $signals] @circom:proof($proof)
 exec $verifier "verifyProof(uint256[24],uint256[1])" $p $signals
 ```

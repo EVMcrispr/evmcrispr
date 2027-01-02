@@ -64,6 +64,7 @@ set $oracle 0x0102030405060708090a0b0c0d0e0f1011121314
 assert [$oracle::!{drift()(int256)} <= -5] --because "above it there is nothing to correct"
 
 # Check a whole tuple, or several outputs in their declared order
+set $vault 0x44fA8E6f47987339850636F88629646662444216
 assert [$vault::!{row()((int8,string,uint256[]))} == [5 "ok" [1 2]]]
 assert [$vault::!{pair()(int256,uint256)} == [-1 5]]
 

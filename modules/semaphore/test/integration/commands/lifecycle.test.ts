@@ -64,10 +64,10 @@ const expectScriptError = async (script: string, fragment: string) => {
 const OPEN_FORK = `load sim
 load lang
 load circom
-semaphore:identity => [$me]
+semaphore:identity > $me
 sim:fork --using anvil (
   sim:set-balance @me 1000e18
-  semaphore:create-group => [$group]
+  semaphore:create-group > $group
   semaphore:add-member [$me ${BOB} ${CAROL}] to $group`;
 
 describe("Semaphore > commands > lifecycle (create-group / add-member / prove / validate / remove-member)", () => {
@@ -79,7 +79,7 @@ describe("Semaphore > commands > lifecycle (create-group / add-member / prove / 
         `${OPEN_FORK}
   sim:expect @bool(@semaphore:size($group) == 3)
   sim:expect @bool(@semaphore:root($group) == @circom:tree.root(@semaphore:members($group)))
-  semaphore:prove --group $group --message "gm anon" --scope "test-poll" => [$proof]
+  semaphore:prove --group $group --message "gm anon" --scope "test-poll" > $proof
   sim:expect @bool(@semaphore:verify($proof $group))
   sim:expect @bool(@semaphore:nullifier("test-poll" $me) > 0)
   semaphore:validate $proof for $group
@@ -107,9 +107,9 @@ describe("Semaphore > commands > lifecycle (create-group / add-member / prove / 
     async () => {
       await expectScriptError(
         `${OPEN_FORK}
-  semaphore:prove --group $group --message 1 --scope 7 --identity $me => [$proof]
+  semaphore:prove --group $group --message 1 --scope 7 --identity $me > $proof
   semaphore:validate $proof for $group
-  semaphore:prove --group $group --message 2 --scope 7 => [$again]
+  semaphore:prove --group $group --message 2 --scope 7 > $again
   semaphore:validate $again for $group
 )`,
         // The nullifier-reuse revert surfaces as a failed transaction.
@@ -124,12 +124,12 @@ describe("Semaphore > commands > lifecycle (create-group / add-member / prove / 
     async () => {
       await expectScriptError(
         `load sim
-semaphore:identity => [$me]
+semaphore:identity > $me
 sim:fork --using anvil (
   sim:set-balance @me 1000e18
-  semaphore:create-group => [$group]
+  semaphore:create-group > $group
   semaphore:add-member [${BOB} ${CAROL}] to $group
-  semaphore:prove --group $group --message 1 --scope 1 => [$proof]
+  semaphore:prove --group $group --message 1 --scope 1 > $proof
 )`,
         "is not a member of group",
       );
@@ -140,12 +140,12 @@ sim:fork --using anvil (
   it("only proves with an identity of this session (--identity)", async () => {
     await expectScriptError(
       `load sim
-semaphore:identity => [$me]
+semaphore:identity > $me
 sim:fork --using anvil (
   sim:set-balance @me 1000e18
-  semaphore:create-group => [$group]
+  semaphore:create-group > $group
   semaphore:add-member [$me ${BOB}] to $group
-  semaphore:prove --group $group --message 1 --scope 1 --identity ${BOB} => [$proof]
+  semaphore:prove --group $group --message 1 --scope 1 --identity ${BOB} > $proof
 )`,
       `no identity with commitment ${BOB} in this session`,
     );
@@ -156,8 +156,8 @@ sim:fork --using anvil (
       `load sim
 sim:fork --using anvil (
   sim:set-balance @me 1000e18
-  semaphore:create-group => [$group]
-  semaphore:prove --group $group --message 1 --scope 1 => [$proof]
+  semaphore:create-group > $group
+  semaphore:prove --group $group --message 1 --scope 1 > $proof
 )`,
       "no identity in this session",
     );
@@ -168,7 +168,7 @@ sim:fork --using anvil (
       `load sim
 sim:fork --using anvil (
   sim:set-balance @me 1000e18
-  semaphore:create-group => [$group]
+  semaphore:create-group > $group
   semaphore:add-member ${BOB} to $group
   semaphore:remove-member ${CAROL} from $group
 )`,

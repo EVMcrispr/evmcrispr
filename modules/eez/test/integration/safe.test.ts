@@ -38,7 +38,7 @@ contract Minter {
   function mintBadge(IBadge badge) external { badge.mint(msg.sender); }
 }
 SOL
-  contracts:deploy @contracts:solidity($minterSrc) => [$minter]
+  contracts:deploy @contracts:solidity($minterSrc) > $minter
   switch gnosisChiado
   sim:set-balance @me 10e18
   set $badgeSrc <<<SOL
@@ -51,7 +51,7 @@ contract Badge {
   function mint(address to) external { require(msg.sender == minter, "only minter"); balanceOf[to] += 1; }
 }
 SOL
-  contracts:deploy @contracts:solidity($badgeSrc) --constructor "constructor(address)" --constructor-args [@eez:proxy(chiadoX $minter)] => [$badge]
+  contracts:deploy @contracts:solidity($badgeSrc) --constructor "constructor(address)" --constructor-args [@eez:proxy(chiadoX $minter)] > $badge
   eez:deploy-proxy $minter
   switch chiadoX
   eez:deploy-proxy $badge

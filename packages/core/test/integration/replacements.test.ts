@@ -25,8 +25,8 @@ afterAll(async () => {
 });
 
 for (const [module, deploy] of [
-  ["contracts", "deploy 0x60006000f3 => [$child]"],
-  ["proxies", "clone 0x0000000000000000000000000000000000001234 => [$child]"],
+  ["contracts", "deploy 0x60006000f3 > $child"],
+  ["proxies", "clone 0x0000000000000000000000000000000000001234 > $child"],
 ]) {
   it(`stops after ${module} creates at a different nonce on Anvil`, async () => {
     const transport = http(node.url);
@@ -94,8 +94,8 @@ it("uses the consumed account nonce after a mined CREATE revert on Anvil", async
   const results: string[] = [];
   await runtime.interpret(
     `load contracts
-contracts:deploy 0x60006000fd => [$bad] -?!> $failed
-contracts:deploy 0x60006000f3 => [$good]`,
+contracts:deploy 0x60006000fd > $bad -?!> $failed
+contracts:deploy 0x60006000f3 > $good`,
     async (action) => {
       if (!isTransactionAction(action) || action.to)
         throw new Error("unexpected action");

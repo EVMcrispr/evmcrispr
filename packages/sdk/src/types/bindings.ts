@@ -64,6 +64,8 @@ export type ModuleData = {
   helperSwitchesChain?: Record<string, boolean>;
   /** On-chain faces that check the number of their arguments themselves. */
   helperCountsOwnArgs?: Record<string, boolean>;
+  /** Those whose `!` form answers something else than the plain one. */
+  helperFacesDiffer?: Record<string, boolean>;
   /** Human-readable descriptions for each command (keyed by command name). */
   commandDescriptions?: Record<string, string>;
   /** Module constants (zero-arg `@NAME` values). */

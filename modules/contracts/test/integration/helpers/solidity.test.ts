@@ -211,13 +211,13 @@ contract Counter {
   function inc() public { n++; }
 }
 SOL
-contracts:deploy @contracts:solidity($src) => [$counter]`,
+contracts:deploy @contracts:solidity($src) > $counter`,
       },
       {
         description:
           "Compile a contract hosted at a URL with custom compiler options",
         code: `set $url 'https://sources.example.com/Counter.sol'
-contracts:deploy @contracts:solidity($url runs:1000 via-ir:true) => [$counter]`,
+contracts:deploy @contracts:solidity($url runs:1000 via-ir:true) > $counter`,
       },
       {
         description: "Take the pieces of the compilation",

@@ -33,7 +33,9 @@ load sim
 
 # Import selected names for unqualified use (barewords = commands, @names = helpers)
 load ens [renew @addr]
+```
 
+```evml
 # Rename an import with >
 load ens [set-addr>ens-set-addr @contenthash>@ch]
 ```

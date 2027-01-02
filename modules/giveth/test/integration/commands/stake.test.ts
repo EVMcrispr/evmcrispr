@@ -200,7 +200,7 @@ sim:fork --using revm (
   giveth:stake 1000e18
   exec ${GIVPOWER_LM} lock(uint256,uint256) 100e18 27 -?!> $failed
   sim:expect $failed
-  giveth:lock 100e18 27 =?!> $refused
+  giveth:lock 100e18 27 ?!> $refused
   sim:expect $refused
   giveth:lock 100e18 26
 )`,

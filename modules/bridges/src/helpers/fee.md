@@ -31,7 +31,9 @@ load bridges
 
 switch mainnet
 print @bridges:fee(1000e18 0x6B175474E89094C44Da98b954EedeAC495271d0F optimism)
+```
 
+```evml
 # Bridge only when the relayer fee is under 5 DAI
 load bridges
 

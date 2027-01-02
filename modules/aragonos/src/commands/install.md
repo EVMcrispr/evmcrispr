@@ -9,7 +9,7 @@ Smart blocks: build-time inputs only. Package lookup, initializer ABI selection 
 ## Syntax
 
 ```evml
-aragonos:install <identifier> [...params] [=> [$app]]
+aragonos:install <identifier> [...params] [> $app]
 ```
 
 ## Arguments
@@ -27,7 +27,7 @@ aragonos:install <identifier> [...params] [=> [$app]]
 
 ## Outputs
 
-Name them after the line with `=> [$name]`.
+Name them after the line with `> $name`.
 
 | Name | Type | Description |
 |------|------|-------------|
@@ -38,7 +38,7 @@ Name them after the line with `=> [$name]`.
 ```evml
 # Install a token-manager app
 aragonos:connect 0x1fc7e8d8e4bbbef77a4d035aec189373b52125a8 (
-  aragonos:install token-manager @aragonos:app(agent) false 1000e18 => [$tm]
+  aragonos:install token-manager @aragonos:app(agent) false 1000e18 > $tm
 )
 ```
 
