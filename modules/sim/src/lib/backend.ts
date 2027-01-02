@@ -1,17 +1,20 @@
 import {
   type Action,
   blobFeeFromHistory,
+  type CallFrame,
   ErrorException,
   RevertError,
   type TransactionAction,
 } from "@evmcrispr/sdk";
 import type { Address, Hex, Transport } from "viem";
 import {
+  custom,
   keccak256,
   numberToHex,
   parseTransaction,
   recoverTransactionAddress,
   toHex,
+  withRetry,
   zeroAddress,
 } from "viem";
 
@@ -75,6 +78,31 @@ export interface BalanceChange {
   after: bigint;
 }
 
+/** A call the EVM stopped (out of gas, an invalid opcode), with no revert. */
+export class CallHalted extends Error {}
+
+/**
+ * The viem transport of a fork that `request` answers. As viem does, it asks
+ * again when the chain's RPC fails; but not for a call that fails, which
+ * fails the same each time and viem would take for a broken connection.
+ */
+export function forkTransport(
+  request: (args: { method: string; params?: any[] }) => Promise<unknown>,
+  signal?: AbortSignal,
+): Transport {
+  return (config) =>
+    custom({
+      request: (args: { method: string; params?: any[] }) =>
+        withRetry(() => request(args), {
+          retryCount: config.retryCount ?? 3,
+          delay: ({ count }) => 150 * 2 ** count,
+          shouldRetry: ({ error }) =>
+            !signal?.aborted &&
+            !(error instanceof RevertError || error instanceof CallHalted),
+        }),
+    })({ ...config, retryCount: 0 });
+}
+
 /**
  * Contract for in-process simulation backends (ethereumjs, revm): a viem
  * transport for the read path and an action handler for the write path.
@@ -92,9 +120,23 @@ export interface SimBackend {
    * failed or was cancelled.
    */
   snapshot(): Promise<() => Promise<void>>;
+  /**
+   * Runs transactions in one block, in their order, each with the calls it
+   * made. One that reverts is in the block all the same. When one is refused
+   * (its nonce, its funds), none of them is kept. Only in the backends whose
+   * blocks hold several.
+   */
+  runBlock?(actions: TransactionAction[]): Promise<IncludedTransaction[]>;
   /** One transaction whose calls are made one at a time, in the backends
    *  that run them in process. `to` is what the transaction itself calls. */
   simContext?(transaction: { from?: Address; to?: Address }): SimContext;
+}
+
+/** A transaction of a block made with `runBlock`. */
+export interface IncludedTransaction {
+  receipt: SyntheticReceipt;
+  /** Its `error` says whether it failed. */
+  trace: CallFrame;
 }
 
 export interface SimCall {

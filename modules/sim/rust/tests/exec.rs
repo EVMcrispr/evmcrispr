@@ -413,3 +413,96 @@ fn a_max_fee_below_the_base_fee_is_refused() {
     let env = parse(f.transact(&tx_json));
     assert_eq!(env["kind"], "error", "{env}");
 }
+
+// Calls the address in the first calldata word with the rest of it, and
+// returns or reverts with what that gives.
+const FORWARD: &str =
+    "0x6020360360206000376000600060203603600060006000355af13d600060003e6027573d6000fd5b3d6000f3";
+
+/// Creates `INITCODE`'s contract with CREATE2 and salt 0.
+fn create2_factory() -> String {
+    let init = &INITCODE[2..];
+    let size = init.len() / 2;
+    // PUSH<size> init, PUSH1 0, MSTORE: right-aligned in the first word.
+    // Then CREATE2(value 0, offset, size, salt 0), STOP.
+    format!(
+        "0x{:02x}{init}600052600060{size:02x}60{:02x}6000f500",
+        0x5f + size,
+        32 - size
+    )
+}
+
+fn traced(from: &str, to: &str, data: &str, more: &str) -> String {
+    format!(r#"{{"from":"{from}","to":"{to}","data":"{data}","trace":true{more}}}"#)
+}
+
+#[test]
+fn a_trace_has_the_calls_a_call_makes() {
+    let mut f = fork();
+    seed_eoa(&mut f, ALICE, ONE_ETH);
+    seed_contract(&mut f, CONTRACT, FORWARD);
+    // Reverts with the word 0x42.
+    seed_contract(&mut f, BOB, "0x604260005260206000fd");
+    let data = format!("0x{:0>64}abcdef", &BOB[2..]);
+
+    let env = parse(f.call(&traced(ALICE, CONTRACT, &data, "")));
+    let top = &env["trace"];
+    assert_eq!(top["type"], "CALL", "{env}");
+    assert_eq!(top["from"], ALICE);
+    assert_eq!(top["to"], CONTRACT);
+    assert_eq!(top["input"], data);
+    assert_eq!(top["error"], "execution reverted");
+    assert!(top["gasUsed"].as_str().unwrap().starts_with("0x"));
+    let inner = &top["calls"][0];
+    assert_eq!(inner["from"], CONTRACT, "{env}");
+    assert_eq!(inner["to"], BOB);
+    assert_eq!(inner["input"], "0xabcdef");
+    assert_eq!(inner["error"], "execution reverted");
+    assert!(inner["output"].as_str().unwrap().ends_with("42"));
+    assert_eq!(inner["output"], top["output"]);
+
+    // One that is not asked for is not there.
+    assert!(parse(f.call(&tx(ALICE, CONTRACT, &data)))["trace"].is_null());
+}
+
+#[test]
+fn a_trace_has_the_code_a_contract_creates() {
+    let mut f = fork();
+    seed_eoa(&mut f, ALICE, ONE_ETH);
+    seed_contract(&mut f, CONTRACT, &create2_factory());
+    let missed = parse(f.call(&traced(ALICE, CONTRACT, "0x", "")));
+    let created = missed["misses"][0]["address"].as_str().expect("the new address").to_string();
+    seed_eoa(&mut f, &created, "0x0");
+
+    let env = parse(f.transact(&traced(ALICE, CONTRACT, "0x", "")));
+    let frame = &env["trace"]["calls"][0];
+    assert_eq!(frame["type"], "CREATE2", "{env}");
+    assert_eq!(frame["to"], created);
+    assert_eq!(frame["input"], INITCODE);
+    assert_eq!(frame["output"], RUNTIME);
+}
+
+#[test]
+fn overrides_last_for_one_call() {
+    let mut f = fork();
+    seed_eoa(&mut f, ALICE, "0x0");
+    // Returns its own balance.
+    let code = "0x4760005260206000f3";
+    let over = format!(r#","overrides":{{"{CONTRACT}":{{"balance":"0x2a","code":"{code}"}}}}"#);
+    let asked = traced(ALICE, CONTRACT, "0x", &over);
+
+    // An account it has not seen is fetched first, like any other.
+    let env = parse(f.call(&asked));
+    assert_eq!(env["misses"][0]["address"], CONTRACT, "{env}");
+    seed_contract(&mut f, CONTRACT, RUNTIME);
+    parse(f.insert_storage(CONTRACT, "0x1", "0x7"));
+
+    let env = parse(f.call(&asked));
+    assert!(env["returnData"].as_str().unwrap().ends_with("2a"), "{env}");
+    assert_eq!(parse(f.get_code(CONTRACT))["value"], RUNTIME);
+    assert_eq!(parse(f.get_balance(CONTRACT))["value"], "0x0");
+    assert_eq!(parse(f.get_storage(CONTRACT, "0x1"))["value"], "0x7");
+
+    // A transaction would leave them behind.
+    assert_eq!(parse(f.transact(&asked))["kind"], "error");
+}

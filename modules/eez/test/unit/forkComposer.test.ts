@@ -17,8 +17,7 @@ const TO = "0x00000000000000000000000000000000000000bb";
 const composeWith = (cause: Error) =>
   eezRelay.compose({ from: FROM, to: TO }, {
     chainId: 10200,
-    supported: true,
-    traces: true,
+    supports: async () => true,
     rpc: async () => ({ type: "CALL", from: FROM, to: TO, input: "0x" }),
     publicClient: {
       readContract: async () => {

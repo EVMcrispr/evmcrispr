@@ -343,6 +343,11 @@ transaction declares `sendsTogether: true`.
 What somebody outside does for a transaction, found
 by its events, is a `defineRelay` in the module's `relays`.
 
+Not every fork can trace calls, put several transactions in one block or make a
+transaction's calls one at a time. Where a command or a relay has something else
+to do, it asks first: `await module.context.simulation?.supports("traces")`
+(`"blocks"`, `"openCalls"`). Otherwise use it: the error says which forks can.
+
 What others would have done on the chain is done on the fork with
 `task.prepare(does, declare)`. `declare` only says what it is made of, and all
 of it is done or nothing:

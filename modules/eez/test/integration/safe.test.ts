@@ -18,17 +18,18 @@ const VALUE_L1 = "0x00000000000000000000000000000000000e2e11";
 /** Anvil #1: any account whose rollup balance is not exactly 1 wei. */
 const FUNDED = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 
-describe("Eez > a Safe on the rollup, on forks of ChiadoX", () => {
-  beforeAll(() => {
-    readTestnets();
-  });
+for (const using of ["revm", "anvil"])
+  describe(`Eez > a Safe on the rollup, on forks of ChiadoX (${using})`, () => {
+    beforeAll(() => {
+      readTestnets();
+    });
 
-  it("earns the whale badge: the rollup Safe asserts Chiado state and mints there in one Safe transaction", async () => {
-    await runner(L2_ID).interpret(`load sim
+    it(`earns the whale badge: the rollup Safe asserts Chiado state and mints there in one Safe transaction`, async () => {
+      await runner(L2_ID).interpret(`load sim
 load eez
 load contracts
 load safe
-sim:fork --using anvil (
+sim:fork --using ${using} (
   sim:set-balance @me 10e18
   set $minterSrc <<<SOL
 // SPDX-License-Identifier: MIT
@@ -67,32 +68,32 @@ SOL
     sim:expect @bool(@get($badge "balanceOf(address)(uint256)" $safe) == 1)
   )
 )`);
-  }, 600_000);
+    }, 600_000);
 
-  it("reverts the Safe transaction when the cross-chain assertion fails", async () => {
-    const script = (condition: string) => `load sim
+    it(`reverts the Safe transaction when the cross-chain assertion fails`, async () => {
+      const script = (condition: string) => `load sim
 load eez
 load safe
-sim:fork --using anvil (
+sim:fork --using ${using} (
   sim:set-balance @me 10e18
   safe:new @me -> ProxyCreation(address indexed, address) [$safe _]
   safe:execute $safe (
     assert [@eez:on!(gnosisChiado @balance!(XDAI ${FUNDED})) ${condition}] --because "this check has to fail"
   )
 )`;
-    // The same transaction goes through when the assertion holds: what
-    // fails below is the assertion (the Safe reports no more than that its
-    // transaction failed).
-    await runner(L2_ID).interpret(script(">= 0"));
-    const err = await failure(runner(L2_ID).interpret(script("== 1")));
-    expect(err?.message).to.include("Transaction failed");
-  }, 300_000);
+      // The same transaction goes through when the assertion holds: what
+      // fails below is the assertion (the Safe reports no more than that its
+      // transaction failed).
+      await runner(L2_ID).interpret(script(">= 0"));
+      const err = await failure(runner(L2_ID).interpret(script("== 1")));
+      expect(err?.message).to.include("Transaction failed");
+    }, 300_000);
 
-  it("leaves Chiado as it was when the Safe transaction that changed it fails", async () => {
-    await runner(L2_ID).interpret(`load sim
+    it(`leaves Chiado as it was when the Safe transaction that changed it fails`, async () => {
+      await runner(L2_ID).interpret(`load sim
 load eez
 load safe
-sim:fork --using anvil (
+sim:fork --using ${using} (
   switch gnosisChiado (
     sim:set-code ${VALUE_L1} ${VALUE_RUNTIME}
   )
@@ -107,5 +108,5 @@ sim:fork --using anvil (
     sim:expect @bool(@get(${VALUE_L1} "value()(uint256)") == 0)
   )
 )`);
-  }, 300_000);
-});
+    }, 300_000);
+  });

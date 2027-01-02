@@ -169,6 +169,11 @@ export function serveRecordedRpc({
     recorded ??= await recording;
     const { block, hash, replies } = recorded;
     if (method === "eth_blockNumber") return { result: block };
+    // A hint of what a transaction reads, asked with what each run makes up
+    // (a random secret): no recording holds them all, and a fork reads the
+    // same without it.
+    if (method === "eth_createAccessList")
+      return { error: { code: -32601, message: "method not found" } };
     const params = [...given];
     const at = BLOCK_PARAM[method];
     if (at !== undefined) {

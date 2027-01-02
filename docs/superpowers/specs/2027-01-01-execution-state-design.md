@@ -266,13 +266,15 @@ pending task and cancellation.
 Expose typed operations on the simulation session. Check support when a
 method is called, before changing state. Name the missing capability, the
 active backend and compatible alternatives in the error. A module with a
-valid fallback may use `sim.supports(...)`. Keep backend-specific checks
-in sim. There is no mandatory capability declaration on commands.
+valid fallback may use `simulation.supports(...)`, built with what EEZ and
+batch reads use: `"traces"`, `"blocks"` and `"openCalls"`. Frames needs the
+last one, and adds its own with the opcodes it brings. Keep backend-specific
+checks in sim. There is no mandatory capability declaration on commands.
 
 The [Revm audit](../../evml/revm-audit.md) records the existing execution
 and tracing APIs, the Frames checkpoint gaps and a reproducible storage
-loss when flattening a nested cache. Check the full EEZ workflow before
-advertising block composition on Revm.
+loss when flattening a nested cache. Revm composes EEZ blocks without
+merging forks, and its tests run the same cases as Anvil's.
 
 #### Transaction context on Revm and EthereumJS
 

@@ -344,11 +344,33 @@ a `--salt`.
 
 ## Simulation
 
-Proxy resolution and `@eez:on` reads work inside `sim:fork`, since they are
-reads. A cross-chain transaction does not: a fork has no composer, so the
-call to a proxy reverts there. Test the cross-chain leg on the devnet.
+`sim:fork` simulates a cross-chain call from start to end, on a fork of each
+chain: the one the script is on and the one it reaches. It stands in for the
+composer, so the call runs on the other fork with its value, its result comes
+back in the same transaction, and when it fails there nothing changes on
+either side. This works on Revm (the default, in the browser) and on Anvil:
 
-On the devnet, a far leg that reverts at execution is not mined as a
+```evml
+load sim
+load eez
+
+switch gnosisChiado
+sim:fork (
+  sim:set-balance @me 1e18
+  eez:on chiadoX (
+    send 0x000000000000000000000000000000000000dEaD --value 1000
+  )
+  switch chiadoX (
+    sim:expect @bool(@balance(ETH 0x000000000000000000000000000000000000dEaD) >= 1000)
+  )
+)
+```
+
+A call that crosses more than once (one that goes through a proxy on the
+other chain in turn) cannot be composed on a fork: the line says so and
+stops. It can still be sent for real.
+
+On the testnet, a far leg that reverts at execution is not mined as a
 failed transaction: the composer evicts it, nothing is applied on either
 chain, and the script reports a receipt timeout. What `eez:on` can simulate
 it refuses up front instead; a revert one hop deeper, inside a nested

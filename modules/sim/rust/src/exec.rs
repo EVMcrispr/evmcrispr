@@ -1,16 +1,18 @@
 use revm::context::result::{EVMError, ExecutionResult};
 use revm::context::{BlockEnv, CfgEnv, TxEnv};
-use revm::database::CacheDB;
+use revm::database::{AccountState, CacheDB};
 use revm::primitives::hardfork::SpecId;
 use revm::primitives::{hex, Address, Bytes, Log, TxKind, B256, U256};
 use revm::state::{AccountInfo, Bytecode};
-use revm::{Context, Database, DatabaseCommit, ExecuteEvm, MainBuilder, MainContext};
+use revm::{Context, Database, DatabaseCommit, ExecuteEvm, InspectEvm, MainBuilder, MainContext};
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use serde_json::{json, Value};
 
 use revm::context_interface::block::BlobExcessGasAndPrice;
 use revm::context_interface::Transaction;
 use crate::db::{Miss, MissDb};
+use crate::trace::CallTracer;
 use crate::transaction::OpenTransaction;
 
 /// The block gas limit before `set_block_header`, and a transaction's gas
@@ -35,6 +37,20 @@ struct TxJson {
     max_fee_per_gas: Option<String>,
     #[serde(default)]
     max_priority_fee_per_gas: Option<String>,
+    /// Whether the answer has the calls it made (`trace.rs`).
+    #[serde(default)]
+    trace: bool,
+    /// What a call finds in these accounts, for that call only.
+    #[serde(default)]
+    overrides: BTreeMap<String, Override>,
+}
+
+#[derive(Deserialize)]
+struct Override {
+    #[serde(default)]
+    balance: Option<String>,
+    #[serde(default)]
+    code: Option<String>,
 }
 
 /// Plain-Rust fork state; `RevmFork` in lib.rs is the thin wasm-bindgen shell.
@@ -258,6 +274,65 @@ impl Fork {
             Ok(t) => t,
             Err(e) => return error_env(&e),
         };
+        if tx.overrides.is_empty() {
+            return self.run(tx_env, &tx, commit);
+        }
+        if commit {
+            return error_env("a transaction cannot override accounts");
+        }
+        // Put back after the call, whatever it gave. What it fetched stays:
+        // only the accounts' own data was replaced.
+        let mut replaced = Vec::new();
+        let mut env = None;
+        for (addr, over) in &tx.overrides {
+            match self.override_account(addr, over) {
+                Ok(before) => replaced.push(before),
+                Err(e) => {
+                    env = Some(e);
+                    break;
+                }
+            }
+        }
+        let env = env.unwrap_or_else(|| self.run(tx_env, &tx, false));
+        for (address, info, state) in replaced.into_iter().rev() {
+            if let Some(account) = self.db.cache.accounts.get_mut(&address) {
+                account.info = info;
+                account.account_state = state;
+            }
+        }
+        env
+    }
+
+    /// Gives an account another balance or code, and returns what it had, or
+    /// the envelope that says why not.
+    fn override_account(
+        &mut self,
+        addr: &str,
+        over: &Override,
+    ) -> Result<(Address, AccountInfo, AccountState), String> {
+        let address = parse_addr(addr).map_err(|e| error_env(&e))?;
+        let before = self.db.basic(address).map_err(|m| miss_env(&m))?.unwrap_or_default();
+        let state = self
+            .db
+            .cache
+            .accounts
+            .get(&address)
+            .map(|a| a.account_state.clone())
+            .unwrap_or_default();
+        let mut info = before.clone();
+        if let Some(balance) = &over.balance {
+            info.balance = parse_u256(balance).map_err(|e| error_env(&e))?;
+        }
+        if let Some(code) = &over.code {
+            let (bytecode, hash) = build_bytecode(code).map_err(|e| error_env(&e))?;
+            info.code = Some(bytecode);
+            info.code_hash = hash;
+        }
+        self.db.insert_account_info(address, info);
+        Ok((address, before, state))
+    }
+
+    fn run(&mut self, tx_env: TxEnv, tx: &TxJson, commit: bool) -> String {
         // No blanket `Database for &mut T` in revm 42, so hand the CacheDB to the
         // EVM by value and take it back out of the context afterwards.
         // A transaction that gives fees is held to the base fee and pays
@@ -266,13 +341,19 @@ impl Fork {
         cfg.disable_base_fee = tx.max_fee_per_gas.is_none();
         let db = std::mem::replace(&mut self.db, CacheDB::new(MissDb::default()));
         db.db.record(true);
-        let mut evm = Context::mainnet()
-            .with_db(db)
-            .with_cfg(cfg)
-            .with_block(self.block_env())
-            .build_mainnet();
-        let res = evm.transact(tx_env.clone());
-        self.db = evm.ctx.journaled_state.database;
+        let context = Context::mainnet().with_db(db).with_cfg(cfg).with_block(self.block_env());
+        let (res, trace);
+        if tx.trace {
+            let mut evm = context.build_mainnet_with_inspector(CallTracer::default());
+            res = evm.inspect_tx(tx_env.clone());
+            trace = evm.inspector.finish();
+            self.db = evm.ctx.journaled_state.database;
+        } else {
+            let mut evm = context.build_mainnet();
+            res = evm.transact(tx_env.clone());
+            trace = None;
+            self.db = evm.ctx.journaled_state.database;
+        }
         self.db.db.record(false);
 
         // A run that met cold state ran on empty answers for it: its result
@@ -312,7 +393,7 @@ impl Fork {
                     changes = self.balance_changes(&out.state);
                     self.db.commit(out.state);
                 }
-                result_env(out.result, changes)
+                result_env(out.result, changes, trace)
             }
             Err(EVMError::Database(m)) => miss_env(&m),
             Err(e) => error_env(&format!("{e:?}")),
@@ -540,7 +621,7 @@ fn build_bytecode(code: &str) -> Result<(Bytecode, B256), String> {
 
 // ── envelope helpers ──
 
-fn u256_hex(v: U256) -> String {
+pub(crate) fn u256_hex(v: U256) -> String {
     format!("0x{v:x}")
 }
 
@@ -548,7 +629,7 @@ pub(crate) fn bytes_hex(b: &Bytes) -> String {
     hex::encode_prefixed(b)
 }
 
-fn addr_hex(a: &Address) -> String {
+pub(crate) fn addr_hex(a: &Address) -> String {
     format!("{a:?}")
 }
 
@@ -604,8 +685,12 @@ pub(crate) fn logs_json(logs: &[Log]) -> Vec<Value> {
         .collect()
 }
 
-fn result_env(result: ExecutionResult, balance_changes: Vec<Value>) -> String {
-    match result {
+fn result_env(
+    result: ExecutionResult,
+    balance_changes: Vec<Value>,
+    trace: Option<Value>,
+) -> String {
+    let mut env = match result {
         ExecutionResult::Success { gas, logs, output, .. } => {
             json!({
                 "kind": "success",
@@ -615,21 +700,22 @@ fn result_env(result: ExecutionResult, balance_changes: Vec<Value>) -> String {
                 "logs": logs_json(&logs),
                 "balanceChanges": balance_changes,
             })
-            .to_string()
         }
         ExecutionResult::Revert { output, gas, .. } => json!({
             "kind": "revert",
             "revertData": bytes_hex(&output),
             "gasUsed": gas.tx_gas_used(),
             "balanceChanges": balance_changes,
-        })
-        .to_string(),
+        }),
         ExecutionResult::Halt { reason, gas, .. } => json!({
             "kind": "halt",
             "reason": format!("{reason:?}"),
             "gasUsed": gas.tx_gas_used(),
             "balanceChanges": balance_changes,
-        })
-        .to_string(),
+        }),
+    };
+    if let Some(trace) = trace {
+        env["trace"] = trace;
     }
+    env.to_string()
 }

@@ -49,7 +49,7 @@ An EEZ rollup and its L1 share one sequencer, so a call can cross between them i
 - A cross-chain transaction composes only when it reaches the chain's EEZ composer (its gateway): EVMcrispr routes it there when it submits the transaction itself, while a browser wallet broadcasts through its own RPC for the chain, so that RPC must be the composer: the `chiadoX` and `rollupX` networks it adds from EVMcrispr already do; for Chiado and mainnet add `https://chiadox.eez.dev/composer/l1` or `https://rollupx.eez.dev/composer/l1` as the chain's RPC. Ordinary transactions go through either.
 - A receipt on the sending chain means the cross-chain effect was applied atomically; the rollup's state reflects it a few seconds later.
 - A contract on the current chain whose code calls a proxy needs no special command: a plain `exec` reaches across the same way.
-- Inside `sim:fork --using anvil` the module composes each call itself on forks of both chains, in either direction, with its value and its result, and a call that fails on the other chain reverts the whole transaction there too. The other backends cannot compose and refuse the transaction.
+- Inside `sim:fork`, on Revm (the default) or Anvil, the module composes each call itself on forks of both chains, in either direction, with its value and its result, and a call that fails on the other chain reverts the whole transaction there too. The other backends cannot compose and refuse the transaction.
 
 ## See Also
 

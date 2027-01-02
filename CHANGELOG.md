@@ -25,6 +25,8 @@
 - A simulated transaction is refused when its `--nonce` is not its sender's next one, or when the sender lacks the value it sends. Both used to be adjusted without saying so. New: `sim:set-nonce`.
 - A simulated transaction that reverts uses its nonce and pays its fee, on every engine.
 - `SimulationResult` has `chains` (transactions, gas and suggestions by chain id), `pendingTasks` and `forks` (one result for each `sim:fork`). `actions` holds those of the script itself: a fork's are in `forks`. `suggestions`, `suggestionsTruncated` and `suggestionsError` moved to `chains[id]`.
+- A read that reverts in a fork run with `revm`, `ethereumjs` or `rpc` fails at once. It was tried four times, which took a second.
+- `@evmcrispr/sdk`: `SimulationSession.supports` and `ComposeCtx.supports` tell whether the fork can do something (`SimCapability`: `"traces"`, `"blocks"`, `"openCalls"`).
 - `@evmcrispr/sdk`: the running simulation is `module.context.simulation` (`SimulationSession`), and no longer fields of the `sim` module.
 
 ### Reads while a script is prepared
@@ -64,6 +66,7 @@
 - `--no-approve true` is now `--allowance keep`. `giveth:donate` and `giveth:stake` still accept it, with a warning.
 - `superfluid:auto-wrap` and `superfluid:grant-flow-operator` spend nothing by themselves: their `--allowance` is an amount, `unlimited` (the default) or `keep`, which changes an operator's permissions without touching its flow rate. In a smart batch `auto-wrap` still asks for it to be written, and now takes `unlimited`.
 - `superfluid:schedule-flow` and `superfluid:vest` add the rate they need to what the scheduler may still stream, also when that is enough, since other schedules may rely on it.
+- `sim:fork` simulates EEZ cross-chain calls on Revm, the default, so also in the browser. It took `--using anvil` before. Calls that cross more than once are still refused.
 - The editor suggests the values of an option that has its own, such as `--allowance` and `giveth:donate-recurring --mode`.
 - `@evmcrispr/sdk`: a word given to an option declared with the type `command` is that word in a smart batch too.
 - The review warns of `increaseAllowance` only when the amount is unlimited, as of `approve`.

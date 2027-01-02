@@ -13,7 +13,6 @@ import {
 } from "@evmcrispr/sdk";
 import {
   type Address,
-  custom,
   getAddress,
   getContractAddress,
   type Hex,
@@ -29,6 +28,7 @@ import {
   createBatchFetcher,
   estimateForkGas,
   fetchForkBlock,
+  forkTransport,
   rawTransactionAction,
   rpcFetch,
   type SimBackend,
@@ -444,23 +444,21 @@ export async function createRpcBackend(
     "eth_getStorageAt",
   ]);
 
-  const transport = custom({
-    async request({ method, params }: { method: string; params?: any[] }) {
-      if (!MEMO.has(method)) return read(method, params ?? []);
-      const key = `${version}|${method}|${JSON.stringify(params ?? [])}`;
-      let answer = answers.get(key);
-      if (!answer) {
-        answer = enqueue(method, params ?? []);
-        answers.set(key, answer);
-        // A failed request (a timeout) is not an answer to keep; a revert
-        // is, and comes back the same.
-        answer.catch((err) => {
-          if (!(err instanceof RevertError)) answers.delete(key);
-        });
-      }
-      return answer;
-    },
-  });
+  const transport = forkTransport(async ({ method, params }) => {
+    if (!MEMO.has(method)) return read(method, params ?? []);
+    const key = `${version}|${method}|${JSON.stringify(params ?? [])}`;
+    let answer = answers.get(key);
+    if (!answer) {
+      answer = enqueue(method, params ?? []);
+      answers.set(key, answer);
+      // A failed request (a timeout) is not an answer to keep; a revert
+      // is, and comes back the same.
+      answer.catch((err) => {
+        if (!(err instanceof RevertError)) answers.delete(key);
+      });
+    }
+    return answer;
+  }, signal);
 
   async function read(method: string, p: any[]): Promise<unknown> {
     switch (method) {

@@ -1,5 +1,6 @@
 mod db;
 mod exec;
+mod trace;
 mod transaction;
 
 pub use exec::Fork;
