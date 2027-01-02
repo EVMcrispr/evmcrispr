@@ -20,7 +20,7 @@ export default defineEvent({
         signature: "function getThreshold() view returns (uint256)",
         expect: threshold,
       },
-      line`assert @safe:threshold!(${target}) == ${threshold}`,
+      line`assert [@safe:threshold!(${target}) == ${threshold}]`,
       say`${target} has a threshold of ${threshold}`,
     );
   },

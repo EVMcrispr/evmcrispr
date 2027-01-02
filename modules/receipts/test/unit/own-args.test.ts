@@ -9,10 +9,10 @@ const errors = async (source: string) =>
 
 describe("an on-chain helper that counts its own arguments", () => {
   it("is not held to those of its off-chain face", async () => {
-    expect(await errors("assert @receipts:tx.from! == @me")).toEqual([]);
+    expect(await errors("assert [@receipts:tx.from! == @me]")).toEqual([]);
     expect(
       await errors(
-        "assert @receipts:block.hash!(@receipts:block.number! - 1) != 0x00",
+        "assert [@receipts:block.hash!(@receipts:block.number! - 1) != 0x00]",
       ),
     ).toEqual([]);
   });

@@ -38,6 +38,7 @@ import {
   comparisonDigests,
   comparisonLiteral,
   compileComparisonInput,
+  compileExpr,
   constOperand,
   isTuple,
   scalar,
@@ -82,7 +83,7 @@ const MIRRORED: Record<string, string> = {
 
 /** The hint every malformed `assert` line ends with. */
 export const ASSERT_WRAP_HINT =
-  'assert takes `<value> <op> <value> ["message"]`: wrap arithmetic in @calc!(…) and boolean logic in @bool!(…)';
+  'assert takes `[<value> <op> <value>] ["message"]`: wrap arithmetic in @calc!(…)';
 
 /** What an `assert` line says, as parsed nodes: the interpreter has
  *  already split the arguments and the `--delta` option. */
@@ -99,6 +100,11 @@ export interface AssertionSpec {
   /** Allowed delta for `~=`, in the subject's own units. */
   delta?: Num | Node;
 }
+
+/** What `assert` checks: a comparison, or a boolean expression. */
+export type AssertionCheck =
+  | AssertionSpec
+  | (Pick<AssertionSpec, "message" | "delta"> & { tokens: Node[] });
 
 /** Everything a compiled assertion knows, beside the calldata. */
 export interface AssertionCompilation {
@@ -171,24 +177,67 @@ function requireNum(o: Fixed, what: string): Num {
 const exactRead = (param: InputParam): InputParam =>
   uncheckedWord(param)?.raw ?? param;
 
-/** Decide known equalities locally. Inside a live branch even a known
+/** Whether two known numbers differ by at most a known tolerance. */
+async function knownApprox(
+  ctx: CompileCtx,
+  nodes: [Node, Node, Num | Node],
+): Promise<boolean> {
+  const [l, r, delta] = await Promise.all(
+    nodes.map(async (node, i) =>
+      requireNum(
+        constOperand(
+          node instanceof Num
+            ? node
+            : await ctx.interpreters.interpretNode(node as Node),
+        ),
+        i < 2 ? "each side of ~=" : "--delta",
+      ),
+    ),
+  );
+  if (delta.lt(Num(0n)))
+    throw new ErrorException("--delta must be nonnegative");
+  return (l.gt(r) ? l.sub(r) : r.sub(l)).lte(delta);
+}
+
+/** Decide what is known locally. Inside a live branch even a known
  * failure must wait for the executor to select that branch. */
 export async function prepareAssertion(
   ctx: CompileCtx,
-  spec: AssertionSpec,
+  spec: AssertionCheck,
 ): Promise<AssertionCompilation | boolean> {
-  const { call, expected, operator } = spec;
-  if (!expected || (operator !== "==" && operator !== "!="))
+  if (spec.delta && !("operator" in spec && spec.operator === "~="))
+    throw new ErrorException("--delta requires the ~= operator");
+  if (!ctx.hints) ctx = { ...ctx, hints: {} };
+  if ("tokens" in spec) {
+    const live = spec.tokens.some((node) => isLiveArg(ctx, node));
+    const result = await compileExpr(ctx, spec.tokens, "bool");
+    return live
+      ? emitAssertion(
+          ctx,
+          { call: spec.tokens[0], message: spec.message },
+          result,
+        )
+      : decided(ctx, spec.tokens[0], spec.message, result);
+  }
+  const { call, expected, operator, delta } = spec;
+  if (!expected || !operator || !(operator in MIRRORED))
     return compileAssertion(ctx, spec);
-  if (spec.delta) throw new ErrorException("--delta requires the ~= operator");
+  const known = !isLiveArg(ctx, call) && !isLiveArg(ctx, expected);
   let result: Scalar;
-  if (!isLiveArg(ctx, call) && !isLiveArg(ctx, expected)) {
+  if (operator === "~=") {
+    if (delta === undefined)
+      throw new ErrorException("the ~= operator requires a --delta value");
+    if (!known || (!(delta instanceof Num) && isLiveArg(ctx, delta)))
+      return compileAssertion(ctx, spec);
+    result = constOperand(await knownApprox(ctx, [call, expected, delta]));
+  } else if (known) {
     const [l, r] = await ctx.interpreters.interpretNodes([call, expected]);
     result = constOperand(compareSymbol(operator, l, r, call, expected));
+  } else if (operator !== "==" && operator !== "!=") {
+    return compileAssertion(ctx, spec);
   } else {
     // A helper can return a list too. Decide from the compiled values
     // and reuse both operands so neither side runs twice.
-    if (!ctx.hints) ctx = { ...ctx, hints: {} };
     const left = await assertionInput(ctx, call);
     const right = await assertionInput(ctx, expected);
     if (
@@ -201,12 +250,22 @@ export async function prepareAssertion(
       return emitAssertion(ctx, spec, scalar(ctx, left), scalar(ctx, right));
     result = compareInputs(ctx, operator === "==" ? "Eq" : "Ne", left, right);
   }
+  return decided(ctx, call, spec.message, result);
+}
+
+/** The assertion of a boolean: its answer when it is known. */
+async function decided(
+  ctx: CompileCtx,
+  call: Node,
+  message: string | undefined,
+  result: Scalar,
+): Promise<AssertionCompilation | boolean> {
   if (!isRuntimeValue(result)) {
     const state = ctx.interpreters.batchContext?.smartState;
     if (!state || !hasSmartCondition(state)) return result === true;
     result = liveRead(rawParam(toWord(result === true ? 1n : 0n)), "bool");
   }
-  return emitAssertion(ctx, { call, message: spec.message }, result);
+  return emitAssertion(ctx, { call, message }, result);
 }
 
 /**
@@ -256,7 +315,7 @@ async function emitAssertion(
       throw new ErrorException(
         !isRuntimeValue(lhs) && typeof lhs === "boolean"
           ? `this is ${lhs} whatever the chain says, so the assertion would check nothing`
-          : "assert requires an operator and expected value, e.g. `assert <call> >= <value>` (a bare assert needs a boolean call)",
+          : "assert requires a condition, e.g. `assert [<call> >= <value>]` (a bare assert needs a boolean call)",
       );
     }
     const bare = { subject: lhs };

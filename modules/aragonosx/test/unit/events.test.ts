@@ -16,7 +16,7 @@ const WHO = getAddress("0x00000000000000000000000000000000000a5c03");
 const ID = keccak256(toHex("EXECUTE_PERMISSION"));
 const key = viewKey(DAO, "isGranted", WHERE, WHO, ID, "0x");
 const line = (v: boolean) =>
-  `assert ${DAO}::!{isGranted(address,address,bytes32,bytes)(bool) ${WHERE} ${WHO} ${ID} 0x} == ${v}`;
+  `assert [${DAO}::!{isGranted(address,address,bytes32,bytes)(bool) ${WHERE} ${WHO} ${ID} 0x} == ${v}]`;
 const lines = async (
   logs: ReturnType<typeof eventLog>[],
   answers: Record<string, unknown>,

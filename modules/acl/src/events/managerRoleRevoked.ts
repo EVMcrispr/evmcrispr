@@ -31,7 +31,7 @@ export default defineEvent({
             args: [roleId, who.address],
             expect: false,
           },
-          line`assert @acl:hasRole!(${target} ${roleId} ${who}) == false`,
+          line`assert [@acl:hasRole!(${target} ${roleId} ${who}) == false]`,
           say`${who} is no longer a member of role ${roleId} on ${target}`,
         )),
       );

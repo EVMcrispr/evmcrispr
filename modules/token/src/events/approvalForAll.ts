@@ -30,7 +30,7 @@ export default defineEvent({
             args: [owner.address, operator.address],
             expect: approved,
           },
-          line`assert ${collection}::!{isApprovedForAll(address,address)(bool) ${owner} ${operator}} == ${approved}`,
+          line`assert [${collection}::!{isApprovedForAll(address,address)(bool) ${owner} ${operator}} == ${approved}]`,
           say`${operator} ${approved ? "may" : "may no longer"} move every token of ${owner} in ${collection}`,
         )),
       );

@@ -52,13 +52,13 @@ test("what ens events suggest runs as a script and holds against the views read"
   );
   expect(shown(out)).toMatchInlineSnapshot(`
     "newOwner
-      assert $registry::!{owner(bytes32)(address) 0x749b6e3b6675e4d66d5a70f420941c2b210a3029a4441b2dfcc3136833314be1} == $owner
+      assert [$registry::!{owner(bytes32)(address) 0x749b6e3b6675e4d66d5a70f420941c2b210a3029a4441b2dfcc3136833314be1} == $owner]
       The node created on 0x0000...5001 is owned by 0x0000...5002
     newResolver
-      assert $registry::!{resolver(bytes32)(address) 0x7a7b069bdf427c3e6d24c2c55ccd9fe71f5d9a6088733138764bb52de1769157} == $resolver
+      assert [$registry::!{resolver(bytes32)(address) 0x7a7b069bdf427c3e6d24c2c55ccd9fe71f5d9a6088733138764bb52de1769157} == $resolver]
       The resolver of the node set on 0x0000...5001 is 0x0000...5003
     transfer
-      assert $registry::!{owner(bytes32)(address) 0x7a7b069bdf427c3e6d24c2c55ccd9fe71f5d9a6088733138764bb52de1769157} == $owner
+      assert [$registry::!{owner(bytes32)(address) 0x7a7b069bdf427c3e6d24c2c55ccd9fe71f5d9a6088733138764bb52de1769157} == $owner]
       The node transferred on 0x0000...5001 is owned by 0x0000...5002"
   `);
 }, 180000);

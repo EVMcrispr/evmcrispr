@@ -69,7 +69,7 @@ general smart contract interaction. Scripts run in a web terminal
   the line and the sentence together, and ends a line that holds base
   units with the comment that says so, `  # base units of $weth`; `nativeCurrency(env)` is the token of
   a native amount), used
-  in both `` line`assert @acl:owner!(${target}) == ${owner}` `` and
+  in both `` line`assert [@acl:owner!(${target}) == ${owner}]` `` and
   `` say`${target} is owned by ${owner}` ``. The engine turns them into the
   `$variables` and `@token:amount(...)` of the line and into the mentions of
   the sentence; `description` is derived from the sentence. A line holds no

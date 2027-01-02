@@ -277,7 +277,7 @@ A call to a parameter that is live needs no other mark, `$target!::{…}`:
 
 ```evml
 def @owner! [target!: address] address $target!::{owner()(address)}
-assert @owner!(0x44fA8E6f47987339850636F88629646662444217) == @me
+assert [@owner!(0x44fA8E6f47987339850636F88629646662444217) == @me]
 ```
 
 Two limits come from the same place. **Rest parameters** are refused,

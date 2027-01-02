@@ -25,7 +25,7 @@ export default defineEvent({
             args: [role],
             expect: newAdminRole,
           },
-          line`assert @acl:roleAdmin!(${target} ${role}) == ${newAdminRole}`,
+          line`assert [@acl:roleAdmin!(${target} ${role}) == ${newAdminRole}]`,
           say`The admin role of a role on ${target} is the one that was set`,
         )),
       );

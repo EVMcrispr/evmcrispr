@@ -53,5 +53,5 @@ load governor
 
 set $timelock 0xa111111111111111111111111111111111111111
 
-assert @governor:timelockMinDelay!($timelock) >= 3600 "delay lowered"
+assert [@governor:timelockMinDelay!($timelock) >= 3600] "delay lowered"
 ```

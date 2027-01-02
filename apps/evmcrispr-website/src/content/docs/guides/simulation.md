@@ -302,7 +302,7 @@ address (`USDC (0xA0b8...eB48)`).
 
 ```ts
 {
-  line: "assert @balance!($usdc $executor) >= @token:amount($usdc 51950.2982)",
+  line: "assert [@balance!($usdc $executor) >= @token:amount($usdc 51950.2982)]",
   vars: [
     { name: "usdc", value: "0xA0b8…eB48" },
     { name: "executor", value: "0x28C6…1d60" },
@@ -336,7 +336,7 @@ address (`USDC (0xA0b8...eB48)`).
   say its decimals, and a native currency whose decimals are not known to be
   18. A bare integer does not say what it counts, so such a line ends with a
   comment that does, naming the token as the line does:
-  `assert @token:allowance!($weth $executor $spender) == 5  # base units of $weth`.
+  `assert [@token:allowance!($weth $executor $spender) == 5]  # base units of $weth`.
   A comment runs to the end of the line and changes nothing of what is
   asserted; a host that compares lines by what they mean ignores it. Zero is
   `0`, with no comment.

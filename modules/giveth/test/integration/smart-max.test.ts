@@ -174,7 +174,7 @@ sim:fork --using revm --on ${chain} (
         await after(`safe:execute $safe !(
     giveth:stake max
     giveth:lock 100e18 1
-    assert @giveth:lockable!($safe) == 400e18
+    assert [@giveth:lockable!($safe) == 400e18]
     giveth:lock @calc!(@giveth:lockable!($safe) // 2) 1
   )`),
       ).toEqual([500, 300, 0]);

@@ -129,7 +129,7 @@ const allowance = (account: Address) =>
 /** What a part buys at least, rounded up. */
 const atLeast = (part: bigint) => (part * PRICE + ONE - 1n) / ONE;
 const isOrder = (safe: Address) =>
-  `  assert ${COMPOSABLE_COW}::!{singleOrders(address,bytes32)(bool) ${safe} $order!} == true`;
+  `  assert [${COMPOSABLE_COW}::!{singleOrders(address,bytes32)(bool) ${safe} $order!} == true]`;
 const orders = async ({ interpreter }: Ran) =>
   (
     (await interpreter.getModule("cow")) as unknown as {

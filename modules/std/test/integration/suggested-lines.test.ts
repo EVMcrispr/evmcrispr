@@ -28,10 +28,10 @@ test("what std events suggest runs as a script and holds against the views read"
   );
   expect(shown([...paused, ...unpaused])).toMatchInlineSnapshot(`
     "paused
-      assert $contract::!{paused()(bool)} == true
+      assert [$contract::!{paused()(bool)} == true]
       0x0000...5d01 is paused
     unpaused
-      assert $contract::!{paused()(bool)} == false
+      assert [$contract::!{paused()(bool)} == false]
       0x0000...5d01 is not paused"
   `);
 }, 180000);

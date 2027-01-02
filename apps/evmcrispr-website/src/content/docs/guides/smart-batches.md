@@ -129,7 +129,7 @@ The array length and selected elements are snapshotted before the first iteratio
 ## Other runtime inputs
 
 - `send --data @abi.encodeCall!("transfer(address,uint256)" $recipient $amount!)` supports runtime arguments with a fixed selector. Arbitrary runtime calldata and native transfers with a runtime recipient or value remain unsupported by the executor; ordinary native transfers still work.
-- Approximate assertions accept two live sides and a runtime nonnegative `--delta`: `assert @balance!($asset @sender) ~= $expected --delta $tolerance`.
+- Approximate assertions accept two live sides and a runtime nonnegative `--delta`: `assert [@balance!($asset @sender) ~= $expected] --delta $tolerance`.
 - `contracts:deploy --create3` accepts runtime bytecode, constructor arguments and value. CREATE2 initialization inputs remain static because they determine the predicted address.
 - Runtime Governor vote support must be a numeric value from 0 to 2. Runtime ACL roles must be integer AccessManager IDs or bytes32 AccessControl roles; aliases and role names are resolved at build time.
 

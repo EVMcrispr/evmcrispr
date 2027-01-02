@@ -151,8 +151,8 @@ switch gnosis --as ${ACCOUNT}`);
     } as never);
     const script = `batch (
   ${EXEC}
-  assert @balance!(ETH @me) > 0
-  assert @balance!(ETH @me) < 100
+  assert [@balance!(ETH @me) > 0]
+  assert [@balance!(ETH @me) < 100]
 )`;
     const sent: Action[] = [];
     const send = async (action: Action) => sent.push(action);

@@ -53,11 +53,11 @@ set $token 0x6B175474E89094C44Da98b954EedeAC495271d0F
 
 # At least two caps are 100 or more
 def @ge100! [x!: number] bool @bool!($x! >= 100)
-assert @lang:count!($vault::!{caps()(uint256[])} @ge100!) >= 2
+assert [@lang:count!($vault::!{caps()(uint256[])} @ge100!) >= 2]
 
 # At least three holders have a balance of 1000 or more
 def @funded! [who!: address] bool @bool!($token::!{balanceOf(address)(uint256) $who!} >= 1000)
-assert @lang:count!($vault::!{holders()(address[])} @funded!) >= 3
+assert [@lang:count!($vault::!{holders()(address[])} @funded!) >= 3]
 ```
 
 ### Notes

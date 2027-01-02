@@ -43,13 +43,13 @@ for (const [mod, script, reason] of [
   ],
   ["ens", 'ens:renew "0xabc" 1y', /0xabc.eth cannot be renewed/],
   ["ens", 'ens:renew ["0xabc"] 1y', /0xabc.eth cannot be renewed/],
-  ["contracts", 'assert @contracts:codeAt!($t) == "0x"', /address/i],
+  ["contracts", 'assert [@contracts:codeAt!($t) == "0x"]', /address/i],
   [
     "contracts",
-    'assert @contracts:codeAt!(@me::!{b()(bytes20)}) == "0x"',
+    'assert [@contracts:codeAt!(@me::!{b()(bytes20)}) == "0x"]',
     /address/i,
   ],
-  ["ens", 'assert @ens:name!($b) == "a"', /address/i],
+  ["ens", 'assert [@ens:name!($b) == "a"]', /address/i],
   [
     "crypto",
     "assert @crypto:merkle.verify!($t $t @me::!{p()(bytes32[])})",
@@ -60,8 +60,8 @@ for (const [mod, script, reason] of [
     "assert @crypto:merkle.verify!(1 $t @me::!{p()(bytes32[])})",
     /leaf.*bytes32/,
   ],
-  ["proxies", "assert @proxies:predictClone!($b 1) == @me", /address/i],
-  ["proxies", "assert @proxies:predictClone!(@me $t) == @me", /bytes32/],
+  ["proxies", "assert [@proxies:predictClone!($b 1) == @me]", /address/i],
+  ["proxies", "assert [@proxies:predictClone!(@me $t) == @me]", /bytes32/],
   ["", "assert @sigValid!($b hello 0x1234)", /address/i],
 ] as const) {
   it(`validates kinds in ${script}`, async () => {
@@ -101,22 +101,22 @@ it("declares binary verification keys on both sides", () => {
 });
 
 for (const [mod, script, reason] of [
-  ["math", "assert @math:log2!(@me::!{f()(bool)}) == 1", /unsigned/],
-  ["math", "assert @math:pow!(true 2) == 1", /unsigned/],
-  ["math", "assert @math:pow!(1 2 $t) == 1", /unsigned/],
-  ["math", "assert @math:min!($t 2) == 1", /numeric/],
-  ["math", "assert @math:max!($t 2) == 1", /numeric/],
-  ["math", "assert @math:absDiff!($t 2) == 1", /numeric/],
-  ["lang", "assert @lang:bytes.not!(true) == 0x01", /expects.*bytes/],
-  ["safe", "assert @safe:modules!(@me $t) == []", /pageSize.*number/],
+  ["math", "assert [@math:log2!(@me::!{f()(bool)}) == 1]", /unsigned/],
+  ["math", "assert [@math:pow!(true 2) == 1]", /unsigned/],
+  ["math", "assert [@math:pow!(1 2 $t) == 1]", /unsigned/],
+  ["math", "assert [@math:min!($t 2) == 1]", /numeric/],
+  ["math", "assert [@math:max!($t 2) == 1]", /numeric/],
+  ["math", "assert [@math:absDiff!($t 2) == 1]", /numeric/],
+  ["lang", "assert [@lang:bytes.not!(true) == 0x01]", /expects.*bytes/],
+  ["safe", "assert [@safe:modules!(@me $t) == []]", /pageSize.*number/],
   [
     "contracts",
-    "assert @contracts:slot.array!($t 1) == 0x01",
+    "assert [@contracts:slot.array!($t 1) == 0x01]",
     /base slot.*bytes32/,
   ],
   [
     "contracts",
-    "assert @contracts:slot.mapping!($t 1) == 0x01",
+    "assert [@contracts:slot.mapping!($t 1) == 0x01]",
     /base slot.*bytes32/,
   ],
 ] as const) {
@@ -126,11 +126,11 @@ for (const [mod, script, reason] of [
 }
 
 it("accepts decimal text for a declared numeric argument", async () => {
-  await run("math", 'assert @math:log2!("16") == 4');
+  await run("math", 'assert [@math:log2!("16") == 4]');
 });
 it("refuses hex-looking text for a numeric reducer seed", async () => {
   await expect(
-    run("lang", "assert @lang:reduce!(@me::!{f()(uint256[])} add $t) == 1"),
+    run("lang", "assert [@lang:reduce!(@me::!{f()(uint256[])} add $t) == 1]"),
   ).rejects.toThrow(/initial.*integer/);
 });
 
@@ -149,16 +149,16 @@ acl:renounce $role on @me
 it("recognizes both sort directions when a helper or text is accepted", async () => {
   await run(
     "lang",
-    "assert @lang:sort([2 1] asc) == [1 2]\nassert @lang:sort([1 2] desc) == [2 1]",
+    "assert [@lang:sort([2 1] asc) == [1 2]]\nassert [@lang:sort([1 2] desc) == [2 1]]",
   );
 });
 
 it("matches record keys by kind and value", async () => {
   await run(
     "lang",
-    `assert @lang:lookup([[0x01 foo] [@str(0x01) bar]] @str(0x01)) == bar
-assert @lang:lookup([[0xAbCD foo]] 0xabcd) == foo
-assert @lang:lookup([[1 foo] [@str(1) bar]] @str(1)) == bar`,
+    `assert [@lang:lookup([[0x01 foo] [@str(0x01) bar]] @str(0x01)) == bar]
+assert [@lang:lookup([[0xAbCD foo]] 0xabcd) == foo]
+assert [@lang:lookup([[1 foo] [@str(1) bar]] @str(1)) == bar]`,
   );
 });
 it("refuses a role digest explicitly converted to text", async () => {

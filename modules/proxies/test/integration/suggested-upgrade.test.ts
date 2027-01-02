@@ -53,7 +53,7 @@ describe("Proxies > an upgrade's suggested check", () => {
       (s) => s.event === "upgraded",
     );
     expect(upgraded.map((s) => s.line)).toEqual([
-      "assert @proxies:implementation!($proxy) == $implementation",
+      "assert [@proxies:implementation!($proxy) == $implementation]",
     ]);
     const checked = await tag
       .script(`${suggestionScript(upgraded)}\n${block}`)

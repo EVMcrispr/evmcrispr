@@ -35,16 +35,18 @@ async function slotAddress(
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** `<read> == <address>`, the address a variable for its role; the zero
+/** `assert [<read> == <address>]`, the address a variable for its role; the zero
  *  address, which every empty slot shares, is `$none`. */
 const equalsAddress = (
   read: LineTemplate,
   address: Address,
   role: string,
 ): LineTemplate => [
+  "assert [",
   ...read,
   " == ",
   account(address, address === zeroAddress ? "none" : role),
+  "]",
 ];
 
 /**
@@ -95,7 +97,7 @@ export default defineEvent({
     if (typeof threshold !== "bigint") return [];
     const out: Candidate[] = [
       {
-        line: line`assert @safe:threshold!(${target}) == ${threshold}`,
+        line: line`assert [@safe:threshold!(${target}) == ${threshold}]`,
         sentence: say`${target} still needs ${threshold} signatures`,
         kind: "state",
       },
@@ -103,14 +105,14 @@ export default defineEvent({
 
     if (Array.isArray(owners)) {
       out.push({
-        line: line`assert @lang:len!(@safe:owners!(${target})) == ${owners.length}`,
+        line: line`assert [@lang:len!(@safe:owners!(${target})) == ${owners.length}]`,
         sentence: say`${target} has ${count(owners.length, "owner")}`,
         kind: "state",
       });
       for (const owner of owners as Address[]) {
         const who = account(owner, "owner");
         out.push({
-          line: line`assert @safe:isOwner!(${who} ${target}) == true`,
+          line: line`assert [@safe:isOwner!(${who} ${target}) == true]`,
           sentence: say`${who} is an owner of ${target}`,
           kind: "state",
         });
@@ -124,14 +126,14 @@ export default defineEvent({
     ) {
       const modules = page[0] as Address[];
       out.push({
-        line: line`assert @lang:len!(@safe:modules!(${target})) == ${modules.length}`,
+        line: line`assert [@lang:len!(@safe:modules!(${target})) == ${modules.length}]`,
         sentence: say`${target} has ${count(modules.length, "module")} enabled`,
         kind: "state",
       });
       for (const address of modules) {
         const module = account(address, "module");
         out.push({
-          line: line`assert ${target}::!{isModuleEnabled(address)(bool) ${module}} == true`,
+          line: line`assert [${target}::!{isModuleEnabled(address)(bool) ${module}} == true]`,
           sentence: say`The module ${module} is enabled on ${target}`,
           kind: "state",
         });
@@ -140,11 +142,7 @@ export default defineEvent({
 
     if (guard)
       out.push({
-        line: equalsAddress(
-          line`assert @safe:guard!(${target})`,
-          guard,
-          "guard",
-        ),
+        line: equalsAddress(line`@safe:guard!(${target})`, guard, "guard"),
         sentence:
           guard === zeroAddress
             ? say`${target} has no guard`
@@ -157,7 +155,7 @@ export default defineEvent({
       if (moduleGuard)
         out.push({
           line: equalsAddress(
-            line`assert @safe:guard!(${target} module:true)`,
+            line`@safe:guard!(${target} module:true)`,
             moduleGuard,
             "moduleGuard",
           ),
@@ -171,14 +169,14 @@ export default defineEvent({
 
     if (singleton && singleton !== zeroAddress)
       out.push({
-        line: line`assert @safe:singleton!(${target}) == ${account(singleton, "singleton")}`,
+        line: line`assert [@safe:singleton!(${target}) == ${account(singleton, "singleton")}]`,
         sentence: say`${target} runs the code at ${account(singleton, "singleton")}`,
         kind: "state",
       });
     if (handler)
       out.push({
         line: equalsAddress(
-          line`assert @safe:fallbackHandler!(${target})`,
+          line`@safe:fallbackHandler!(${target})`,
           handler,
           "fallbackHandler",
         ),

@@ -64,7 +64,7 @@ load proxies
 set $proxy 0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2
 set $logic 0xd8da6bf26964af9d7eed9e03e53415d37aa96045
 
-assert @proxies:implementation!($proxy) == $logic "implementation changed"
+assert [@proxies:implementation!($proxy) == $logic] "implementation changed"
 ```
 
 ### Notes

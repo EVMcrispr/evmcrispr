@@ -29,7 +29,7 @@ export default defineEvent({
       (who, op, value) => {
         if (op === "==" && value === 0n)
           return {
-            line: line`assert @balance!(${erc20} ${who}) == 0`,
+            line: line`assert [@balance!(${erc20} ${who}) == 0]`,
             amount: say`${exactly(erc20, 0n)}`,
           };
         // A floor at the precision it is said, which is what is asserted.
@@ -37,7 +37,7 @@ export default defineEvent({
           op === "==" ? exactly(erc20, value) : atLeast(erc20, value);
         if (amount.value === 0n) return null;
         return {
-          line: line`assert @balance!(${erc20} ${who}) ${op} ${amount}`,
+          line: line`assert [@balance!(${erc20} ${who}) ${op} ${amount}]`,
           amount: say`${amount}`,
         };
       },

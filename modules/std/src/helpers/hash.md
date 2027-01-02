@@ -65,8 +65,8 @@ Live values follow the same rules. Choose the algorithm when building
 the script. A live address and its packed encoding produce the same digest.
 
 ```evml
-assert @hash!($registry::!{owner()(address)}) == @hash!(@abi.encodePacked!("address" $registry::!{owner()(address)}))
-assert @hash!($registry::!{name()(string)} sha256) == @hash("Registry" sha256)
+assert [@hash!($registry::!{owner()(address)}) == @hash!(@abi.encodePacked!("address" $registry::!{owner()(address)}))]
+assert [@hash!($registry::!{name()(string)} sha256) == @hash("Registry" sha256)]
 ```
 
 ## Migrating scripts

@@ -518,7 +518,7 @@ export function describeSentence(sentence: readonly SentencePart[]): string {
     .join("");
 }
 
-/** Writes a line: `` line`assert @acl:owner!(${target}) == ${owner}` ``.
+/** Writes a line: `` line`assert [@acl:owner!(${target}) == ${owner}]` ``.
  *  A reference is rendered when the run's names are known
  *  (`toSuggestion`); anything else is EVML as written. */
 export function line(
@@ -621,7 +621,7 @@ export function variableNames(executor?: Address): VariableNames {
 }
 
 /** What follows a line whose amounts are in base units, before the tokens
- *  they are of: `assert … == 5  # base units of $weth`. */
+ *  they are of: `assert [… == 5]  # base units of $weth`. */
 export const BASE_UNITS_COMMENT = "  # base units of ";
 
 /** The addresses a line names. */
@@ -838,7 +838,7 @@ export function nativeFloor(
     if (env.exact && after !== before) {
       const amount = exactly(coin, after);
       return {
-        line: line`assert @balance!(${coin} ${executor}) == ${amount}`,
+        line: line`assert [@balance!(${coin} ${executor}) == ${amount}]`,
         sentence: say`${executor} keeps exactly ${amount}`,
         kind: "amount",
       };
@@ -847,7 +847,7 @@ export function nativeFloor(
     // `>= 0` holds whatever happens: it asserts nothing.
     if (floor.value === 0n) return null;
     return {
-      line: line`assert @balance!(${coin} ${executor}) >= ${floor}`,
+      line: line`assert [@balance!(${coin} ${executor}) >= ${floor}]`,
       sentence: say`${executor} keeps at least ${floor}`,
       kind: "amount",
     };
@@ -859,7 +859,7 @@ export function nativeFloor(
   const floor = atLeast(coin, moved - gas.allowance);
   if (floor.value === 0n) return null;
   return {
-    line: line`assert @balance!(${coin} ${executor}) >= ${floor}`,
+    line: line`assert [@balance!(${coin} ${executor}) >= ${floor}]`,
     sentence: say`${executor} keeps at least ${floor}, after up to ${atMost(coin, gas.allowance)} for gas`,
     kind: "amount",
   };
@@ -870,7 +870,7 @@ export function nativeFloor(
  *  the sentence says only what is checked, and a host says the rest. */
 function emptied(who: AddressRef, coin: TokenRef | NativeRef): Candidate {
   return {
-    line: line`assert @balance!(${coin} ${who}) == 0`,
+    line: line`assert [@balance!(${coin} ${who}) == 0]`,
     sentence: say`${who} is left with ${exactly(coin, 0n)}`,
     kind: "amount",
   };
@@ -995,13 +995,13 @@ export async function nativeBalances(
     (who, op, value) => {
       if (op === "==" && value === 0n)
         return {
-          line: line`assert @balance!(${coin} ${who}) == 0`,
+          line: line`assert [@balance!(${coin} ${who}) == 0]`,
           amount: say`${exactly(coin, 0n)}`,
         };
       const amount = op === "==" ? exactly(coin, value) : atLeast(coin, value);
       if (amount.value === 0n) return null;
       return {
-        line: line`assert @balance!(${coin} ${who}) ${op} ${amount}`,
+        line: line`assert [@balance!(${coin} ${who}) ${op} ${amount}]`,
         amount: say`${amount}`,
       };
     },

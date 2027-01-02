@@ -25,7 +25,7 @@ export default defineEvent({
             args: [id],
             expect: true,
           },
-          line`assert ${target}::!{isOperationPending(bytes32)(bool) ${id}} == true`,
+          line`assert [${target}::!{isOperationPending(bytes32)(bool) ${id}} == true]`,
           say`The operation scheduled on ${target} is pending`,
         )),
       );

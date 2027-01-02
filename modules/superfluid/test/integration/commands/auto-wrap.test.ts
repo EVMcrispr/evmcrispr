@@ -29,7 +29,7 @@ sim:fork --using anvil --as ${SOME_ADDRESS} (
   sim:set-balance @me 100e18
   exec ${USDC} "approve(address,uint256)" ${AUTOWRAP_STRATEGY} ${maxUint256}
   superfluid:auto-wrap ${USDCX} --allowance 5000e6
-  assert @get(${USDC} "allowance(address,address)(uint256)" @me ${AUTOWRAP_STRATEGY}) == 5000e6
+  assert [@get(${USDC} "allowance(address,address)(uint256)" @me ${AUTOWRAP_STRATEGY}) == 5000e6]
 )`,
       validate: () => {},
     },

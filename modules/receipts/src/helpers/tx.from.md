@@ -39,7 +39,7 @@ With `!` and no arguments the read happens on-chain at execution time: the origi
 ```evml
 load receipts
 
-assert @receipts:tx.from! == @me "someone else is executing this batch"
+assert [@receipts:tx.from! == @me] "someone else is executing this batch"
 ```
 
 ## See Also

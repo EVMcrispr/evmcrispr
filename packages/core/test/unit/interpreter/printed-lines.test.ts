@@ -128,7 +128,7 @@ describe("the lines of a run", () => {
   });
 
   it("three assertions", async () => {
-    const check = `assert ${READ} >= 5`;
+    const check = `assert [${READ} >= 5]`;
     expect(
       await printed([check, check, check].join("\n"), async () => "0x"),
     ).toEqual([
@@ -143,7 +143,10 @@ describe("the lines of a run", () => {
   it("groups a local list comparison with the live checks beside it", async () => {
     const list = "[1 [2 3]] == [1 [2 3]]";
     expect(
-      await printed(`assert ${list}\nassert ${READ} >= 5`, async () => "0x"),
+      await printed(
+        `assert [${list}]\nassert [${READ} >= 5]`,
+        async () => "0x",
+      ),
     ).toEqual([
       "Assertions: Checking",
       `✓ ${list}`,

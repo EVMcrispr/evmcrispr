@@ -759,14 +759,14 @@ describe("Analysis > semantic diagnostics", () => {
       // `@stub:hnob!` compiles into the batch's transaction and reads state
       // when it executes, so the build-time gate does not apply.
       const ds = await semantic(
-        "load stub\nbatch (\n  assert @stub:hnob! > 0\n)",
+        "load stub\nbatch (\n  assert [@stub:hnob! > 0]\n)",
       );
       expect(codes(ds)).to.not.include("not-batchable");
     });
 
     it("does not flag an imported on-chain face inside batch", async () => {
       const ds = await semantic(
-        "load stub [@hnob!]\nbatch (\n  assert @hnob! > 0\n)",
+        "load stub [@hnob!]\nbatch (\n  assert [@hnob! > 0]\n)",
       );
       expect(codes(ds)).to.not.include("not-batchable");
     });

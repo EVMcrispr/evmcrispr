@@ -96,15 +96,15 @@ test("no arithmetic or on-chain expression is marked that would work", async () 
       `set $r @calc(${l} ${op} ${r})`,
     ]),
     ...pairs(LIVE, COMPARISONS, [...VALUES, ...LIVE]).flatMap(([l, op, r]) => [
-      `assert ${l} ${op} ${r}`,
-      `assert ${r} ${op} ${l}`,
+      `assert [${l} ${op} ${r}]`,
+      `assert [${r} ${op} ${l}]`,
       `assert @bool!(${l} ${op} ${r})`,
     ]),
     ...LIVE.flatMap((l) => [
       `assert @bool!(${l} and true)`,
       `assert @bool!(not ${l})`,
-      `assert @ifElse!(${l} ? 1 : 2) == 1`,
-      `assert @calc!(${l} + 1) == 1`,
+      `assert [@ifElse!(${l} ? 1 : 2) == 1]`,
+      `assert [@calc!(${l} + 1) == 1]`,
     ]),
   ];
   expect(await disagreements(scripts, false)).toEqual([]);

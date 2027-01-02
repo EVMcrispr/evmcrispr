@@ -183,7 +183,7 @@ set $token 0x1111111111111111111111111111111111111111
 batch (
   set $before $token::{balanceOf(address)(uint256) @me}
   exec $token "mint(address,uint256)" @me 1
-  assert $token::!{balanceOf(address)(uint256) @me} > $before
+  assert [$token::!{balanceOf(address)(uint256) @me} > $before]
 )
 ```
 
@@ -270,9 +270,12 @@ from 1 through 256. Exceeding it reverts the plan.
 
 ## 5. Assertions
 
-`assert predicate` requires a live boolean. The comparison form is
-`assert left op right [message] [--delta tolerance]`. Wrap additional
-infix operations in `@calc!` or `@bool!`.
+`assert predicate` requires a live boolean. A condition is written in
+brackets: `assert [left op right] [message] [--delta tolerance]`, or
+comparisons joined with `and`, `or`, `xor` and prefix `not`. Values and
+operators take turns, so the place of a word says what it is, with quotes
+or without. A list inside the brackets is a list, never a condition. The
+comparison without brackets is deprecated. Write arithmetic in `@calc!`.
 Reject a plain `::` read in the compiled expression. To freeze an earlier
 read, use an ordinary `set` first.
 
@@ -280,15 +283,14 @@ read, use an ordinary `set` first.
   recursively. Check known values immediately without producing an action.
   Inside a live branch, enforce the check only if that branch runs. Lists
   can contain live scalar reads. Compare corresponding elements and require
-  all to match, negating the combined result for `!=`. Other operators
-  require a live operand.
+  all to match, negating the combined result for `!=`.
 - A fixed or dynamic ABI array can be compared with a list whose length
   is known when the script is built. The list can contain live values.
   Validate the array and compare lengths before indexing. A missing
   element makes the lists unequal. A malformed return fails the read,
   even for `!=`. Apply the same rules to nested arrays.
 - Compare a tuple or multiple return values as a list in ABI order.
-  For example, `assert $vault::!{row()((int8,string,uint256[]))} == [5 "ok" [1 2]]`
+  For example, `assert [$vault::!{row()((int8,string,uint256[]))} == [5 "ok" [1 2]]]`
   checks all three fields, including the nested array. A different field
   count makes the lists unequal. Validate the entire return even when
   the lengths differ. Use a lens to compare just one field.

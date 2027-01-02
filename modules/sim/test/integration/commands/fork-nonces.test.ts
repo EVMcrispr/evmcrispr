@@ -104,7 +104,7 @@ sim:fork ${forkOpts} (
 load contracts
 sim:fork ${forkOpts} (
   sim:set-balance @me 100e18
-  assert @balance!(XDAI @me) >= 1
+  assert [@balance!(XDAI @me) >= 1]
   sim:expect @bool(@contracts:next(@me) == ${forkFirst})
 )`,
         client,
@@ -118,7 +118,7 @@ sim:fork ${forkOpts} (
         `load sim
 sim:fork ${forkOpts} (
   sim:set-balance @me 100e18
-  assert @balance!(XDAI @me) >= 1e30 "Too little XDAI"
+  assert [@balance!(XDAI @me) >= 1e30] "Too little XDAI"
 )`,
         client,
       );
@@ -130,7 +130,7 @@ sim:fork ${forkOpts} (
         `load sim
 sim:fork ${forkOpts} (
   sim:set-code ${CORE_ADDRESS} 0x
-  assert @balance!(XDAI @me) >= 1e30
+  assert [@balance!(XDAI @me) >= 1e30]
 )`,
         client,
       );
@@ -145,7 +145,7 @@ sim:fork ${forkOpts} (
 sim:fork ${forkOpts} (
   sim:set-code ${CORE_ADDRESS} 0x
   batch (
-    assert @balance!(XDAI @me) >= 1e30
+    assert [@balance!(XDAI @me) >= 1e30]
   )
 )`,
         client,

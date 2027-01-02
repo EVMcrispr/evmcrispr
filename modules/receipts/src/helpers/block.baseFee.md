@@ -39,7 +39,7 @@ With `!` and no arguments the read happens on-chain at assertion time: the base 
 ```evml
 load receipts
 
-assert @receipts:block.baseFee! <= 100e9 "base fee too high"
+assert [@receipts:block.baseFee! <= 100e9] "base fee too high"
 ```
 
 ## See Also

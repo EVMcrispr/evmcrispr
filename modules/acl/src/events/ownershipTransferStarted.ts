@@ -22,7 +22,7 @@ export default defineEvent({
         signature: "function pendingOwner() view returns (address)",
         expect: pendingOwner.address,
       },
-      line`assert @acl:pendingOwner!(${target}) == ${pendingOwner}`,
+      line`assert [@acl:pendingOwner!(${target}) == ${pendingOwner}]`,
       say`${pendingOwner} is the pending owner of ${target}`,
     );
   },

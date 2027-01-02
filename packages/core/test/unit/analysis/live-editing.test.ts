@@ -94,10 +94,10 @@ describe("what is live is suggested only where it can be read", () => {
 
   it("offers on-chain helpers in an assertion, wherever it is", async () => {
     expect(await offered("assert |")).toEqual({ variables: [], helpers: true });
-    expect((await offered("batch (\n  assert @calc!(|) == 1\n)")).helpers).toBe(
-      true,
-    );
-    expect((await offered("assert @num(|) == 1")).helpers).toBe(false);
+    expect(
+      (await offered("batch (\n  assert [@calc!(|) == 1]\n)")).helpers,
+    ).toBe(true);
+    expect((await offered("assert [@num(|) == 1]")).helpers).toBe(false);
   });
 });
 

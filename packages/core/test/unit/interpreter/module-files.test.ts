@@ -321,7 +321,7 @@ describe("A helper that a module has written in EVML", () => {
 
   it("is checked by an assertion with `!`", async () => {
     const { sent } = await ran(
-      `batch !(\n  own:give ${A}\n  assert @own:ownerOfOwner!(${A}) == ${A}\n)`,
+      `batch !(\n  own:give ${A}\n  assert [@own:ownerOfOwner!(${A}) == ${A}]\n)`,
     );
     const [, check] = sent[0].plan.steps;
     // Both reads are in the assertion.

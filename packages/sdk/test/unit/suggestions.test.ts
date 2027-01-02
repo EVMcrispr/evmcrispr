@@ -98,7 +98,7 @@ const ping = defineEvent({
         args: [who.address],
         expect: logs.at(-1)!.value,
       },
-      line`assert ${target}::!{pinged(address)(uint256) ${who}} == ${logs.at(-1)!.value}`,
+      line`assert [${target}::!{pinged(address)(uint256) ${who}} == ${logs.at(-1)!.value}]`,
       say`${who} is pinged on ${target}`,
     );
   },
@@ -128,7 +128,7 @@ describe("collectSuggestions", () => {
       {
         // Each by the role the declaration gave it: the name a contract
         // gives itself is shown in the sentence, and names no variable.
-        line: "assert $contract::!{pinged(address)(uint256) $account} == 7",
+        line: "assert [$contract::!{pinged(address)(uint256) $account} == 7]",
         vars: [
           { name: "contract", value: TOKEN },
           { name: "account", value: OTHER },
@@ -241,19 +241,19 @@ describe("collectSuggestions", () => {
         "t",
         "ping",
         TOKEN,
-        "assert $contract::!{pinged(address)(uint256) $contract2} == 7",
+        "assert [$contract::!{pinged(address)(uint256) $contract2} == 7]",
       ],
       [
         "std",
         "native",
         EXEC,
-        "assert @balance!(ETH $executor) >= @token:amount(ETH 1)",
+        "assert [@balance!(ETH $executor) >= @token:amount(ETH 1)]",
       ],
       [
         "std",
         "nativeBalance",
         OTHER,
-        "assert @balance!(ETH $contract2) >= @token:amount(ETH 0.99)",
+        "assert [@balance!(ETH $contract2) >= @token:amount(ETH 0.99)]",
       ],
     ]);
   });
@@ -313,7 +313,7 @@ describe("amount helpers", () => {
     });
     const shown = rendered(floor!);
     expect(shown.line).toBe(
-      "assert @balance!(ETH $executor) >= 849  # base units of ETH",
+      "assert [@balance!(ETH $executor) >= 849]  # base units of ETH",
     );
     expect(shown.vars).toEqual([{ name: "executor", value: EXEC }]);
     expect(shown.description).toBe(
@@ -335,7 +335,7 @@ describe("amount helpers", () => {
       })!,
     );
     expect(floor.line).toBe(
-      "assert @balance!(ETH $executor) >= 899  # base units of ETH",
+      "assert [@balance!(ETH $executor) >= 899]  # base units of ETH",
     );
     expect(floor.description).toBe(
       "0x0000...0002 keeps at least 899 base units of ETH",
@@ -354,7 +354,7 @@ describe("amount helpers", () => {
       )!,
     );
     expect(floor.line).toBe(
-      "assert @balance!(ETH $executor) >= @token:amount(ETH 8.485)",
+      "assert [@balance!(ETH $executor) >= @token:amount(ETH 8.485)]",
     );
     expect(floor.sentence).toEqual([
       { type: "address", address: EXEC },
@@ -470,7 +470,7 @@ describe("budgetedRead, for what is not a view", () => {
 
 describe("suggestionSource", () => {
   const base = {
-    line: "assert 1 == 1",
+    line: "assert [1 == 1]",
     vars: [],
     sentence: [{ type: "text" as const, text: "d" }],
     description: "d",
@@ -665,12 +665,12 @@ describe("an amount, said in the direction it is asserted", () => {
     // The owner's example.
     const big = atLeast(eth, 127_019_840_673_733_935_141_936n);
     const out = rendered({
-      line: line`assert @balance!(${eth} ${account(EXEC, "executor")}) >= ${big}`,
+      line: line`assert [@balance!(${eth} ${account(EXEC, "executor")}) >= ${big}]`,
       sentence: say`${account(EXEC, "executor")} keeps at least ${big}`,
       kind: "amount",
     });
     expect(out.line).toBe(
-      "assert @balance!(ETH $executor) >= @token:amount(ETH 127019.8406)",
+      "assert [@balance!(ETH $executor) >= @token:amount(ETH 127019.8406)]",
     );
     expect(out.description).toBe(
       "0x0000...0002 keeps at least 127,019.8406 ETH",
@@ -766,12 +766,12 @@ describe("a sentence", () => {
       { type: "address", address: OTHER },
     ]);
     const shown = rendered({
-      line: line`assert ${TOKEN.toLowerCase()}::!{owner()(address)} == ${OTHER}`,
+      line: line`assert [${TOKEN.toLowerCase()}::!{owner()(address)} == ${OTHER}]`,
       sentence: say`owned by ${OTHER}`,
       kind: "state",
     });
     expect(shown.line).toBe(
-      "assert $address::!{owner()(address)} == $address2",
+      "assert [$address::!{owner()(address)} == $address2]",
     );
     expect(shown.vars).toEqual([
       { name: "address", value: TOKEN },
@@ -916,7 +916,7 @@ describe("variable names", () => {
       name: "twice",
       suggest: async (_e, { emitter, logs }) =>
         logs.map((l) => ({
-          line: line`assert ${account(emitter, "contract")}::!{pinged(address)(uint256) ${account(l.who, "account")}} == ${l.value}`,
+          line: line`assert [${account(emitter, "contract")}::!{pinged(address)(uint256) ${account(l.who, "account")}} == ${l.value}]`,
           sentence: say`${account(l.who, "account")} is pinged`,
           kind: "state" as const,
         })),
@@ -938,11 +938,11 @@ describe("variable names", () => {
       env: env(async () => undefined),
     });
     expect(out.map((s) => s.line)).toEqual([
-      "assert $contract::!{pinged(address)(uint256) $account} == 1",
+      "assert [$contract::!{pinged(address)(uint256) $account} == 1]",
       // `a` is an account here and a contract below: named for neither,
       // in both lines.
-      "assert $contract::!{pinged(address)(uint256) $address} == 2",
-      "assert $address::!{pinged(address)(uint256) $account} == 3",
+      "assert [$contract::!{pinged(address)(uint256) $address} == 2]",
+      "assert [$address::!{pinged(address)(uint256) $account} == 3]",
     ]);
     expect(out[2].vars).toEqual([
       { name: "address", value: a },
@@ -1003,7 +1003,7 @@ describe("a name no role and no list gives", () => {
     name: "twoRoles",
     suggest: async (_e, { emitter, logs }) =>
       logs.map((l) => ({
-        line: line`assert ${account(emitter, "registry")}::!{pinged(address)(uint256) ${account(l.who, "member")}} == ${l.value}`,
+        line: line`assert [${account(emitter, "registry")}::!{pinged(address)(uint256) ${account(l.who, "member")}} == ${l.value}]`,
         sentence: say`${account(l.who, "member")} is pinged`,
         kind: "state" as const,
       })),
@@ -1038,20 +1038,20 @@ describe("a name no role and no list gives", () => {
     });
     expect(asked).toEqual([a, b]);
     expect(out.map((s) => s.line)).toEqual([
-      "assert $registry::!{pinged(address)(uint256) $member} == 1",
+      "assert [$registry::!{pinged(address)(uint256) $member} == 1]",
       // `a` is a member here and a registry below: a contract, in both.
-      "assert $registry::!{pinged(address)(uint256) $contract} == 2",
-      "assert $contract::!{pinged(address)(uint256) $member} == 3",
-      "assert $account::!{pinged(address)(uint256) $account} == 4",
+      "assert [$registry::!{pinged(address)(uint256) $contract} == 2]",
+      "assert [$contract::!{pinged(address)(uint256) $member} == 3]",
+      "assert [$account::!{pinged(address)(uint256) $account} == 4]",
     ]);
   });
 
   it("stays `address` when the code cannot be read, and never loses a suggestion", async () => {
     const unknown = [
-      "assert $registry::!{pinged(address)(uint256) $member} == 1",
-      "assert $registry::!{pinged(address)(uint256) $address} == 2",
-      "assert $address::!{pinged(address)(uint256) $member} == 3",
-      "assert $address2::!{pinged(address)(uint256) $address2} == 4",
+      "assert [$registry::!{pinged(address)(uint256) $member} == 1]",
+      "assert [$registry::!{pinged(address)(uint256) $address} == 2]",
+      "assert [$address::!{pinged(address)(uint256) $member} == 3]",
+      "assert [$address2::!{pinged(address)(uint256) $address2} == 4]",
     ];
     expect((await run(undefined)).map((s) => s.line)).toEqual(unknown);
     expect((await run(async () => undefined)).map((s) => s.line)).toEqual(
@@ -1080,7 +1080,7 @@ describe("a token in a line", () => {
   const floor = async (info: TokenInfo, value: bigint) => {
     const t = await token(tokenEnv(info), TOKEN);
     return rendered({
-      line: line`assert @balance!(${t} ${who}) >= ${atLeast(t, value)}`,
+      line: line`assert [@balance!(${t} ${who}) >= ${atLeast(t, value)}]`,
       sentence: say`${who} keeps at least ${atLeast(t, value)}`,
       kind: "amount",
     });
@@ -1093,7 +1093,7 @@ describe("a token in a line", () => {
     );
     // The token list resolves USDC to it: that names the variable.
     expect(out.line).toBe(
-      "assert @balance!($usdc $executor) >= @token:amount($usdc 51950.2982)",
+      "assert [@balance!($usdc $executor) >= @token:amount($usdc 51950.2982)]",
     );
     expect(out.vars).toEqual([
       { name: "usdc", value: TOKEN },
@@ -1105,7 +1105,7 @@ describe("a token in a line", () => {
   it("one that only calls itself USDC is $token, never $usdc", async () => {
     const out = await floor({ symbol: "USDC", decimals: 6 }, 51_950_298_220n);
     expect(out.line).toBe(
-      "assert @balance!($token $executor) >= @token:amount($token 51950.2982)",
+      "assert [@balance!($token $executor) >= @token:amount($token 51950.2982)]",
     );
     expect(out.vars).toEqual([
       { name: "token", value: TOKEN },
@@ -1196,22 +1196,22 @@ describe("a token in a line", () => {
     const eth = nativeCurrency(env(async () => undefined));
     expect(
       rendered({
-        line: line`assert @balance!(${eth} ${who}) >= ${atLeast(eth, 2n * 10n ** 18n)}`,
+        line: line`assert [@balance!(${eth} ${who}) >= ${atLeast(eth, 2n * 10n ** 18n)}]`,
         sentence: say`x`,
         kind: "amount",
       }).line,
-    ).toBe("assert @balance!(ETH $executor) >= @token:amount(ETH 2)");
+    ).toBe("assert [@balance!(ETH $executor) >= @token:amount(ETH 2)]");
   });
 });
 
 describe("an amount is written the way it is said", () => {
   const both = (of: Parameters<typeof atLeast>[0], value: bigint) => {
     const out = rendered({
-      line: line`assert x >= ${atLeast(of, value)}`,
+      line: line`assert [x >= ${atLeast(of, value)}]`,
       sentence: say`${atLeast(of, value)}`,
       kind: "amount",
     });
-    return [out.line.split(">= ")[1], out.description];
+    return [out.line.split(">= ")[1].replace("]", ""), out.description];
   };
   const weth = async (info: TokenInfo = { symbol: "WETH", decimals: 18 }) =>
     token({ ...env(async () => undefined), token: async () => info }, TOKEN);
@@ -1276,7 +1276,7 @@ describe("an amount is written the way it is said", () => {
         )!,
       );
       expect(floor.line).toBe(
-        "assert @balance!(ETH $executor) >= 8990000000000000000  # base units of ETH",
+        "assert [@balance!(ETH $executor) >= 8990000000000000000]  # base units of ETH",
       );
     }
   });
@@ -1286,12 +1286,12 @@ describe("an amount is written the way it is said", () => {
     const eth = nativeCurrency(env(async () => undefined));
     const who = account(OTHER, "spender");
     const out = rendered({
-      line: line`assert ${who}::!{f(uint256,uint256)(uint256) ${exactly(t, 5n)} ${exactly(t, 6n)}} >= ${atLeast(eth, 7n)}`,
+      line: line`assert [${who}::!{f(uint256,uint256)(uint256) ${exactly(t, 5n)} ${exactly(t, 6n)}} >= ${atLeast(eth, 7n)}]`,
       sentence: say`x`,
       kind: "amount",
     });
     expect(out.line).toBe(
-      "assert $spender::!{f(uint256,uint256)(uint256) 5 6} >= 7  # base units of $token and ETH",
+      "assert [$spender::!{f(uint256,uint256)(uint256) 5 6} >= 7]  # base units of $token and ETH",
     );
     // The token is one of the line's variables even when only its unit
     // mentions it: the script sets it.
@@ -1302,26 +1302,26 @@ describe("an amount is written the way it is said", () => {
     // An amount in its token's units, and nothing, need no unit said.
     expect(
       rendered({
-        line: line`assert x == ${exactly(t, 10n ** 18n)} and ${exactly(t, 0n)}`,
+        line: line`assert [x == ${exactly(t, 10n ** 18n)}] and ${exactly(t, 0n)}`,
         sentence: say`x`,
         kind: "amount",
       }).line,
-    ).toBe("assert x == @token:amount($token 1) and 0");
+    ).toBe("assert [x == @token:amount($token 1)] and 0");
   });
 
   it("the unit follows its token through a rename, and the script still loads and sets what it needs", async () => {
     const t = await weth();
     const out = rendered({
-      line: line`assert @token:allowance!(${t} ${account(EXEC, "owner")} ${account(OTHER, "spender")}) == ${exactly(t, 5n)}`,
+      line: line`assert [@token:allowance!(${t} ${account(EXEC, "owner")} ${account(OTHER, "spender")}) == ${exactly(t, 5n)}]`,
       sentence: say`x`,
       kind: "amount",
     });
     expect(out.line).toBe(
-      "assert @token:allowance!($token $executor $spender) == 5  # base units of $token",
+      "assert [@token:allowance!($token $executor $spender) == 5]  # base units of $token",
     );
     const renamed = renameSuggestionVariable(out, "token", "weth");
     expect(renamed.line).toBe(
-      "assert @token:allowance!($weth $executor $spender) == 5  # base units of $weth",
+      "assert [@token:allowance!($weth $executor $spender) == 5]  # base units of $weth",
     );
     expect(renamed.vars.map((v) => v.name)).toEqual([
       "weth",
@@ -1349,7 +1349,7 @@ describe("an amount is written the way it is said", () => {
       [
         "load token",
         `set $executor ${EXEC}`,
-        "assert @balance!(ETH $executor) >= @token:amount(ETH 8.99)",
+        "assert [@balance!(ETH $executor) >= @token:amount(ETH 8.99)]",
       ].join("\n"),
     );
   });
@@ -1398,12 +1398,12 @@ describe("suggestionScript", () => {
     event: "e",
     emitter: TOKEN,
   });
-  const a = s("assert @acl:owner!($contract) == $owner", [
+  const a = s("assert [@acl:owner!($contract) == $owner]", [
     { name: "contract", value: TOKEN },
     { name: "owner", value: OTHER },
   ]);
   const b = s(
-    "assert @balance!($contract $executor) >= @token:amount($contract 1.5)",
+    "assert [@balance!($contract $executor) >= @token:amount($contract 1.5)]",
     [
       { name: "contract", value: TOKEN },
       { name: "executor", value: EXEC },
@@ -1430,19 +1430,19 @@ describe("suggestionScript", () => {
     expect(() =>
       suggestionScript([
         a,
-        s("assert 1 == 1", [{ name: "owner", value: EXEC }]),
+        s("assert [1 == 1]", [{ name: "owner", value: EXEC }]),
       ]),
     ).toThrow("$owner");
   });
 
   it("a variable is renamed as a token, in the line and in the list", () => {
-    const both = s("assert $own == $owner and $owner::!{x()(bool)}", [
+    const both = s("assert [$own == $owner] and $owner::!{x()(bool)}", [
       { name: "own", value: TOKEN },
       { name: "owner", value: OTHER },
     ]);
     expect(renameSuggestionVariable(both, "owner", "newOwner")).toEqual({
       ...both,
-      line: "assert $own == $newOwner and $newOwner::!{x()(bool)}",
+      line: "assert [$own == $newOwner] and $newOwner::!{x()(bool)}",
       vars: [
         { name: "own", value: TOKEN },
         { name: "newOwner", value: OTHER },
@@ -1482,7 +1482,7 @@ describe("balances the run emptied, and exact amounts", () => {
     const shown = rendered(
       nativeFloor({ ...base, payer: OTHER }, parseUnits("5", 18), 0n)!,
     );
-    expect(shown.line).toBe("assert @balance!(ETH $executor) == 0");
+    expect(shown.line).toBe("assert [@balance!(ETH $executor) == 0]");
     expect(shown.description).toBe("0x0000...0002 is left with 0 ETH");
     expect(shown.kind).toBe("amount");
   });
@@ -1496,7 +1496,7 @@ describe("balances the run emptied, and exact amounts", () => {
       )!,
     );
     expect(shown.line).toBe(
-      "assert @balance!(ETH $executor) == @token:amount(ETH 8.5)",
+      "assert [@balance!(ETH $executor) == @token:amount(ETH 8.5)]",
     );
     expect(shown.description).toBe("0x0000...0002 keeps exactly 8.5 ETH");
   });
@@ -1513,16 +1513,16 @@ describe("balances the run emptied, and exact amounts", () => {
 
   it("other accounts: a floor for who received, zero for who was emptied, nothing for who only sent", async () => {
     expect(await lines(base)).toEqual([
-      "assert @balance!(ETH $recipient) >= @token:amount(ETH 2.98) | 0x0000...0001 holds at least 2.98 ETH",
-      "assert @balance!(ETH $sender) == 0 | 0x0000...0002 is left with 0 ETH",
+      "assert [@balance!(ETH $recipient) >= @token:amount(ETH 2.98)] | 0x0000...0001 holds at least 2.98 ETH",
+      "assert [@balance!(ETH $sender) == 0] | 0x0000...0002 is left with 0 ETH",
     ]);
   });
 
   it("in exact mode every account that moved is asserted at what it holds", async () => {
     expect(await lines({ ...base, exact: true })).toEqual([
-      "assert @balance!(ETH $recipient) == @token:amount(ETH 3) | 0x0000...0001 holds exactly 3 ETH",
-      "assert @balance!(ETH $sender) == 0 | 0x0000...0002 is left with 0 ETH",
-      "assert @balance!(ETH $sender2) == @token:amount(ETH 4) | 0x0000...0003 keeps exactly 4 ETH",
+      "assert [@balance!(ETH $recipient) == @token:amount(ETH 3)] | 0x0000...0001 holds exactly 3 ETH",
+      "assert [@balance!(ETH $sender) == 0] | 0x0000...0002 is left with 0 ETH",
+      "assert [@balance!(ETH $sender2) == @token:amount(ETH 4)] | 0x0000...0003 keeps exactly 4 ETH",
     ]);
   });
 });

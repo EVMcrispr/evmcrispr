@@ -792,7 +792,7 @@ describe("on-chain definitions of a module", () => {
     const owner =
       'def @owner! "$t!: address -> address" $t!::{owner()(address)}';
     const check = (name: string) =>
-      `batch (\n  assert ${name}(${K}) == ${C}\n  exec ${C} "a()"\n)`;
+      `batch (\n  assert [${name}(${K}) == ${C}]\n  exec ${C} "a()"\n)`;
     await same(
       module(owner) + check("@access:owner!"),
       `${owner}\n${check("@owner!")}`,

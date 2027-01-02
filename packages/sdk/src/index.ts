@@ -126,6 +126,12 @@ export {
   fetchFile,
 } from "./utils/artifacts";
 export {
+  assertionBrackets,
+  assertionForm,
+  isComparison,
+  wordOf,
+} from "./utils/assertionForm";
+export {
   asCalls,
   type BlockOptions,
   collectBlock,

@@ -28,7 +28,7 @@ export default defineEvent({
             args: [tokenId],
             expect: approved.address,
           },
-          line`assert ${collection}::!{getApproved(uint256)(address) ${tokenId}} == ${approved}`,
+          line`assert [${collection}::!{getApproved(uint256)(address) ${tokenId}} == ${approved}]`,
           say`Token #${tokenId} in ${collection} may be moved by ${approved}`,
         )),
       );

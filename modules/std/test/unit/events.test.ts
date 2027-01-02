@@ -27,12 +27,12 @@ describe("std events", () => {
       await lines("event Paused(address account)", {
         [viewKey(TARGET, "paused")]: true,
       }),
-    ).toEqual([`assert ${TARGET}::!{paused()(bool)} == true`]);
+    ).toEqual([`assert [${TARGET}::!{paused()(bool)} == true]`]);
     expect(
       await lines("event Unpaused(address account)", {
         [viewKey(TARGET, "paused")]: false,
       }),
-    ).toEqual([`assert ${TARGET}::!{paused()(bool)} == false`]);
+    ).toEqual([`assert [${TARGET}::!{paused()(bool)} == false]`]);
   });
 
   it("dropped when the contract has no paused() or disagrees", async () => {

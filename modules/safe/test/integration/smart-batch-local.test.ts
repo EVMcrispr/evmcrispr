@@ -402,7 +402,7 @@ exec ${target} "setValue(uint256)" @calc!($x + $y)`,
       const action = await compile(
         `exec ${target} "setValue(uint256)" 17
 safe:execute ${child} (
-  assert ${target}::!{getValue()(uint256)} == 17
+  assert [${target}::!{getValue()(uint256)} == 17]
 )`,
       );
       expect((await submit(action)).status).toBe("success");

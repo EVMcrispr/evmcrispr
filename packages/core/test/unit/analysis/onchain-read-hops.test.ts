@@ -11,18 +11,18 @@ const codes = async (script: string) =>
 
 describe("on-chain expressions require ::! read hops", () => {
   it("flags a plain :: call as an assert side", async () => {
-    const ds = await diagnostics(`assert ${target}::{value()(uint256)} == 1`);
+    const ds = await diagnostics(`assert [${target}::{value()(uint256)} == 1]`);
     expect(ds.map((d) => d.code)).toEqual(["build-time-call-onchain"]);
     expect(ds[0].message).toContain("::!");
   });
   it("accepts a ::! read hop as an assert side", async () => {
-    expect(await codes(`assert ${target}::!{value()(uint256)} == 1`)).toEqual(
+    expect(await codes(`assert [${target}::!{value()(uint256)} == 1]`)).toEqual(
       [],
     );
   });
   it("flags a plain :: call nested in an on-chain helper", async () => {
     expect(
-      await codes(`assert @calc!(${target}::{value()(uint256)} + 1) == 1`),
+      await codes(`assert [@calc!(${target}::{value()(uint256)} + 1) == 1]`),
     ).toEqual(["build-time-call-onchain"]);
     expect(
       await codes(
@@ -33,7 +33,7 @@ describe("on-chain expressions require ::! read hops", () => {
   it("flags a plain :: call as a ::! hop argument", async () => {
     expect(
       await codes(
-        `assert ${target}::!{f(address)(uint256) ${target}::{owner()(address)}} == 1`,
+        `assert [${target}::!{f(address)(uint256) ${target}::{owner()(address)}} == 1]`,
       ),
     ).toEqual(["build-time-call-onchain"]);
   });

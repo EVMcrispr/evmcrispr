@@ -23,7 +23,7 @@ export default defineEvent({
     const target = await contract(env, emitter, "proxy");
     return [
       {
-        line: line`assert @proxies:implementation!(${target}) == ${implementation}`,
+        line: line`assert [@proxies:implementation!(${target}) == ${implementation}]`,
         sentence: say`${target} reports the implementation ${implementation}`,
         kind: "state",
       },

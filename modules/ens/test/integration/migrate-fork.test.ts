@@ -109,7 +109,7 @@ sim:fork --using anvil (
   sim:expect @bool(@get(${ETH_REGISTRY} "getStatus(uint256)(uint8)" $id) == 2)
   sim:expect @bool(@lang:str.lower(@str(@ens:owner(${name}))) == @lang:str.lower(@str($holder)))
   sim:expect @bool(@lang:str.lower(@str(@ens:resolver(${name}))) == @lang:str.lower(@str($resolver)))
-  assert @ens:owner!(${name}) == $holder
+  assert [@ens:owner!(${name}) == $holder]
 )`;
 }
 

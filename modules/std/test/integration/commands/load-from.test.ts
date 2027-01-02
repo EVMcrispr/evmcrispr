@@ -50,9 +50,9 @@ set $x @str(@dbl(5))`,
       name: "should compile the on-chain helpers of the file, by any name",
       script: `load math>m --from ipfs://${MODULE_CID} [@skip!>@jump!]
 batch (
-  assert @m:skip!(@balance!(XDAI @me)) >= 7
-  assert @jump!(@balance!(XDAI @me)) >= 7
-  assert @calc!(@balance!(XDAI @me) + 1 + 1) >= 7
+  assert [@m:skip!(@balance!(XDAI @me)) >= 7]
+  assert [@jump!(@balance!(XDAI @me)) >= 7]
+  assert [@calc!(@balance!(XDAI @me) + 1 + 1) >= 7]
 )`,
       validate: (actions) => {
         const [batch] = actions as { actions: { data: string }[] }[];

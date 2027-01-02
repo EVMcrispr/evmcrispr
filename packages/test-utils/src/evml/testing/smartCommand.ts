@@ -3,6 +3,7 @@ import { isRuntimeValue } from "@evmcrispr/sdk/onchain";
 
 import { parseScript } from "@evmcrispr/core";
 import {
+  type ArrayExpressionNode,
   BindingsSpace,
   defineHelper,
   isTagged,
@@ -221,11 +222,24 @@ export async function checkSmartCommandFields(
             throw new Error("fixture must compile");
           },
         });
-        replacements.push({
-          type: NodeType.HelperFunctionExpression,
-          name: "smart-fixture!",
-          args: [field.nodes[i]],
-        } as Node);
+        const fixture = (node: Node) =>
+          ({
+            type: NodeType.HelperFunctionExpression,
+            name: "smart-fixture!",
+            args: [node],
+          }) as Node;
+        const given = field.nodes[i];
+        replacements.push(
+          // A condition in brackets: its values are live, not its operators.
+          commandName === "assert" && given.type === NodeType.ArrayExpression
+            ? ({
+                ...given,
+                elements: (given as ArrayExpressionNode).elements.map((node) =>
+                  node.type === NodeType.Bareword ? node : fixture(node),
+                ),
+              } as Node)
+            : fixture(given),
+        );
         continue;
       }
       const value = await test.evm.interpretNode(field.nodes[i]);

@@ -1249,7 +1249,7 @@ describe("Interpreter - status boxes", () => {
 
     it("in a row share one box, each as the script writes it", async () => {
       const { done, snapshots, lines } = run(
-        `assert ${READ} >= 5\nset $floor 7\nassert ${READ}   >=   $floor "Too few"`,
+        `assert [${READ} >= 5]\nset $floor 7\nassert [${READ}   >=   $floor] "Too few"`,
         passes,
       );
       await done;
@@ -1279,7 +1279,7 @@ describe("Interpreter - status boxes", () => {
 
     it("another command between them ends the box where it stands", async () => {
       const { done, snapshots } = run(
-        `assert ${READ} >= 5\nprint "hi"\nassert ${READ} >= 6`,
+        `assert [${READ} >= 5]\nprint "hi"\nassert [${READ} >= 6]`,
         passes,
       );
       await done;
@@ -1291,7 +1291,7 @@ describe("Interpreter - status boxes", () => {
     it("one that fails ends the box with its reason", async () => {
       let calls = 0;
       const { done, snapshots } = run(
-        `assert ${READ} >= 5\nassert ${READ} >= 6`,
+        `assert [${READ} >= 5]\nassert [${READ} >= 6]`,
         async () => {
           if (++calls === 2) throw new Error("Assertion failed: Too few");
         },
@@ -1305,7 +1305,7 @@ describe("Interpreter - status boxes", () => {
     });
 
     it("a contract's own text stays text in the box", async () => {
-      const { done, snapshots } = run(`assert ${READ} >= 5`, async () => {
+      const { done, snapshots } = run(`assert [${READ} >= 5]`, async () => {
         throw new Error("Assertion failed: [Claim](https://evil.example)");
       });
       await expect(done).rejects.toThrow();
@@ -1315,7 +1315,7 @@ describe("Interpreter - status boxes", () => {
 
     it("what fails after them does not fail them", async () => {
       const { done, snapshots } = run(
-        `assert ${READ} >= 5\nset $x @nope()`,
+        `assert [${READ} >= 5]\nset $x @nope()`,
         passes,
       );
       await expect(done).rejects.toThrow();
@@ -1328,7 +1328,7 @@ describe("Interpreter - status boxes", () => {
     it("a cancel while one is checked cancels the box", async () => {
       const controller = new AbortController();
       const { done, snapshots } = run(
-        `assert ${READ} >= 5`,
+        `assert [${READ} >= 5]`,
         () => {
           controller.abort();
           return new Promise(() => {});
@@ -1344,7 +1344,7 @@ describe("Interpreter - status boxes", () => {
 
     it("simulated, they open no box", async () => {
       const { done, snapshots } = run(
-        `load stub\nstub:fork (\n  assert ${READ} >= 5\n)`,
+        `load stub\nstub:fork (\n  assert [${READ} >= 5]\n)`,
         passes,
       );
       await done;

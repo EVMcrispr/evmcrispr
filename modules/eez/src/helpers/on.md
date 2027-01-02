@@ -46,7 +46,7 @@ A synchronous cross-rollup read inside an assertion. The inner expression compil
 
 ```evml
 switch gnosisChiado
-assert @eez:on!(chiadoX @balance!(ETH @me)) >= 1e18 "not enough on the rollup"
+assert [@eez:on!(chiadoX @balance!(ETH @me)) >= 1e18] "not enough on the rollup"
 ```
 
 - The assertion becomes a transaction, marked as crossing chains so the composer prices it like any other; inside a smart block (`batch !( … )`) the batch's transaction is marked, and is sent without the simulation it could not pass. Only a transaction reaches the composer; an `eth_call` through a proxy always fails with a registry gate error (`ExecutionNotInCurrentBlock`, or `ExecutionNotFound()`). A wallet `batch ( … )` cannot carry the settlement fee, and is refused with it; use a smart batch or a Safe's block (`safe:execute`). Inside `sim:fork --using anvil` the module composes the read itself on forks of both chains.

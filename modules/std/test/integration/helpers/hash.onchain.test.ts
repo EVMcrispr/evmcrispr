@@ -28,7 +28,7 @@ describeCommand("assert (@hash! algorithms)", {
   cases: [
     {
       name: "compiles the sha256 branch through a rawCall to precompile 0x02",
-      script: `assert @hash!(${TOKEN}::!{name()(string)} "sha256") == ${DIGEST}`,
+      script: `assert [@hash!(${TOKEN}::!{name()(string)} "sha256") == ${DIGEST}]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         // The digest is the third word of the returned bytes envelope.
@@ -50,7 +50,7 @@ describeCommand("assert (@hash! algorithms)", {
     },
     {
       name: "keeps the keccak256 branch on the Operations hash",
-      script: `assert @hash!(${TOKEN}::!{name()(string)} "keccak256") == ${DIGEST}`,
+      script: `assert [@hash!(${TOKEN}::!{name()(string)} "keccak256") == ${DIGEST}]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const args = d.opReadOf(param, "hash(bytes)");
@@ -60,7 +60,7 @@ describeCommand("assert (@hash! algorithms)", {
     },
     {
       name: "hashes the ABI encoder's result",
-      script: `assert @hash!(@abi.encode!("address" ${OWNER})) == ${DIGEST}`,
+      script: `assert [@hash!(@abi.encode!("address" ${OWNER})) == ${DIGEST}]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const args = d.opReadOf(param, "hash(bytes)");
@@ -73,7 +73,7 @@ describeCommand("assert (@hash! algorithms)", {
     },
     {
       name: "hashes the packed encoder's result",
-      script: `assert @hash!(@abi.encodePacked!("address" ${OWNER})) == ${DIGEST}`,
+      script: `assert [@hash!(@abi.encodePacked!("address" ${OWNER})) == ${DIGEST}]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const args = d.opReadOf(param, "hash(bytes)");
@@ -88,7 +88,7 @@ describeCommand("assert (@hash! algorithms)", {
     },
     {
       name: "hashes a live address through the packed cut",
-      script: `assert @hash!(${OWNER}) == ${DIGEST}`,
+      script: `assert [@hash!(${OWNER}) == ${DIGEST}]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const args = d.opReadOf(param, "hash(bytes)");
@@ -102,7 +102,7 @@ describeCommand("assert (@hash! algorithms)", {
     },
     {
       name: "hashes a bytes return directly",
-      script: `assert @hash!(${TOKEN}::!{blob()(bytes)}) == ${DIGEST}`,
+      script: `assert [@hash!(${TOKEN}::!{blob()(bytes)}) == ${DIGEST}]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const args = d.opReadOf(param, "hash(bytes)");
@@ -112,7 +112,7 @@ describeCommand("assert (@hash! algorithms)", {
     },
     {
       name: "sha256 routes the encoder's result through the precompile",
-      script: `assert @hash!(@abi.encode!("address" ${OWNER}) sha256) == ${DIGEST}`,
+      script: `assert [@hash!(@abi.encode!("address" ${OWNER}) sha256) == ${DIGEST}]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const pick = d.core(param);
@@ -128,7 +128,7 @@ describeCommand("assert (@hash! algorithms)", {
     },
     {
       name: "folds a constant preimage, leaving a plain word comparison",
-      script: `assert ${TOKEN}::!{root()(bytes32)} == @hash!(@abi.encode!("address" ${HOLDER}))`,
+      script: `assert [${TOKEN}::!{root()(bytes32)} == @hash!(@abi.encode!("address" ${HOLDER}))]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         expect(d.staticCallOf(param).target).to.equal(TOKEN);
@@ -145,23 +145,23 @@ describeCommand("assert (@hash! algorithms)", {
   errorCases: [
     {
       name: "rejects an unknown on-chain algorithm",
-      script: `assert @hash!(${TOKEN}::!{name()(string)} "blake2b") == ${DIGEST}`,
+      script: `assert [@hash!(${TOKEN}::!{name()(string)} "blake2b") == ${DIGEST}]`,
       error: 'unknown hash algorithm "blake2b"; expected keccak256 or sha256',
     },
     {
       name: "refuses a number, which has two byte forms",
-      script: `assert @hash!(${TOKEN}::!{totalSupply()(uint256)}) == ${DIGEST}`,
+      script: `assert [@hash!(${TOKEN}::!{totalSupply()(uint256)}) == ${DIGEST}]`,
       error:
         '@hash!(@abi.encode!("uint256" …)) for the 32-byte ABI word, or @hash!(@abi.encodePacked!("uint256" …)) for the packed bytes.',
     },
     {
       name: "refuses a removed byte mode",
-      script: `assert @hash!(${OWNER} bytes) == ${DIGEST}`,
+      script: `assert [@hash!(${OWNER} bytes) == ${DIGEST}]`,
       error: 'unknown hash algorithm "bytes"',
     },
     {
       name: "refuses numbers even when the value is constant",
-      script: `assert @hash!(42) == ${DIGEST}`,
+      script: `assert [@hash!(42) == ${DIGEST}]`,
       error: "explicit",
     },
   ],

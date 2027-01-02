@@ -63,7 +63,7 @@ sim:fork --using anvil (
   sim:expect @bool(@ens:expiry(brief.${NAME}.eth) == $month)
   ens:transfer vault.${NAME}.eth to ${NEW_OWNER}
   sim:expect @bool(@str(@ens:owner(vault.${NAME}.eth)) == @str(${NEW_OWNER}))
-  assert @ens:owner!(vault.${NAME}.eth) == ${NEW_OWNER}
+  assert [@ens:owner!(vault.${NAME}.eth) == ${NEW_OWNER}]
 )`);
     // Reaching this point means the registry deployment, the subname, its
     // record, the transfer and every expectation held on the fork.

@@ -41,7 +41,7 @@ describe("acl events", () => {
     });
     expect(
       await lines([log], { [viewKey(TARGET, "hasRole", ROLE, ALICE)]: true }),
-    ).toEqual([`assert @acl:hasRole!(${TARGET} ${ROLE} ${ALICE}) == true`]);
+    ).toEqual([`assert [@acl:hasRole!(${TARGET} ${ROLE} ${ALICE}) == true]`]);
     // Emitted, not honoured.
     expect(
       await lines([log], { [viewKey(TARGET, "hasRole", ROLE, ALICE)]: false }),
@@ -67,7 +67,7 @@ describe("acl events", () => {
       { [viewKey(TARGET, "hasRole", ROLE, ALICE)]: false },
     );
     expect(out).toEqual([
-      `assert @acl:hasRole!(${TARGET} ${ROLE} ${ALICE}) == false`,
+      `assert [@acl:hasRole!(${TARGET} ${ROLE} ${ALICE}) == false]`,
     ]);
   });
 
@@ -83,7 +83,7 @@ describe("acl events", () => {
         ],
         { [viewKey(TARGET, "getRoleAdmin", ROLE)]: ROLE },
       ),
-    ).toEqual([`assert @acl:roleAdmin!(${TARGET} ${ROLE}) == ${ROLE}`]);
+    ).toEqual([`assert [@acl:roleAdmin!(${TARGET} ${ROLE}) == ${ROLE}]`]);
     expect(
       await lines(
         [
@@ -95,7 +95,7 @@ describe("acl events", () => {
         ],
         { [viewKey(TARGET, "owner")]: ALICE },
       ),
-    ).toEqual([`assert @acl:owner!(${TARGET}) == ${ALICE}`]);
+    ).toEqual([`assert [@acl:owner!(${TARGET}) == ${ALICE}]`]);
     expect(
       await lines(
         [
@@ -107,7 +107,7 @@ describe("acl events", () => {
         ],
         { [viewKey(TARGET, "pendingOwner")]: ALICE },
       ),
-    ).toEqual([`assert @acl:pendingOwner!(${TARGET}) == ${ALICE}`]);
+    ).toEqual([`assert [@acl:pendingOwner!(${TARGET}) == ${ALICE}]`]);
   });
 
   it("default admin rules", async () => {
@@ -122,7 +122,7 @@ describe("acl events", () => {
         ],
         { [viewKey(TARGET, "pendingDefaultAdmin")]: [ALICE, 9] },
       ),
-    ).toEqual([`assert @acl:pendingDefaultAdmin!(${TARGET}) == ${ALICE}`]);
+    ).toEqual([`assert [@acl:pendingDefaultAdmin!(${TARGET}) == ${ALICE}]`]);
     expect(
       await lines(
         [
@@ -135,7 +135,7 @@ describe("acl events", () => {
         { [viewKey(TARGET, "pendingDefaultAdminDelay")]: [600, 9] },
       ),
     ).toEqual([
-      `assert ${TARGET}::!{pendingDefaultAdminDelay()(uint48,uint48)}[$ _] == 600`,
+      `assert [${TARGET}::!{pendingDefaultAdminDelay()(uint48,uint48)}[$ _] == 600]`,
     ]);
   });
 
@@ -151,7 +151,7 @@ describe("acl events", () => {
         ],
         { [viewKey(TARGET, "hasRole", 7n, ALICE)]: [true, 0] },
       ),
-    ).toEqual([`assert @acl:hasRole!(${TARGET} 7 ${ALICE}) == true`]);
+    ).toEqual([`assert [@acl:hasRole!(${TARGET} 7 ${ALICE}) == true]`]);
     expect(
       await lines(
         [
@@ -163,7 +163,7 @@ describe("acl events", () => {
         ],
         { [viewKey(TARGET, "hasRole", 7n, ALICE)]: [false, 0] },
       ),
-    ).toEqual([`assert @acl:hasRole!(${TARGET} 7 ${ALICE}) == false`]);
+    ).toEqual([`assert [@acl:hasRole!(${TARGET} 7 ${ALICE}) == false]`]);
   });
 
   it("every declared event is exercised by this file", async () => {

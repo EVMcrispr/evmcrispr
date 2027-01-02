@@ -45,7 +45,7 @@ describeCommand("assert (safe on-chain faces)", {
   cases: [
     {
       name: "compiles @threshold! to a direct getThreshold() staticcall",
-      script: `assert @safe:threshold!(${SAFE}) >= 3 "threshold lowered"`,
+      script: `assert [@safe:threshold!(${SAFE}) >= 3] "threshold lowered"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = d.staticCallOf(param);
@@ -56,7 +56,7 @@ describeCommand("assert (safe on-chain faces)", {
     },
     {
       name: "compiles @nonce! to a direct nonce() staticcall",
-      script: `assert @safe:nonce!(${SAFE}) == 42 "nonce moved"`,
+      script: `assert [@safe:nonce!(${SAFE}) == 42] "nonce moved"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = d.staticCallOf(param);
@@ -80,7 +80,7 @@ describeCommand("assert (safe on-chain faces)", {
     },
     {
       name: "reads the @guard! slot through getStorageAt with pick word 2",
-      script: `assert @safe:guard!(${SAFE}) == 0x0000000000000000000000000000000000000000 "guard installed"`,
+      script: `assert [@safe:guard!(${SAFE}) == 0x0000000000000000000000000000000000000000] "guard installed"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const pick = d.core(param);
@@ -96,7 +96,7 @@ describeCommand("assert (safe on-chain faces)", {
     },
     {
       name: "reads the module guard slot with @guard!(safe module:true)",
-      script: `assert @safe:guard!(${SAFE} module:true) == 0x0000000000000000000000000000000000000000 "module guard installed"`,
+      script: `assert [@safe:guard!(${SAFE} module:true) == 0x0000000000000000000000000000000000000000] "module guard installed"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const pick = d.core(param);
@@ -153,7 +153,7 @@ describeCommand("assert (safe array faces)", {
   cases: [
     {
       name: "compiles @owners! to the live getOwners() words payload",
-      script: `assert @safe:owners!(${SAFE}) == 0x1122`,
+      script: `assert [@safe:owners!(${SAFE}) == 0x1122]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const hashArgs = d.opReadOf(param, "hash(bytes)");
@@ -181,7 +181,7 @@ describeCommand("assert (safe array faces)", {
     },
     {
       name: "composes @owners! with @len! as the live owner count",
-      script: `assert @len!(@safe:owners!(${SAFE})) >= 3`,
+      script: `assert [@len!(@safe:owners!(${SAFE})) >= 3]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const divArgs = d.opReadOf(param, "div(uint256,uint256)");
@@ -194,7 +194,7 @@ describeCommand("assert (safe array faces)", {
     },
     {
       name: "composes @owners! with @at! as typed array navigation",
-      script: `assert @at!(@safe:owners!(${SAFE}) 0) != 0x0000000000000000000000000000000000000000`,
+      script: `assert [@at!(@safe:owners!(${SAFE}) 0) != 0x0000000000000000000000000000000000000000]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const { a, b } = d.expectOpJudge(param, "ne(uint256,uint256)");
@@ -207,7 +207,7 @@ describeCommand("assert (safe array faces)", {
     },
     {
       name: "compiles @modules! to one getModulesPaginated page navigated to its array",
-      script: `assert @safe:modules!(${SAFE}) == 0x1122`,
+      script: `assert [@safe:modules!(${SAFE}) == 0x1122]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const hashArgs = d.opReadOf(param, "hash(bytes)");
@@ -228,7 +228,7 @@ describeCommand("assert (safe array faces)", {
     },
     {
       name: "bakes a custom @modules! pageSize at composition time",
-      script: `assert @len!(@safe:modules!(${SAFE} 500)) == 12`,
+      script: `assert [@len!(@safe:modules!(${SAFE} 500)) == 12]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const divArgs = d.opReadOf(param, "div(uint256,uint256)");
@@ -246,7 +246,7 @@ describeCommand("assert (safe array faces)", {
   errorCases: [
     {
       name: "rejects a non-positive @modules! pageSize",
-      script: `assert @len!(@safe:modules!(${SAFE} 0)) == 0`,
+      script: `assert [@len!(@safe:modules!(${SAFE} 0)) == 0]`,
       error: "pageSize must be positive",
     },
   ],
@@ -301,7 +301,7 @@ describeCommand("assert (safe faces over a live Safe)", {
   cases: [
     {
       name: "constructs getThreshold() against the address the call returns",
-      script: `assert @safe:threshold!(${LIVE_SAFE}) >= 3`,
+      script: `assert [@safe:threshold!(${LIVE_SAFE}) >= 3]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const read = d.core(param);
@@ -331,7 +331,7 @@ describeCommand("assert (safe faces over a live Safe)", {
   errorCases: [
     {
       name: "refuses a call that does not return a single address",
-      script: `assert @safe:threshold!(${REGISTRY}::!{count()(uint256)}) >= 3`,
+      script: `assert [@safe:threshold!(${REGISTRY}::!{count()(uint256)}) >= 3]`,
       error: "its live target must resolve to an address",
     },
   ],

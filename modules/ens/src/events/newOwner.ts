@@ -33,7 +33,7 @@ export default defineEvent({
             args: [subnode],
             expect: owner.address,
           },
-          line`assert ${registry}::!{owner(bytes32)(address) ${subnode}} == ${owner}`,
+          line`assert [${registry}::!{owner(bytes32)(address) ${subnode}} == ${owner}]`,
           say`The node created on ${registry} is owned by ${owner}`,
         )),
       );

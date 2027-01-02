@@ -20,7 +20,7 @@ export default defineEvent({
         signature: "function getMinDelay() view returns (uint256)",
         expect: delay,
       },
-      line`assert @governor:timelockMinDelay!(${target}) == ${delay}`,
+      line`assert [@governor:timelockMinDelay!(${target}) == ${delay}]`,
       say`${target} waits at least ${delay} seconds`,
     );
   },

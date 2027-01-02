@@ -57,8 +57,8 @@ set $t @str(0x01)
 | `@circom:field(@bytes("abcdefghijklmnopqrst"))` | Rejects a 20-byte input where the same path accepts 19 bytes. |
 | `@http:json('{"0x1":3}' "0x1")` | Rejects the tagged text key. |
 | `safe:propose-offline @me "0xabc" => [$p]` | Reports a nonce for a tagged text argument. This command rejects the nonce. Other users of the classifier can use a nonce for a service lookup. |
-| `assert @contracts:codeAt!($t) == "0x"` | Compiles with text in the address position. |
-| `assert @ens:name!($b) == "a"` | Compiles with a byte payload in the address position. |
+| `assert [@contracts:codeAt!($t) == "0x"]` | Compiles with text in the address position. |
+| `assert [@ens:name!($b) == "a"]` | Compiles with a byte payload in the address position. |
 | `assert @crypto:merkle.verify!($t $t @me::!{p()(bytes32[])})` | The compiler accepts text in the word positions. |
 
 ## Where to handle the kind

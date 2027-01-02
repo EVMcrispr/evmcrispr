@@ -58,7 +58,7 @@ function comparisons(
   };
   const assertion = async (comparison: string) => {
     const [action] = (await createInterpreter(
-      `${preamble}\nassert ${comparison}`,
+      `${preamble}\nassert [${comparison.replace(/( --delta .*)?$/, "]$1")}`,
       client,
     ).interpret()) as unknown as { to: `0x${string}`; data: `0x${string}` }[];
     return { to: action.to, data: action.data };
@@ -459,7 +459,7 @@ for (const { source, liveReads } of cases.runs) {
           .map((r) => ({ selector: r.data as Hex, data: r.result as Hex })),
       );
     }
-    await comparisons(client).check(source.slice("assert ".length), true);
+    await comparisons(client).check(source.slice("assert [".length, -1), true);
   });
 }
 

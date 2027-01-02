@@ -8,7 +8,7 @@ import {
 import { createEvml } from "../../../src/evml/tag";
 
 const SUGGESTION: Suggestion = {
-  line: "assert 1 == 1",
+  line: "assert [1 == 1]",
   description: "d",
   kind: "state",
   module: "t",

@@ -41,7 +41,7 @@ describeCommand("assert (governor on-chain faces)", {
   cases: [
     {
       name: "compiles @timelockMinDelay! to a direct getMinDelay() staticcall",
-      script: `assert @timelockMinDelay!(${TIMELOCK}) >= 3600 "delay lowered"`,
+      script: `assert [@timelockMinDelay!(${TIMELOCK}) >= 3600] "delay lowered"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = d.staticCallOf(param);
@@ -52,7 +52,7 @@ describeCommand("assert (governor on-chain faces)", {
     },
     {
       name: "compiles @proposalState! to the raw uint8 enum read",
-      script: `assert @proposalState!(${GOVERNOR} 123) == 4 "proposal not succeeded"`,
+      script: `assert [@proposalState!(${GOVERNOR} 123) == 4] "proposal not succeeded"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = d.staticCallOf(param);
@@ -67,7 +67,7 @@ describeCommand("assert (governor on-chain faces)", {
     },
     {
       name: "compiles @timelockOperationState! to nested conds over the state views",
-      script: `assert @timelockOperationState!(${TIMELOCK} 0x83f6db63dbcae7ea6a625e442c00b74a4707ce6c4a91667c8b5cf01b6f3159a1) == 2 "not ready"`,
+      script: `assert [@timelockOperationState!(${TIMELOCK} 0x83f6db63dbcae7ea6a625e442c00b74a4707ce6c4a91667c8b5cf01b6f3159a1) == 2] "not ready"`,
       validate: (actions) => {
         const OP_ID =
           "83f6db63dbcae7ea6a625e442c00b74a4707ce6c4a91667c8b5cf01b6f3159a1";
@@ -116,7 +116,7 @@ describeCommand("assert (governor on-chain faces)", {
     },
     {
       name: "compiles @proposalId! to orElse(getProposalId, hashProposal)",
-      script: `assert @proposalId!(${GOVERNOR} [${TARGET}] [0] [0x12345678] "do the thing") != 0`,
+      script: `assert [@proposalId!(${GOVERNOR} [${TARGET}] [0] [0x12345678] "do the thing") != 0]`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const { a, b } = d.expectOpJudge(param, "ne(uint256,uint256)");

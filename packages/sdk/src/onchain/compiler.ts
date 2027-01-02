@@ -28,6 +28,7 @@ export {
 export {
   ASSERT_WRAP_HINT,
   type AssertionAction,
+  type AssertionCheck,
   assertionAction,
   compileAssertion,
   defaultCompileCtx,

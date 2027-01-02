@@ -24,7 +24,7 @@ export default defineEvent({
             args: [proposalId],
             expect: 0,
           },
-          line`assert ${target}::!{state(uint256)(uint8) ${proposalId}} == 0`,
+          line`assert [${target}::!{state(uint256)(uint8) ${proposalId}} == 0]`,
           say`The proposal created on ${target} is pending`,
         )),
       );

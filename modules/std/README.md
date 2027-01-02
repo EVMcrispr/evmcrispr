@@ -15,7 +15,7 @@ Config variables are set with `set` (fully qualified, including the module prefi
 
 | Command | Description |
 |---------|-------------|
-| [assert](src/commands/assert.md) | Check value equality or an on-chain condition. |
+| [assert](src/commands/assert.md) | Check a condition, written in brackets: `assert [$a == $b]`. It is known now or read on-chain. |
 | [batch](src/commands/batch.md) | Group multiple commands into a single transaction. |
 | [def](src/commands/def.md) | Define a user command, helper, on-chain helper (`def @name!`), or module (`def module <name> ( ...defs )`), or return early from a command body (`def return`). |
 | [exec](src/commands/exec.md) | Call a contract function, encoding the arguments from its signature. |

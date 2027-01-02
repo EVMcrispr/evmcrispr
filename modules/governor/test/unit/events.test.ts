@@ -44,7 +44,7 @@ describe("governor events", () => {
       description: "d",
     });
     expect(await lines([log], { [viewKey(GOV, "state", 42n)]: 0 })).toEqual([
-      `assert ${GOV}::!{state(uint256)(uint8) 42} == 0`,
+      `assert [${GOV}::!{state(uint256)(uint8) 42} == 0]`,
     ]);
     expect(await lines([log], {})).toEqual([]);
   });
@@ -64,7 +64,7 @@ describe("governor events", () => {
         [viewKey(GOV, "isOperationPending", ID)]: true,
       }),
     ).toEqual([
-      `assert ${GOV}::!{isOperationPending(bytes32)(bool) ${ID}} == true`,
+      `assert [${GOV}::!{isOperationPending(bytes32)(bool) ${ID}} == true]`,
     ]);
   });
 
@@ -76,7 +76,7 @@ describe("governor events", () => {
     );
     expect(
       await lines([log], { [viewKey(GOV, "getMinDelay")]: 3600n }),
-    ).toEqual([`assert @governor:timelockMinDelay!(${GOV}) == 3600`]);
+    ).toEqual([`assert [@governor:timelockMinDelay!(${GOV}) == 3600]`]);
   });
 
   it("every declared event is exercised by this file", async () => {

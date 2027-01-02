@@ -12,15 +12,17 @@ describe("X1: an on-chain helper of a module is written with its module", () => 
     "0x44fA8E6f47987339850636F88629646662444217::!{v()(address[])}";
 
   it("warns of the short form, and names the module", async () => {
-    const [message] = await warnings(`load lang\nassert @len!(${owners}) >= 3`);
+    const [message] = await warnings(
+      `load lang\nassert [@len!(${owners}) >= 3]`,
+    );
     expect(message).toContain("write @lang:len!");
   });
 
   it("says nothing of a qualified or imported one, nor of std", async () => {
     for (const source of [
-      `load lang\nassert @lang:len!(${owners}) >= 3`,
-      `load lang [@len!]\nassert @len!(${owners}) >= 3`,
-      "load lang\nassert @balance!(ETH @me) >= 3",
+      `load lang\nassert [@lang:len!(${owners}) >= 3]`,
+      `load lang [@len!]\nassert [@len!(${owners}) >= 3]`,
+      "load lang\nassert [@balance!(ETH @me) >= 3]",
     ])
       expect(await warnings(source)).toEqual([]);
   });
@@ -38,7 +40,7 @@ def module access (
 `;
     for (const check of [
       `@lang:all!(${list} @access:big!)`,
-      `@lang:len!(@lang:sort!(${list} @access:order!)) == 2`,
+      `[@lang:len!(@lang:sort!(${list} @access:order!)) == 2]`,
     ]) {
       const { diagnostics } = await evml([
         `${module}assert ${check}`,

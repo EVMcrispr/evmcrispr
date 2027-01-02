@@ -37,7 +37,7 @@ describe("ens events", () => {
     expect(
       await lines([log], { [viewKey(REGISTRY, "owner", SUBNODE)]: WHO }),
     ).toEqual([
-      `assert ${REGISTRY}::!{owner(bytes32)(address) ${SUBNODE}} == ${WHO}`,
+      `assert [${REGISTRY}::!{owner(bytes32)(address) ${SUBNODE}} == ${WHO}]`,
     ]);
     expect(await lines([log], {})).toEqual([]);
   });
@@ -57,7 +57,7 @@ describe("ens events", () => {
         },
       ),
     ).toEqual([
-      `assert ${REGISTRY}::!{owner(bytes32)(address) ${NODE}} == ${WHO}`,
+      `assert [${REGISTRY}::!{owner(bytes32)(address) ${NODE}} == ${WHO}]`,
     ]);
     expect(
       await lines(
@@ -73,7 +73,7 @@ describe("ens events", () => {
         },
       ),
     ).toEqual([
-      `assert ${REGISTRY}::!{resolver(bytes32)(address) ${NODE}} == ${WHO}`,
+      `assert [${REGISTRY}::!{resolver(bytes32)(address) ${NODE}} == ${WHO}]`,
     ]);
   });
 

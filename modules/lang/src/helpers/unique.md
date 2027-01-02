@@ -49,10 +49,10 @@ load lang
 
 set $safe 0x44fA8E6f47987339850636F88629646662444217
 
-assert @lang:unique!(@lang:sort!($safe::!{getOwners()(address[])})) == [@me]
+assert [@lang:unique!(@lang:sort!($safe::!{getOwners()(address[])})) == [@me]]
 
 # Strings need no explicit equality callback.
-assert @lang:len!(@lang:unique!(["alice" "bob" "alice"])) == 2
+assert [@lang:len!(@lang:unique!(["alice" "bob" "alice"])) == 2]
 ```
 
 ### See Also

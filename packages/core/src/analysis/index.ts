@@ -18,7 +18,10 @@ import type {
   Node,
 } from "@evmcrispr/sdk";
 import {
+  assertionBrackets,
+  assertionForm,
   checkOutputs,
+  isComparison,
   NodeType,
   Num,
   parseConfigVarName,
@@ -27,6 +30,7 @@ import {
   signatureNodes,
   signatureOf,
   validateArgType,
+  wordOf,
 } from "@evmcrispr/sdk";
 import type { ArgType, NamedArgNode } from "@evmcrispr/sdk/host";
 import {
@@ -1653,15 +1657,36 @@ export class SemanticAnalyzer {
     }
 
     if (this.#isStd(c, "assert")) {
-      const [left, operator, right] = c.args;
+      const [first, second, third] = c.args;
+      const held = assertionBrackets(first, wordOf(second));
+      let nodes: readonly Node[] = [first, second, third].filter(Boolean);
+      let operator: string | undefined = second && (wordOf(second) ?? "~=");
+      if (held)
+        try {
+          const form = assertionForm(held);
+          nodes =
+            "tokens" in form
+              ? form.tokens
+              : [
+                  form.left,
+                  { type: NodeType.Bareword, value: form.operator } as Node,
+                  form.right,
+                ];
+          operator = "operator" in form ? form.operator : undefined;
+        } catch (error) {
+          this.#diagnostics.push(
+            diag(
+              first,
+              capitalize((error as Error).message),
+              "assertion-condition",
+            ),
+          );
+          return;
+        }
+      else if (first && isComparison(wordOf(second)) && third)
+        this.#bareAssertion(first, third);
       const delta = c.opts.find((opt) => opt.name === "delta");
-      if (
-        delta &&
-        (!operator ||
-          ((operator.type === NodeType.Bareword ||
-            operator.type === NodeType.StringLiteral) &&
-            operator.value !== "~="))
-      )
+      if (delta && operator !== "~=")
         report([
           {
             from: delta.value,
@@ -1669,8 +1694,8 @@ export class SemanticAnalyzer {
             message: "--delta requires the ~= operator",
           },
         ]);
-      if (left && operator && right)
-        report(booleanIssues([left, operator, right], this.#kindsOf, ""));
+      if (held || isComparison(wordOf(second)))
+        report(booleanIssues(nodes, this.#kindsOf, "the condition"));
     }
     if (this.#isStd(c, "loop") && loopConnector(c) === "until" && c.args[1])
       report([condition(c.args[1], "<condition>")]);
@@ -1686,6 +1711,30 @@ export class SemanticAnalyzer {
       const def = cmd.optDefs.find((o) => o.name === opt.name);
       if (def?.type === "bool") report([condition(opt.value, `--${def.name}`)]);
     }
+  }
+
+  /** `assert [$a == $b]`, as it was written before the brackets. */
+  #bareAssertion(left: Node, right: Node): void {
+    const found = diag(
+      left,
+      "Write the condition in brackets: assert [$a == $b]",
+      "assertion-without-brackets",
+      "warning",
+    );
+    const start = left.loc?.start;
+    const end = right.loc?.end;
+    if (start && end) {
+      found.endLine = end.line;
+      found.endCol = end.col;
+      found.fix = {
+        title: "Put the condition in brackets",
+        edits: [
+          { line: start.line, col: start.col, endCol: start.col, text: "[" },
+          { line: end.line, col: end.col, endCol: end.col, text: "]" },
+        ],
+      };
+    }
+    this.#diagnostics.push(found);
   }
 
   /** Array literals passed where a `record` is declared must be records

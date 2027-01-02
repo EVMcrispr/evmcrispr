@@ -53,22 +53,22 @@ for (const using of ["ethereumjs", "rpc"] as const)
       const lines = result.chains[gnosis.id]
         .suggestions!.filter((s) => s.event === "simulatedDelegatecall")
         .map((s) => s.line);
-      expect(lines).toContain("assert @safe:threshold!($executor) == 1");
+      expect(lines).toContain("assert [@safe:threshold!($executor) == 1]");
       expect(lines).toContain(
-        "assert @lang:len!(@safe:owners!($executor)) == 1",
+        "assert [@lang:len!(@safe:owners!($executor)) == 1]",
       );
       expect(lines).toContain(
-        "assert @safe:isOwner!($owner $executor) == true",
+        "assert [@safe:isOwner!($owner $executor) == true]",
       );
-      expect(lines).toContain("assert @safe:guard!($executor) == $none");
+      expect(lines).toContain("assert [@safe:guard!($executor) == $none]");
       expect(
         lines.some((l) =>
-          l.startsWith("assert @safe:singleton!($executor) == $"),
+          l.startsWith("assert [@safe:singleton!($executor) == $"),
         ),
       ).toBe(true);
       expect(
         lines.some((l) =>
-          l.startsWith("assert @safe:fallbackHandler!($executor) == $"),
+          l.startsWith("assert [@safe:fallbackHandler!($executor) == $"),
         ),
       ).toBe(true);
 

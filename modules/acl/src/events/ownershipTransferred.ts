@@ -22,7 +22,7 @@ export default defineEvent({
         signature: "function owner() view returns (address)",
         expect: owner.address,
       },
-      line`assert @acl:owner!(${target}) == ${owner}`,
+      line`assert [@acl:owner!(${target}) == ${owner}]`,
       say`${target} is owned by ${owner}`,
     );
   },
