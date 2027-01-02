@@ -28,6 +28,9 @@ export interface TransactionAction {
   executionPlan?: SmartBatchPlan;
   /** Review-only: the signature it was written with. No part of what is sent. */
   written?: string;
+  /** An assertion with a reason: what to say when it does not hold, its
+   *  condition and why. The call carries the reason alone. */
+  failure?: string;
   /** Compiler-only call descriptor. Executors must reject unlowered calls. */
   plannedCall?: PlannedCall;
   /** Compiler-only: a smart batch makes this call only when `holds` is true

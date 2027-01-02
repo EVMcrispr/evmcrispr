@@ -45,7 +45,7 @@ describeCommand("assert (safe on-chain faces)", {
   cases: [
     {
       name: "compiles @threshold! to a direct getThreshold() staticcall",
-      script: `assert [@safe:threshold!(${SAFE}) >= 3] "threshold lowered"`,
+      script: `assert [@safe:threshold!(${SAFE}) >= 3] --because "fewer signatures would not be enough protection"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = d.staticCallOf(param);
@@ -56,7 +56,7 @@ describeCommand("assert (safe on-chain faces)", {
     },
     {
       name: "compiles @nonce! to a direct nonce() staticcall",
-      script: `assert [@safe:nonce!(${SAFE}) == 42] "nonce moved"`,
+      script: `assert [@safe:nonce!(${SAFE}) == 42] --because "the signatures are for nonce 42"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = d.staticCallOf(param);
@@ -80,7 +80,7 @@ describeCommand("assert (safe on-chain faces)", {
     },
     {
       name: "reads the @guard! slot through getStorageAt with pick word 2",
-      script: `assert [@safe:guard!(${SAFE}) == 0x0000000000000000000000000000000000000000] "guard installed"`,
+      script: `assert [@safe:guard!(${SAFE}) == 0x0000000000000000000000000000000000000000] --because "a guard could block the Safe's transactions"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const pick = d.core(param);
@@ -96,7 +96,7 @@ describeCommand("assert (safe on-chain faces)", {
     },
     {
       name: "reads the module guard slot with @guard!(safe module:true)",
-      script: `assert [@safe:guard!(${SAFE} module:true) == 0x0000000000000000000000000000000000000000] "module guard installed"`,
+      script: `assert [@safe:guard!(${SAFE} module:true) == 0x0000000000000000000000000000000000000000] --because "a guard could block what the modules do"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const pick = d.core(param);

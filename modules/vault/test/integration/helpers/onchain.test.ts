@@ -30,7 +30,7 @@ describeCommand("assert (vault on-chain faces)", {
   cases: [
     {
       name: "compiles @asset! to a direct asset() staticcall",
-      script: `assert [@asset!(${VAULT}) == ${OWNER}] "asset changed"`,
+      script: `assert [@asset!(${VAULT}) == ${OWNER}] --because "the deposit is made in this asset"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = d.staticCallOf(param);
@@ -93,7 +93,7 @@ describeCommand("assert (vault on-chain faces)", {
     },
     {
       name: "compiles @maxWithdraw! with an explicit owner",
-      script: `assert [@maxWithdraw!(${VAULT} ${OWNER}) > 0] "nothing to withdraw"`,
+      script: `assert [@maxWithdraw!(${VAULT} ${OWNER}) > 0] --because "the next call withdraws"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = d.staticCallOf(param);
@@ -128,7 +128,7 @@ describeCommand("assert (vault on-chain faces)", {
     },
     {
       name: "defaults the @claimableRedeem! request id to 0",
-      script: `assert [@claimableRedeem!(${VAULT} ${OWNER}) == 0] "claim pending"`,
+      script: `assert [@claimableRedeem!(${VAULT} ${OWNER}) == 0] --because "what is pending has to be claimed first"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = d.staticCallOf(param);

@@ -38,7 +38,7 @@ load lang
 set $gov 0xc0dbDcA66a0636236fAbe1B3C16B1bD4C84bB1E1
 
 # Top level: compiles to a core nav ending in the LEN sentinel
-assert [@lang:len!($gov::!{voters()(address[])}) >= 3] "not enough voters"
+assert [@lang:len!($gov::!{voters()(address[])}) >= 3] --because "a vote takes at least three voters"
 assert [@lang:len!($gov::!{voters()(address[])}) != 0]
 
 # Nested: the same LEN-sentinel nav, composable as a number

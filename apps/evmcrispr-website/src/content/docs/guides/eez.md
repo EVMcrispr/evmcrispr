@@ -292,7 +292,7 @@ set $vitalik @ens(vitalik.eth)   # resolved on mainnet, before the batch
 switch gnosisChiado
 batch !(
   send $vitalik --value 1e18
-  assert [@eez:on!(chiadoX @balance!(ETH @me)) >= 0.01e18] "need at least 0.01 on ChiadoX"
+  assert [@eez:on!(chiadoX @balance!(ETH @me)) >= 0.01e18] --because "the account pays its next calls on ChiadoX"
 )
 ```
 
@@ -331,7 +331,7 @@ send $safe --value 1e18                       # the Safe's stash on L2
 
 switch gnosisChiado
 safe:execute $safe (
-  assert [@eez:on!(chiadoX @balance!(ETH $safe)) >= 1e18] "no stash on L2"
+  assert [@eez:on!(chiadoX @balance!(ETH $safe)) >= 1e18] --because "the badge is for those who hold ETH on L2"
   exec $minter mintBadge(address) @eez:proxy(chiadoX $badge)
 )
 print "badges:" @eez:on(chiadoX $badge::{balanceOf(address)(uint256) $safe})

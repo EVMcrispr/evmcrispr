@@ -118,11 +118,13 @@ sim:fork ${forkOpts} (
         `load sim
 sim:fork ${forkOpts} (
   sim:set-balance @me 100e18
-  assert [@balance!(XDAI @me) >= 1e30] "Too little XDAI"
+  assert [@balance!(XDAI @me) >= 1e30] --because "the payment takes that much XDAI"
 )`,
         client,
       );
-      await expect(interpreter.interpret()).rejects.toThrow("Too little XDAI");
+      await expect(interpreter.interpret()).rejects.toThrow(
+        "the payment takes that much XDAI",
+      );
     });
 
     it("a missing assertions core cannot silently pass a false check", async () => {

@@ -663,9 +663,9 @@ describe("evml > execute > transaction handler", () => {
   });
 
   it("says why an assertion does not hold", async () => {
-    const check = (data?: `0x${string}`) =>
+    const check = (data?: `0x${string}`, failure?: string) =>
       Promise.resolve(
-        handlers.transaction({ ...action, readOnly: true } as never, {
+        handlers.transaction({ ...action, readOnly: true, failure } as never, {
           ...makeCtx("success"),
           getPublicClient: () =>
             ({
@@ -685,6 +685,12 @@ describe("evml > execute > transaction handler", () => {
     expect(await check(failed("Too few"))).to.equal(
       "Assertion failed: Too few",
     );
+    // With a reason, its condition too; not when a value it reads reverted.
+    const why = "$a > 1, because it pays the rent";
+    expect(await check(failed("it pays the rent"), why)).to.equal(
+      `Assertion failed: ${why}`,
+    );
+    expect(await check(undefined, why)).to.equal("Assertion failed: reverted");
     // "PARAM" is what the core says when the script gave no message.
     for (const none of ["", "PARAM"])
       expect(await check(failed(none))).to.equal(

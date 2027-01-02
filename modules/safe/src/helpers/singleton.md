@@ -49,7 +49,7 @@ load safe
 
 set $safe 0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2
 
-assert [@safe:singleton!($safe) == @safe:singleton($safe)] "singleton changed"
+assert [@safe:singleton!($safe) == @safe:singleton($safe)] --because "the singleton decides what code the Safe runs"
 ```
 
 ## See Also

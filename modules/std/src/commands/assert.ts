@@ -52,7 +52,7 @@ export default defineCommand({
       type: "string",
       optional: true,
       description:
-        "The message when it fails. Without brackets, the comparison operator",
+        "Without brackets, the comparison operator. After a condition, its message, now `--because`",
     },
     {
       name: "expected",
@@ -65,7 +65,8 @@ export default defineCommand({
       name: "message",
       type: "string",
       optional: true,
-      description: "Without brackets, the message when it fails",
+      description:
+        "Without brackets, the message when it fails, now `--because`",
     },
     {
       name: "extra",
@@ -77,6 +78,12 @@ export default defineCommand({
     },
   ],
   opts: [
+    {
+      name: "because",
+      type: "string",
+      description:
+        "Why it must hold, said after the condition when it does not",
+    },
     {
       name: "delta",
       type: "expression",
@@ -90,8 +97,8 @@ export default defineCommand({
     { call, operator: operatorArg, expected, message: messageArg, extra },
     { opts, interpreters, report },
   ) {
-    // After a condition comes its message; a comparison without brackets has
-    // its operator there.
+    // A comparison without brackets has its operator here, and a condition
+    // had its message, before `--because`.
     const second = operatorArg?.value;
     const compares = isComparison(second);
     if ((Array.isArray(extra) && extra.length > 0) || (expected && !compares))
@@ -99,6 +106,11 @@ export default defineCommand({
 
     const delta = opts.delta as Node | undefined;
     const message = compares ? messageArg?.value : second;
+    const because = opts.because as string | undefined;
+    if (because !== undefined && message !== undefined)
+      throw new ErrorException(
+        "the reason is given twice: keep the one after --because",
+      );
     const held = assertionBrackets(call as Node, second);
     const form = held
       ? assertionForm(held)
@@ -111,7 +123,7 @@ export default defineCommand({
         : "tokens" in form
           ? form
           : { call: form.left, operator: form.operator, expected: form.right }),
-      message: message as string | undefined,
+      message: because ?? (message as string | undefined),
       delta,
     };
     // The SDK decides whether this check needs an action.
@@ -124,12 +136,15 @@ export default defineCommand({
       delta ? "--delta" : undefined,
       delta,
     ]);
+    const failure = because && text ? `${text}, because ${because}` : undefined;
     if (typeof compiled === "boolean") {
       const label = text ?? "Assertion";
       const check = async () => {
         if (!compiled)
           throw new ErrorException(
-            message ? String(message) : `Assertion failed: ${label}`,
+            message
+              ? String(message)
+              : `Assertion failed: ${failure ?? because ?? label}`,
           );
       };
       if (module.context.checkAssertion)
@@ -137,7 +152,7 @@ export default defineCommand({
       else await check();
       return;
     }
-    const action = assertionAction(compiled);
+    const action = assertionAction(compiled, failure);
     // Checked by itself it has a line, with these words, in the entry of the
     // run's assertions; one that needs a transaction is a task like any other.
     return report

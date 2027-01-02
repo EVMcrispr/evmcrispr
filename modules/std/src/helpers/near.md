@@ -30,7 +30,7 @@ Whether two numbers differ by at most a given amount: |a - b| <= delta.
 set $oracle 0x0102030405060708090a0b0c0d0e0f1011121314
 
 # The price is 2000, give or take 50
-assert @near!($oracle::!{price()(uint256)} 2000e8 50e8) "price out of range"
+assert @near!($oracle::!{price()(uint256)} 2000e8 50e8) --because "a price this far from 2000 is a mistake"
 
 # The delta can be named, and the answer used like any other boolean
 if @near(2010 2000 delta:50) (

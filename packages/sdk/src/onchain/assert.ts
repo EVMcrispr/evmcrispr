@@ -36,10 +36,12 @@ export async function checkReadOnlyAssertion(
     });
   } catch (err: any) {
     const data = extractRevertData(err);
+    const said = failedAssertion(data);
     const reason =
-      // The message the script gave it, or what a value it reads
+      // The reason the script gave it, or what a value it reads
       // reverted with.
-      failedAssertion(data) ??
+      (said && action.failure) ??
+      said ??
       describeRevertData(data) ??
       err?.shortMessage ??
       err?.details ??

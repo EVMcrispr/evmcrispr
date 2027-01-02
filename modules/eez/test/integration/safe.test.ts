@@ -59,8 +59,8 @@ SOL
   send $safe --value 1e15
   set $minterOnChiado @eez:on(gnosisChiado @eez:proxy(chiadoX $minter))
   safe:execute $safe --gas 1500000 (
-    assert [@balance!(ETH $safe) >= 1e15] "no stash on L2"
-    assert [@eez:on!(gnosisChiado $badge::!{minter()(address)}) == $minterOnChiado] "the badge does not trust this minter"
+    assert [@balance!(ETH $safe) >= 1e15] --because "the badge is for those who hold ETH on L2"
+    assert [@eez:on!(gnosisChiado $badge::!{minter()(address)}) == $minterOnChiado] --because "the badge lets only its minter mint"
     exec $minter mintBadge(address) @eez:proxy(gnosisChiado $badge)
   )
   switch gnosisChiado (
@@ -77,7 +77,7 @@ sim:fork --using anvil (
   sim:set-balance @me 10e18
   safe:new @me -> ProxyCreation(address indexed, address) [$safe _]
   safe:execute $safe (
-    assert [@eez:on!(gnosisChiado @balance!(XDAI ${FUNDED})) ${condition}] "impossible"
+    assert [@eez:on!(gnosisChiado @balance!(XDAI ${FUNDED})) ${condition}] --because "this check has to fail"
   )
 )`;
     // The same transaction goes through when the assertion holds: what
@@ -101,7 +101,7 @@ sim:fork --using anvil (
   safe:new @me -> ProxyCreation(address indexed, address) [$safe _]
   safe:execute $safe (
     exec @eez:proxy(gnosisChiado ${VALUE_L1}) setValue(uint256) 7
-    assert [@balance!(ETH $safe) == 12345] "impossible"
+    assert [@balance!(ETH $safe) == 12345] --because "this check has to fail"
   ) -!> $failed
   switch gnosisChiado (
     sim:expect @bool(@get(${VALUE_L1} "value()(uint256)") == 0)

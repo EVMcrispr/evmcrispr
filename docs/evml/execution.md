@@ -271,7 +271,7 @@ from 1 through 256. Exceeding it reverts the plan.
 ## 5. Assertions
 
 `assert predicate` requires a live boolean. A condition is written in
-brackets: `assert [left op right] [message]`, or
+brackets: `assert [left op right] [--because reason]`, or
 comparisons joined with `and`, `or`, `xor` and prefix `not`. Values and
 operators take turns, so the place of a word says what it is, with quotes
 or without. A list inside the brackets is a list, never a condition. The

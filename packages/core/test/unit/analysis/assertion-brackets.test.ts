@@ -17,7 +17,7 @@ describe("assert [ ... ]", () => {
   it("accepts a condition", async () => {
     for (const script of [
       "assert [1 == 1]",
-      'assert [== == "=="] "a message"',
+      'assert [== == "=="] --because "a reason"',
       "assert [[< > =] == [< > =]]",
       `assert [${target}::!{f()(uint256)} > 1 and not ${target}::!{b()(bool)}]`,
       "assert @near(1 2 1)",
@@ -48,7 +48,7 @@ describe("assert [ ... ]", () => {
     for (const [before, after] of [
       [
         `assert ${read} ~= 5 --delta 1 "off"`,
-        `assert @near!(${read} 5 1) "off"`,
+        `assert @near!(${read} 5 1) --because "off"`,
       ],
       // Written apart, it is only said.
       [`assert ${read} ~= 5 "off" --delta 1`, undefined],
@@ -65,11 +65,37 @@ describe("assert [ ... ]", () => {
     }
   });
 
+  it("offers --because for a message written by its place", async () => {
+    for (const [before, after] of [
+      ['assert [1 == 1] "low"', 'assert [1 == 1] --because "low"'],
+      [
+        `assert ${target}::!{b()(bool)} "off"`,
+        `assert ${target}::!{b()(bool)} --because "off"`,
+      ],
+      // Only variables in the brackets, and the message in one too.
+      [
+        'set $a 1\nassert [$a == $a] "low"',
+        'set $a 1\nassert [$a == $a] --because "low"',
+      ],
+    ]) {
+      const [found, ...others] = await check(before);
+      expect(others).toEqual([]);
+      expect(found).toMatchObject({
+        severity: "warning",
+        code: "assertion-message",
+      });
+      const lines = before.split("\n");
+      lines.push(fixed(lines.pop()!, found.fix!.edits));
+      expect(lines.join("\n")).toBe(after);
+      expect(await check(after)).toEqual([]);
+    }
+  });
+
   it("offers to put an older comparison in brackets", async () => {
     for (const [before, after] of [
       [
         `assert ${target}::!{f(uint256)(uint256) 3} >= 10 "low"`,
-        `assert [${target}::!{f(uint256)(uint256) 3} >= 10] "low"`,
+        `assert [${target}::!{f(uint256)(uint256) 3} >= 10] --because "low"`,
       ],
       ["assert [1 2] == [1 2]", "assert [[1 2] == [1 2]]"],
     ]) {

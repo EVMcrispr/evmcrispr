@@ -1249,7 +1249,7 @@ describe("Interpreter - status boxes", () => {
 
     it("in a row share one box, each as the script writes it", async () => {
       const { done, snapshots, lines } = run(
-        `assert [${READ} >= 5]\nset $floor 7\nassert [${READ}   >=   $floor] "Too few"`,
+        `assert [${READ} >= 5]\nset $floor 7\nassert [${READ}   >=   $floor] --because "it pays the rent"`,
         passes,
       );
       await done;
@@ -1301,6 +1301,27 @@ describe("Interpreter - status boxes", () => {
         state: "failed",
         detail: "Too few",
         steps: [{ state: "done" }, { state: "failed" }],
+      });
+    });
+
+    it("says the condition and why it must hold, the box only why", async () => {
+      const sent: string[] = [];
+      const { done, snapshots } = run(
+        `assert [${READ} >= 5] --because "it pays the rent"`,
+        async (action) => {
+          const { failure } = action as { failure: string };
+          sent.push(failure);
+          throw new Error(`Assertion failed: ${failure}`);
+        },
+      );
+      await expect(done).rejects.toThrow(
+        `Assertion failed: ${READ} >= 5, because it pays the rent`,
+      );
+      expect(sent).toEqual([`${READ} >= 5, because it pays the rent`]);
+      expect(snapshots.at(-1)).toMatchObject({
+        state: "failed",
+        detail: "It pays the rent",
+        steps: [{ state: "failed", title: `${READ} >= 5` }],
       });
     });
 

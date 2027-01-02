@@ -28,7 +28,7 @@ describeCommand("assert (@implementation!)", {
   cases: [
     {
       name: "asks the proxy for its implementation, or else its beacon",
-      script: `assert [@implementation!(${PROXY}) == ${LOGIC}] "implementation changed"`,
+      script: `assert [@implementation!(${PROXY}) == ${LOGIC}] --because "only this implementation was reviewed"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const orElse = d.core(param);

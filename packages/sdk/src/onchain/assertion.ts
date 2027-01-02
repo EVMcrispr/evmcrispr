@@ -83,7 +83,7 @@ const MIRRORED: Record<string, string> = {
 
 /** The hint every malformed `assert` line ends with. */
 export const ASSERT_WRAP_HINT =
-  'assert takes `[<value> <op> <value>] ["message"]`: wrap arithmetic in @calc!(…)';
+  'assert takes `[<value> <op> <value>] [--because "<why it must hold>"]`: wrap arithmetic in @calc!(…)';
 
 /** What an `assert` line says, as parsed nodes: the interpreter has
  *  already split the arguments and the `--delta` option. */
@@ -95,7 +95,7 @@ export interface AssertionSpec {
    *  boolean assertion. */
   operator?: string;
   expected?: Node;
-  /** Revert message when the assertion fails. */
+  /** Why it must hold: what the call reverts with. */
   message?: string;
   /** Allowed delta for `~=`, in the subject's own units. */
   delta?: Num | Node;
@@ -623,11 +623,15 @@ export interface AssertionAction extends TransactionAction {
 }
 
 /** Wrap a compilation as the action `assert` returns. */
-export function assertionAction(c: AssertionCompilation): AssertionAction {
+export function assertionAction(
+  c: AssertionCompilation,
+  failure?: string,
+): AssertionAction {
   return {
     ...assertParamAction(c.param, c.message),
     readOnly: c.readOnly,
     ...(c.hints.crossChain ? { crossChain: true } : {}),
+    ...(failure ? { failure } : {}),
     compiled: c,
   };
 }

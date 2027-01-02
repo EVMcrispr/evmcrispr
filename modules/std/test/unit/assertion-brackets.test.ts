@@ -35,7 +35,18 @@ describe("assert [ ... ]", () => {
       ["@near(5 7 1)", "Assertion failed: @near(5 7 1)"],
       ["[[< >] == [< <]]", "Assertion failed: [< >] == [< <]"],
       ["[1 > 0 and 1 > 1]", "Assertion failed: 1 > 0 and 1 > 1"],
+      [
+        '[1 == 2] --because "they are twins"',
+        "Assertion failed: 1 == 2, because they are twins",
+      ],
+      [
+        '@near(5 7 1) --because "they are twins"',
+        "Assertion failed: @near(5 7 1), because they are twins",
+      ],
+      // Written by its place, as before, it is the whole error.
       ['[1 == 2] "not the same"', "not the same"],
+      ['[1 == 1] "a" --because "b"', "the reason is given twice"],
+      ['1 == 1 "a" --because "b"', "the reason is given twice"],
       ["[5 ~= 7]", "write `assert @near!($a $b 5)`"],
       ["@near(5 7 -1)", "the delta must be nonnegative"],
       ["[1 == 1] --delta 1", "--delta requires the ~= operator"],
@@ -46,22 +57,25 @@ describe("assert [ ... ]", () => {
   });
 
   it("compiles a comparison to the calldata it had without brackets", async () => {
-    for (const [condition] of [
-      [`${read("uint256")} >= 10`],
-      [`${read("uint256")} > 10`],
-      [`5 < ${read("uint256")}`],
-      [`${read("uint256")} != 7`],
-      [`${read("uint256")} > ${read("uint256")}`],
-      [`${read("int256")} <= -5`],
-      [`${read("uint256[]")} == [3 5]`],
-      [`${read("string")} == "ok"`],
-      [`${read("bool")} == true`],
+    for (const condition of [
+      `${read("uint256")} >= 10`,
+      `${read("uint256")} > 10`,
+      `5 < ${read("uint256")}`,
+      `${read("uint256")} != 7`,
+      `${read("uint256")} > ${read("uint256")}`,
+      `${read("int256")} <= -5`,
+      `${read("uint256[]")} == [3 5]`,
+      `${read("string")} == "ok"`,
+      `${read("bool")} == true`,
     ]) {
-      const after = '"low"';
-      const [data, ...others] = await run(`assert [${condition}] ${after}`);
+      const [data, ...others] = await run(
+        `assert [${condition}] --because "it pays the rent"`,
+      );
       expect(others).toEqual([]);
       expect(data).toStartWith("0x");
-      expect(await run(`assert ${condition} ${after}`)).toEqual([data]);
+      expect(await run(`assert ${condition} "it pays the rent"`)).toEqual([
+        data,
+      ]);
     }
   });
 
@@ -87,9 +101,13 @@ describe("assert [ ... ]", () => {
     expect(both).toStartWith("0x");
   });
 
-  it("takes a message after a boolean alone", async () => {
-    const [data] = await run(`assert ${read("bool")} "off"`);
-    expect(await run(`assert [${read("bool")}] "off"`)).toEqual([data]);
+  it("takes a reason after a boolean alone", async () => {
+    const [data] = await run(`assert ${read("bool")} --because "it is on"`);
+    for (const same of [
+      `assert [${read("bool")}] --because "it is on"`,
+      `assert ${read("bool")} "it is on"`,
+    ])
+      expect(await run(same)).toEqual([data]);
     expect(await run(`assert ${read("bool")}`)).not.toEqual([data]);
   });
 });

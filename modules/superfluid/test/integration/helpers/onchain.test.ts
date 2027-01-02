@@ -64,7 +64,7 @@ describeCommand("assert (superfluid on-chain faces)", {
   cases: [
     {
       name: "compiles @underlying! to a direct getUnderlyingToken() staticcall",
-      script: `assert [@underlying!(${USDCX}) == ${USDC}] "underlying changed"`,
+      script: `assert [@underlying!(${USDCX}) == ${USDC}] --because "the stream is paid in USDC"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = d.staticCallOf(param);
@@ -87,7 +87,7 @@ describeCommand("assert (superfluid on-chain faces)", {
     },
     {
       name: "compiles @flow! to a CFA forwarder getFlowrate() staticcall",
-      script: `assert [@flow!(${USDCX} ${SOME_ADDRESS} ${RECEIVER}) > 0] "stream stopped"`,
+      script: `assert [@flow!(${USDCX} ${SOME_ADDRESS} ${RECEIVER}) > 0] --because "the receiver lives on this stream"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         // The int96 rate is typed before the int256 compare takes it.
@@ -115,7 +115,7 @@ describeCommand("assert (superfluid on-chain faces)", {
     },
     {
       name: "sums the CFA and GDA halves of @netFlow! on-chain",
-      script: `assert [@netFlow!(${USDCX} ${SOME_ADDRESS}) >= 0] "account is draining"`,
+      script: `assert [@netFlow!(${USDCX} ${SOME_ADDRESS}) >= 0] --because "an account that drains is liquidated"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         // int96 rates go signed: the add picks its int256 overload.
@@ -144,7 +144,7 @@ describeCommand("assert (superfluid on-chain faces)", {
     },
     {
       name: "floors the @buffer! rate literal at composition time",
-      script: `assert [@buffer!(${USDCX} 1000e18/mo) < 1e18] "buffer too large"`,
+      script: `assert [@buffer!(${USDCX} 1000e18/mo) < 1e18] --because "the buffer is locked while the stream lasts"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = d.staticCallOf(param);
@@ -159,7 +159,7 @@ describeCommand("assert (superfluid on-chain faces)", {
     },
     {
       name: "picks the available balance word of @balance!",
-      script: `assert [@balance!(${USDCX} ${SOME_ADDRESS}) > 0] "account is critical"`,
+      script: `assert [@balance!(${USDCX} ${SOME_ADDRESS}) > 0] --because "an account without balance is liquidated"`,
       validate: (actions) => {
         // realtimeBalanceOfNow returns four words; word 0 is the
         // available balance, so the operand stays one word.
@@ -175,7 +175,7 @@ describeCommand("assert (superfluid on-chain faces)", {
     },
     {
       name: "picks the claimable word of @claimable!",
-      script: `assert [@claimable!(${POOL} ${RECEIVER}) > 0] "nothing to claim"`,
+      script: `assert [@claimable!(${POOL} ${RECEIVER}) > 0] --because "claiming nothing wastes gas"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = pickedCall(signedCmp(param, "gt", 0n), 0n);

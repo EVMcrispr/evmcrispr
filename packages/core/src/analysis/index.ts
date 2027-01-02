@@ -172,6 +172,14 @@ const LITERAL_NODE_TYPES = new Set<NodeType>([
   NodeType.Bareword,
 ]);
 
+/** Turns the message of an older `assert` into its reason. */
+const becauseEdit = ({ line, col }: { line: number; col: number }) => ({
+  line,
+  col,
+  endCol: col,
+  text: "--because ",
+});
+
 function diag(
   node: Node,
   message: string,
@@ -1689,7 +1697,10 @@ export class SemanticAnalyzer {
           second,
           third,
           c.opts.find((opt) => opt.name === "delta")?.value,
+          c.args[3],
         );
+      if (second && !third && !isComparison(wordOf(second)))
+        this.#messageByPlace(second);
       const delta = c.opts.find((opt) => opt.name === "delta");
       if (delta && operator !== "~=")
         report([
@@ -1724,6 +1735,7 @@ export class SemanticAnalyzer {
     operator: Node,
     right: Node,
     delta: Node | undefined,
+    message: Node | undefined,
   ): void {
     const near = wordOf(operator) === "~=";
     const found = diag(
@@ -1768,6 +1780,24 @@ export class SemanticAnalyzer {
           ],
         };
     }
+    if (found.fix && message?.loc)
+      found.fix.edits = [...found.fix.edits, becauseEdit(message.loc.start)];
+    this.#diagnostics.push(found);
+  }
+
+  /** `assert [$a == $b] "low assets"`, as it was written before `--because`. */
+  #messageByPlace(message: Node): void {
+    const found = diag(
+      message,
+      'Write why it must hold: assert [$a == $b] --because "..."',
+      "assertion-message",
+      "warning",
+    );
+    if (message.loc)
+      found.fix = {
+        title: "Put --because before it",
+        edits: [becauseEdit(message.loc.start)],
+      };
     this.#diagnostics.push(found);
   }
 

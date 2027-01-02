@@ -17,15 +17,16 @@ assert <call> [operator] [expected] [message] [...extra]
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
 | `call` | `expression` | Runtime in smart blocks | The condition, in brackets: `[$a == $b]`, with `==`, `!=`, `>`, `<`, `>=`, `<=`, `and`, `or`, `xor` and `not`. Or a boolean by itself |
-| `[operator]` | `string` | Build time | The message when it fails. Without brackets, the comparison operator |
+| `[operator]` | `string` | Build time | Without brackets, the comparison operator. After a condition, its message, now `--because` |
 | `[expected]` | `expression` | Runtime in smart blocks | Without brackets, the other side of the comparison |
-| `[message]` | `string` | Build time | Without brackets, the message when it fails |
+| `[message]` | `string` | Build time | Without brackets, the message when it fails, now `--because` |
 | `[...extra]` | `any` | Build time | (invalid) trailing tokens — infix expressions must be wrapped in @calc!/@bool! |
 
 ## Options
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
+| `--because` | `string` | Build time | Why it must hold, said after the condition when it does not |
 | `--delta` | `expression` | Runtime in smart blocks | With `~=`, without brackets: now `assert @near!($a $b <delta>)` |
 
 <!-- HAND-WRITTEN -->
@@ -47,7 +48,7 @@ passes when both views return the same rows and each row has two elements.
 
 ```evml
 assert [[1 [2 3]] == [1 [2 3]]]
-assert [[1 [2 3]] != [1 [3 2]]] "the order changed"
+assert [[1 [2 3]] != [1 [3 2]]] --because "the order of a list counts"
 ```
 
 ```evml
@@ -56,11 +57,11 @@ load token
 
 # Compare a view return against a value: a ::! read is fetched when the
 # assertion is judged, and carries its signature inline
-assert [@token(WETH)::!{balanceOf(address)(uint256) @me} >= @token:amount(WETH 10)] "insufficient bal"
+assert [@token(WETH)::!{balanceOf(address)(uint256) @me} >= @token:amount(WETH 10)] --because "the payment takes 10 WETH"
 
 # int256 returns compare signed
 set $oracle 0x0102030405060708090a0b0c0d0e0f1011121314
-assert [$oracle::!{drift()(int256)} <= -5] "drifted"
+assert [$oracle::!{drift()(int256)} <= -5] --because "above it there is nothing to correct"
 
 # Check a whole tuple, or several outputs in their declared order
 assert [$vault::!{row()((int8,string,uint256[]))} == [5 "ok" [1 2]]]
@@ -68,18 +69,18 @@ assert [$vault::!{pair()(int256,uint256)} == [-1 5]]
 
 # Select a tuple element with a destructure lens ($ marks the element)
 set $pool 0x44fA8E6f47987339850636F88629646662444217
-assert [$pool::!{getReserves()(uint112,uint112,uint32)}[_ $ _] >= 1000] "low reserve"
+assert [$pool::!{getReserves()(uint112,uint112,uint32)}[_ $ _] >= 1000] --because "a swap in a small pool moves the price"
 
 # A nested lens navigates the return: each level steps into an array
 # (element by position, bounds-checked against the live length on-chain)
 # or a struct (field by position) — to any depth
 set $safe 0xc0dbDcA66a0636236fAbe1B3C16B1bD4C84bB1E2
-assert [$safe::!{getOwners()(address[])}[[_ $]] == @me] "second owner changed"
+assert [$safe::!{getOwners()(address[])}[[_ $]] == @me] --because "the second owner signs next"
 assert [$safe::!{proposals()((address,uint256,bool)[])}[[_ [_ _ $]]] == true]
 assert [@lang:len!($safe::!{matrix()(address[][])}[[$]]) >= 3]
 
 # Approximate comparison with an allowed delta
-assert @near!($oracle::!{price()(uint256)} 2000e8 50e8) "price out of range"
+assert @near!($oracle::!{price()(uint256)} 2000e8 50e8) --because "a price this far from 2000 is a mistake"
 
 # Bare boolean assertion (asserts the return is true)
 set $gov 0xc0dbDcA66a0636236fAbe1B3C16B1bD4C84bB1E1
@@ -94,7 +95,7 @@ assert [$pool::!{poolInfo()(uint112,uint112,address)}[_ _ $]::!{symbol()(string)
 # core read primitive splicing operands into Operations calls
 assert [@calc!(@balance!(ETH @me) + @token(WETH)::!{balanceOf(address)(uint256) @me}) > @token(WETH)::!{balanceOf(address)(uint256) @ens(evmcrispr.eth)}]
 assert [$gov::!{quorum()(uint256)} > 0 or $gov::!{paused()(bool)} == false]
-assert [@lang:len!($gov::!{voters()(address[])}) >= 3] "not enough voters"
+assert [@lang:len!($gov::!{voters()(address[])}) >= 3] --because "a vote takes at least three voters"
 assert [@lang:str.split!($pool::!{name()(string)} " " 1) == "LP"]
 
 # Nested live calls as arguments: inner calls resolve at assertion time and
@@ -137,7 +138,12 @@ assert [$a::!{a(address[])(uint256) $b::!{b()(address,address[][])}[_ [_ $]]} ==
   `[[< >] == [< >]]` compares two. Put a space on both sides of an operator.
 - What is known while the script is prepared is checked at once and sends
   nothing: `assert [$a > 1]`.
-- `assert $a == $b`, without brackets, still works, with a warning.
+- `--because` says why the condition must hold, not what went wrong: the error
+  already has the condition, as in
+  `Assertion failed: 1 > 2, because the payment takes 2`. Inside a batch the
+  call carries the reason alone, which is what an explorer shows.
+- `assert $a == $b`, without brackets, and a message without `--because` still
+  work, with a warning.
 - Operations map by return type: `uint`/`int` support `== != > < >= <=`;
   `address`/`bool`/`bytes32`/`string`/`bytes` support `== !=`. Bool `!=`
   folds into the `EQ 0`/`EQ 1` constraint bound.

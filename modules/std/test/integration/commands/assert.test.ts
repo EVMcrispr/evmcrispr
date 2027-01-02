@@ -240,7 +240,7 @@ describeCommand("assert", {
   cases: [
     {
       name: "encodes a >= comparison as a GTE constraint (inline ABI)",
-      script: `assert [${TOKEN}::!{balanceOf(address)(uint256) ${HOLDER}} >= 10e18] "insufficient"`,
+      script: `assert [${TOKEN}::!{balanceOf(address)(uint256) ${HOLDER}} >= 10e18] --because "the payment takes 10 tokens"`,
       validate: (actions) => {
         const { param, message } = decodeAssert(actions);
         const { target, data } = staticCallOf(param);
@@ -248,7 +248,7 @@ describeCommand("assert", {
         expect(data.startsWith(toFunctionSelector("balanceOf(address)"))).to.be
           .true;
         expectConstraint(param, "Gte", 10n * 10n ** 18n);
-        expect(message).to.equal("insufficient");
+        expect(message).to.equal("the payment takes 10 tokens");
       },
     },
     {
@@ -311,7 +311,7 @@ describeCommand("assert", {
     },
     {
       name: "selects a tuple element with a destructure lens via pick",
-      script: `assert [${TOKEN}::!{getReserves()(uint112,uint112,uint32)}[_ $ _] >= 1000] "low reserve"`,
+      script: `assert [${TOKEN}::!{getReserves()(uint112,uint112,uint32)}[_ $ _] >= 1000] --because "a swap in a small pool moves the price"`,
       validate: (actions) => {
         const { param } = decodeAssert(actions);
         const pick = core(param);
@@ -406,7 +406,7 @@ describeCommand("assert", {
     },
     {
       name: "resolves a rest-lens over a known-arity return at build time",
-      script: `assert [${TOKEN}::!{getReserves()(uint112,uint112,uint32)}[... $ _] >= 1000] "low reserve"`,
+      script: `assert [${TOKEN}::!{getReserves()(uint112,uint112,uint32)}[... $ _] >= 1000] --because "a swap in a small pool moves the price"`,
       validate: (actions) => {
         const { param } = decodeAssert(actions);
         const pick = core(param);
@@ -581,11 +581,11 @@ describeCommand("assert", {
     },
     {
       name: "compiles @near! to an IN range constraint",
-      script: `assert @near!(${TOKEN}::!{price()(uint256)} 2000 50) "off"`,
+      script: `assert @near!(${TOKEN}::!{price()(uint256)} 2000 50) --because "a price this far from 2000 is a mistake"`,
       validate: (actions) => {
         const { param, message } = decodeAssert(actions);
         expectIn(param, 1950n, 2050n);
-        expect(message).to.equal("off");
+        expect(message).to.equal("a price this far from 2000 is a mistake");
       },
     },
     // ---- int256 --------------------------------------------------------
@@ -910,7 +910,7 @@ describeCommand("assert", {
     },
     {
       name: "compiles @str.includes! == false to an EQ 0 constraint",
-      script: `assert [@str.includes!(${TOKEN}::!{name()(string)} "Sushi") == false] "rebranded"`,
+      script: `assert [@str.includes!(${TOKEN}::!{name()(string)} "Sushi") == false] --because "this is for a pool that is not from Sushi"`,
       validate: (actions) => {
         const { param } = decodeAssert(actions);
         expectConstraint(param, "Eq", 0n);
@@ -1157,12 +1157,12 @@ describeCommand("assert", {
     // ---- env getters -------------------------------------------------------
     {
       name: "compiles @chainId! to a plain chainId read at the operators",
-      script: `assert [@chainId! == 100] "wrong chain"`,
+      script: `assert [@chainId! == 100] --because "the addresses are those of Gnosis"`,
       validate: (actions) => {
         const { param, message } = decodeAssert(actions);
         expect(opsDirect(param)).to.equal(selectorOf("chainId()"));
         expectConstraint(param, "Eq", 100n);
-        expect(message).to.equal("wrong chain");
+        expect(message).to.equal("the addresses are those of Gnosis");
       },
     },
     {
@@ -1178,12 +1178,12 @@ describeCommand("assert", {
     },
     {
       name: "compiles @block.baseFee! to a plain baseFee read at the operators",
-      script: `assert [@block.baseFee! <= 100e9] "base fee too high"`,
+      script: `assert [@block.baseFee! <= 100e9] --because "the batch can wait for a cheaper block"`,
       validate: (actions) => {
         const { param, message } = decodeAssert(actions);
         expect(opsDirect(param)).to.equal(selectorOf("baseFee()"));
         expectConstraint(param, "Lte", 100n * 10n ** 9n);
-        expect(message).to.equal("base fee too high");
+        expect(message).to.equal("the batch can wait for a cheaper block");
       },
     },
     {
@@ -1214,12 +1214,12 @@ describeCommand("assert", {
     },
     {
       name: "compiles @tx.gasPrice! to a plain gasPrice read at the operators",
-      script: `assert [@tx.gasPrice! <= 50e9] "gas too pricey"`,
+      script: `assert [@tx.gasPrice! <= 50e9] --because "the batch can wait for cheaper gas"`,
       validate: (actions) => {
         const { param, message } = decodeAssert(actions);
         expect(opsDirect(param)).to.equal(selectorOf("gasPrice()"));
         expectConstraint(param, "Lte", 50n * 10n ** 9n);
-        expect(message).to.equal("gas too pricey");
+        expect(message).to.equal("the batch can wait for cheaper gas");
       },
     },
     {
@@ -1369,10 +1369,10 @@ describeCommand("assert", {
     },
     {
       name: "compiles example 1: two read levels with a lens on the outer call",
-      script: `assert [${A}::!{a(address)(uint256,uint256[]) ${B}::!{b(uint256,uint256)(address) ${C}::!{c(address)(uint256) ${ME}} ${D}::!{d()(uint256)}}}[_ [$]] == 7] "nested"`,
+      script: `assert [${A}::!{a(address)(uint256,uint256[]) ${B}::!{b(uint256,uint256)(address) ${C}::!{c(address)(uint256) ${ME}} ${D}::!{d()(uint256)}}}[_ [$]] == 7] --because "the nested reads give the seventh item"`,
       validate: (actions) => {
         const { param, message } = decodeAssert(actions);
-        expect(message).to.equal("nested");
+        expect(message).to.equal("the nested reads give the seventh item");
         expectConstraint(param, "Eq", 7n);
 
         // The judged value: nav with the lens [_ [$]] (path [1, 0]) over

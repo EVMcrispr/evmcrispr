@@ -55,7 +55,7 @@ for (const [label, chainId, client, proxy] of [
       },
       {
         name: "a failing assertion reverts inside the deployed core",
-        script: `assert [${read} == ${DEAD}] "not the proxy"`,
+        script: `assert [${read} == ${DEAD}] --because "the proxy must be this one"`,
         validate: async (actions) => {
           const [action] = actions as any[];
           let reverted = false;

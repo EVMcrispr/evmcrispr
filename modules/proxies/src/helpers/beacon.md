@@ -57,7 +57,7 @@ load proxies
 set $proxy 0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2
 set $expected 0xd8da6bf26964af9d7eed9e03e53415d37aa96045
 
-assert [@proxies:beacon!($proxy) == $expected] "beacon changed"
+assert [@proxies:beacon!($proxy) == $expected] --because "the beacon decides what code the proxy runs"
 ```
 
 ### Notes

@@ -191,8 +191,10 @@ print @bool([1 [2]] != [1 [2]])`),
   });
   it("fails a local assertion with its message and checks leaf types", async () => {
     await expect(
-      run('assert [[1 [2]] == [1 [3]]] "wrong list"'),
-    ).rejects.toThrow("wrong list");
+      run(
+        'assert [[1 [2]] == [1 [3]]] --because "both lists must be the same"',
+      ),
+    ).rejects.toThrow("both lists must be the same");
     await expect(run("assert [[1 [2]] != [1 [2]]]")).rejects.toThrow(/failed/i);
     await expect(run('assert [[1 ["2"]] == [1 [2]]]')).rejects.toThrow(
       "cannot compare",

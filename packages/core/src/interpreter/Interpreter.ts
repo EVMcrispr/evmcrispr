@@ -560,7 +560,15 @@ export class Interpreter {
       const outcome = classifyError(err);
       const reason = outcome.kind === "confirmed" ? "Failed" : outcome.reason;
       // It may be the text of a contract the assertion reads.
-      const why = outsideText(reason.replace(/^Assertion failed: /, ""));
+      // Its line already says the condition: here, why it must hold.
+      const said = err instanceof Error ? err.message : "";
+      const before = `${label}, because `;
+      const at = said.indexOf(before);
+      const why = outsideText(
+        at < 0
+          ? reason.replace(/^Assertion failed: /, "")
+          : said.slice(at + before.length),
+      );
       this.#assertions.failed(why.charAt(0).toUpperCase() + why.slice(1));
       if (action) this.#outcomes.settle(action, outcome);
       throw err;

@@ -52,19 +52,19 @@ describeCommand("assert (token on-chain faces)", {
     },
     {
       name: "compiles @totalSupply! to a direct totalSupply() staticcall",
-      script: `assert [@totalSupply!(DAI) >= 1e18] "supply drained"`,
+      script: `assert [@totalSupply!(DAI) >= 1e18] --because "nobody uses a token without supply"`,
       validate: (actions) => {
         const { param, message } = d.decodeAssert(actions);
         const call = d.staticCallOf(param);
         expect(call.target).to.equal(DAI);
         expect(call.data).to.equal(selectorOf("totalSupply()"));
         d.expectConstraint(param, "Gte", 10n ** 18n);
-        expect(message).to.equal("supply drained");
+        expect(message).to.equal("nobody uses a token without supply");
       },
     },
     {
       name: "compiles @allowance! with literal owner/spender to plain calldata",
-      script: `assert [@allowance!(DAI ${OWNER} ${SPENDER}) == 0] "unexpected approval"`,
+      script: `assert [@allowance!(DAI ${OWNER} ${SPENDER}) == 0] --because "the spender could take the tokens"`,
       validate: (actions) => {
         const { param } = d.decodeAssert(actions);
         const call = d.staticCallOf(param);
@@ -167,7 +167,7 @@ describeCommand("assert (token string faces)", {
   cases: [
     {
       name: "compiles @symbol! to a digest-judged symbol() staticcall",
-      script: `assert [@token:symbol!(DAI) == "DAI"] "symbol changed"`,
+      script: `assert [@token:symbol!(DAI) == "DAI"] --because "the amounts are in DAI"`,
       validate: (actions) => {
         const { param, message } = d.decodeAssert(actions);
         // Top-level string equality judges the keccak digest of the
@@ -178,7 +178,7 @@ describeCommand("assert (token string faces)", {
         expect(call.target).to.equal(DAI);
         expect(call.data).to.equal(selectorOf("symbol()"));
         d.expectConstraint(param, "Eq", BigInt(stringDigest("DAI")));
-        expect(message).to.equal("symbol changed");
+        expect(message).to.equal("the amounts are in DAI");
       },
     },
     {

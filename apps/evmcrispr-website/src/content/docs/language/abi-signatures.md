@@ -44,7 +44,7 @@ is instead read when the assertion is judged, and the operator says so:
 write `::!{...}`. A plain `::{...}` there is an error.
 
 ```evml
-assert [@token(DAI)::!{balanceOf(address)(uint256) @me} >= 100e18] "short on DAI"
+assert [@token(DAI)::!{balanceOf(address)(uint256) @me} >= 100e18] --because "the payment takes 100 DAI"
 ```
 
 Inline calls chain: when a call returns an address, append another

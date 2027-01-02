@@ -813,8 +813,11 @@ one transaction.
 - **A1a** A live side in token units is compared in base units, so a known bound
   is scaled first. If decimals remain, `>=` and `<` round the bound up, `>` and
   `<=` round it down, and the others are refused: the meaning never changes.
-  The `d` of `@near!` is a whole number of base units, not negative. An optional text
-  after the comparison is the reason given when it fails.
+  The `d` of `@near!` is a whole number of base units, not negative.
+- **A1c** `--because "<reason>"` says why the condition must hold. When it does
+  not, the error is the condition and the reason: `1 > 2, because …`. The call
+  on-chain carries the reason alone. A text after the condition, without the
+  option, is accepted with a warning, and is then the whole error.
 - **A2** A condition with no live side is decided while preparing: it holds, or
   the script stops there. One with a live side whose known part already decides
   it, such as `[true or $c::!{ok()(bool)}]`, may be refused: it would check

@@ -139,16 +139,12 @@ describe("an answer longer than its declared type", () => {
     for (const type of ["uint256", "int256", "uint8"]) {
       it(`is one operand of an operation (${name}, ${type})`, async () => {
         const v = n(from, type);
-        expect(await holds(`assert [@calc!(${v} + 10) == 16] "m"`)).toBe(true);
-        expect(await holds(`assert [@calc!(${v} * ${v}) == 36] "m"`)).toBe(
-          true,
-        );
-        expect(await holds(`assert [@calc!(100 - ${v}) == 94] "m"`)).toBe(true);
-        expect(await holds(`assert [${v} != 1] "m"`)).toBe(true);
-        expect(await holds(`assert [${v} != 6] "m"`)).toBe(false);
-        expect(await holds(`assert [${v} < ${n(EXACT, type)}] "m"`)).toBe(
-          false,
-        );
+        expect(await holds(`assert [@calc!(${v} + 10) == 16]`)).toBe(true);
+        expect(await holds(`assert [@calc!(${v} * ${v}) == 36]`)).toBe(true);
+        expect(await holds(`assert [@calc!(100 - ${v}) == 94]`)).toBe(true);
+        expect(await holds(`assert [${v} != 1]`)).toBe(true);
+        expect(await holds(`assert [${v} != 6]`)).toBe(false);
+        expect(await holds(`assert [${v} < ${n(EXACT, type)}]`)).toBe(false);
       });
     }
 
@@ -163,7 +159,7 @@ describe("an answer longer than its declared type", () => {
       it(`is one argument of a call (${name}, ${type} as ${argument})`, async () => {
         expect(
           await holds(
-            `assert [${SECOND}::!{f(${argument},uint256)(uint256) ${n(from, type)} 77} == 77] "m"`,
+            `assert [${SECOND}::!{f(${argument},uint256)(uint256) ${n(from, type)} 77} == 77]`,
           ),
         ).toBe(true);
       });
@@ -173,19 +169,17 @@ describe("an answer longer than its declared type", () => {
       const v = n(from);
       const flag = `${n(EXACT)} > 0`;
       expect(
-        await holds(
-          `assert [@calc!(@ifElse!(${flag} ? ${v} : 3) + 10) == 16] "m"`,
-        ),
+        await holds(`assert [@calc!(@ifElse!(${flag} ? ${v} : 3) + 10) == 16]`),
       ).toBe(true);
-      expect(
-        await holds(`assert [@calc!(@orElse!(${v} 3) + 10) == 16] "m"`),
-      ).toBe(true);
+      expect(await holds(`assert [@calc!(@orElse!(${v} 3) + 10) == 16]`)).toBe(
+        true,
+      );
     });
 
     it(`stays one word through a definition (${name})`, async () => {
       expect(
         await holds(
-          `def @f! [c!: address] uint256 $c!::{n()(uint256)}\nassert [@calc!(@f!(${from}) + 10) == 16] "m"`,
+          `def @f! [c!: address] uint256 $c!::{n()(uint256)}\nassert [@calc!(@f!(${from}) + 10) == 16]`,
         ),
       ).toBe(true);
     });
@@ -193,7 +187,7 @@ describe("an answer longer than its declared type", () => {
     it(`stays one word when a helper reads it (${name})`, async () => {
       const passed = (load: string, read: string) =>
         holds(
-          `load ${load}\nassert [${SECOND}::!{f(address,uint256)(uint256) ${read} 77} == 77] "m"`,
+          `load ${load}\nassert [${SECOND}::!{f(address,uint256)(uint256) ${read} 77} == 77]`,
         );
       expect(await passed("vault", `@vault:share!(${from})`)).toBe(true);
       expect(await passed("proxies", `@proxies:implementation!(${from})`)).toBe(
@@ -201,12 +195,12 @@ describe("an answer longer than its declared type", () => {
       );
       expect(
         await holds(
-          `load token\nassert [@calc!(@token:decimals!(${from}) + 10) == 16] "m"`,
+          `load token\nassert [@calc!(@token:decimals!(${from}) + 10) == 16]`,
         ),
       ).toBe(true);
       expect(
         await holds(
-          `load safe\nassert [@calc!(@safe:nonce!(${from}) + @safe:threshold!(${from})) == 12] "m"`,
+          `load safe\nassert [@calc!(@safe:nonce!(${from}) + @safe:threshold!(${from})) == 12]`,
         ),
       ).toBe(true);
     });
@@ -214,21 +208,21 @@ describe("an answer longer than its declared type", () => {
 
   it("is a list of the length it declares", async () => {
     const sum = `load lang\nassert @lang:sum!(${n(LONG, "uint256[2]")})`;
-    expect(await holds(`${sum} == 7 "m"`)).toBe(true);
-    expect(await holds(`${sum} != 7 "m"`)).toBe(false);
+    expect(await holds(`${sum} == 7`)).toBe(true);
+    expect(await holds(`${sum} != 7`)).toBe(false);
   });
 
   it("does not move the argument after a list or a tuple of a fixed size", async () => {
     for (const type of ["uint256[2]", "(uint256,uint256)", "(address,uint8)"]) {
       const given = `${THIRD}::!{f(${type},uint256)(uint256) ${n(LONG, type)} 77}`;
-      expect(await holds(`assert [${given} == 77] "m"`)).toBe(true);
+      expect(await holds(`assert [${given} == 77]`)).toBe(true);
     }
   });
 
   it("is judged by its first word, without another hop", async () => {
-    const line = `assert [${n(LONG)} == 6] "m"`;
+    const line = `assert [${n(LONG)} == 6]`;
     expect(await holds(line)).toBe(true);
-    expect(await holds(`assert [${n(LONG)} == 1] "m"`)).toBe(false);
+    expect(await holds(`assert [${n(LONG)} == 1]`)).toBe(false);
     const { param } = (await compile(line)).compiled;
     const [target] = decodeAbiParameters(
       [{ type: "address" }, { type: "bytes" }],
@@ -239,7 +233,7 @@ describe("an answer longer than its declared type", () => {
 
   it("does not make up for one that answers nothing", async () => {
     expect(
-      await holds(`assert [@calc!(${n(NOTHING)} + ${n(LONG)}) == 7] "m"`),
+      await holds(`assert [@calc!(${n(NOTHING)} + ${n(LONG)}) == 7]`),
     ).toBe(false);
   });
 
@@ -247,20 +241,16 @@ describe("an answer longer than its declared type", () => {
     const e = (...from: Address[]) => `@pick:either!(${from.join(" ")})`;
     const given = `${SECOND}::!{f(address,uint256)(uint256) ${e(LONG, LONG, DIRTY)} 77}`;
     expect(
-      await holds(
-        `load pick\nassert [${e(LONG, LONG, DIRTY)} == ${OWNER}] "m"`,
-      ),
+      await holds(`load pick\nassert [${e(LONG, LONG, DIRTY)} == ${OWNER}]`),
     ).toBe(true);
     expect(
-      await holds(
-        `load pick\nassert [${e(DIRTY, DIRTY, LONG)} == ${OWNER}] "m"`,
-      ),
+      await holds(`load pick\nassert [${e(DIRTY, DIRTY, LONG)} == ${OWNER}]`),
     ).toBe(true);
-    expect(await holds(`load pick\nassert [${given} == 77] "m"`)).toBe(true);
+    expect(await holds(`load pick\nassert [${given} == 77]`)).toBe(true);
     for (const op of ["==", "!="])
       expect(
         await holds(
-          `load pick\nassert [${e(EXACT, DIRTY, LONG)} ${op} ${OWNER}] "m"`,
+          `load pick\nassert [${e(EXACT, DIRTY, LONG)} ${op} ${OWNER}]`,
         ),
       ).toBe(false);
   });
@@ -275,13 +265,13 @@ describe("an answer longer than its declared type", () => {
         [DIRTY, false, false],
       ] as const) {
         const line = `load ${mod}\nassert @${mod}:${helper}!(${from})`;
-        expect(await holds(`${line} == ${OWNER} "m"`)).toBe(equal);
-        expect(await holds(`${line} != ${OWNER} "m"`)).toBe(other);
+        expect(await holds(`${line} == ${OWNER}`)).toBe(equal);
+        expect(await holds(`${line} != ${OWNER}`)).toBe(other);
       }
   });
 
   it("is an address to read from", async () => {
-    expect(await holds(`assert [${n(LONG, "address")} == ${OWNER}] "m"`)).toBe(
+    expect(await holds(`assert [${n(LONG, "address")} == ${OWNER}]`)).toBe(
       true,
     );
   });

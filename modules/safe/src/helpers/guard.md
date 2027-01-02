@@ -68,6 +68,6 @@ load safe
 
 set $safe 0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2
 
-assert [@safe:guard!($safe) == 0x0000000000000000000000000000000000000000] "guard installed"
-assert [@safe:guard!($safe module:true) == 0x0000000000000000000000000000000000000000] "module guard installed"
+assert [@safe:guard!($safe) == 0x0000000000000000000000000000000000000000] --because "a guard could block the Safe's transactions"
+assert [@safe:guard!($safe module:true) == 0x0000000000000000000000000000000000000000] --because "a guard could block what the modules do"
 ```

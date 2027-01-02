@@ -60,7 +60,7 @@ load lang
 set $safe 0x44fA8E6f47987339850636F88629646662444217
 
 # Membership, live at judge time
-assert @lang:includes!(@safe:owners!($safe) @me) "signer removed"
+assert @lang:includes!(@safe:owners!($safe) @me) --because "the next transactions need my signature"
 
 # Owner-set size and a specific slot
 assert [@lang:len!(@safe:owners!($safe)) >= 3]
