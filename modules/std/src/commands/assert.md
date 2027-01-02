@@ -16,7 +16,7 @@ assert <call> [operator] [expected] [message] [...extra]
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `call` | `expression` | Runtime in smart blocks | The condition, in brackets: `[$a == $b]`, with `==`, `!=`, `>`, `<`, `>=`, `<=`, `~=`, `and`, `or`, `xor` and `not`. Or a boolean by itself |
+| `call` | `expression` | Runtime in smart blocks | The condition, in brackets: `[$a == $b]`, with `==`, `!=`, `>`, `<`, `>=`, `<=`, `and`, `or`, `xor` and `not`. Or a boolean by itself |
 | `[operator]` | `string` | Build time | The message when it fails. Without brackets, the comparison operator |
 | `[expected]` | `expression` | Runtime in smart blocks | Without brackets, the other side of the comparison |
 | `[message]` | `string` | Build time | Without brackets, the message when it fails |
@@ -26,7 +26,7 @@ assert <call> [operator] [expected] [message] [...extra]
 
 | Name | Type | Evaluation | Description |
 |------|------|------------|-------------|
-| `--delta` | `expression` | Runtime in smart blocks | Allowed delta for the ~= (approximate) operator |
+| `--delta` | `expression` | Runtime in smart blocks | With `~=`, without brackets: now `assert @near!($a $b <delta>)` |
 
 <!-- HAND-WRITTEN -->
 
@@ -79,7 +79,7 @@ assert [$safe::!{proposals()((address,uint256,bool)[])}[[_ [_ _ $]]] == true]
 assert [@lang:len!($safe::!{matrix()(address[][])}[[$]]) >= 3]
 
 # Approximate comparison with an allowed delta
-assert [$oracle::!{price()(uint256)} ~= 2000e8] --delta 50e8 "price out of range"
+assert @near!($oracle::!{price()(uint256)} 2000e8 50e8) "price out of range"
 
 # Bare boolean assertion (asserts the return is true)
 set $gov 0xc0dbDcA66a0636236fAbe1B3C16B1bD4C84bB1E1
@@ -138,15 +138,16 @@ assert [$a::!{a(address[])(uint256) $b::!{b()(address,address[][])}[_ [_ $]]} ==
 - What is known while the script is prepared is checked at once and sends
   nothing: `assert [$a > 1]`.
 - `assert $a == $b`, without brackets, still works, with a warning.
-- Operations map by return type: `uint`/`int` support `== != > < >= <= ~=`;
+- Operations map by return type: `uint`/`int` support `== != > < >= <=`;
   `address`/`bool`/`bytes32`/`string`/`bytes` support `== !=`. Bool `!=`
   folds into the `EQ 0`/`EQ 1` constraint bound.
 - Signed and unsigned integers compare by value. For example, a live
   `uint256` always exceeds `-1`, even when its bits match the encoding
   of signed `-1`. The assertion still checks that the read succeeds.
-- `~=` needs `--delta`, and goes alone in the brackets. A constant center must fit the live side's range.
-  For two live numbers the assertion compares their absolute difference
-  with the tolerance.
+- `@near!(a b delta)` holds when two numbers differ by at most `delta`. A
+  constant must fit the live side's range. For two live numbers the assertion
+  compares their absolute difference with the delta. `a ~= b --delta d`, the
+  older form, still works, with a warning.
 - `<head>::!{sig(argTypes)(returnTypes) args}` constructs a whole call at
   assertion time via the core's `read`: the head may be any expression (an
   earlier `::!` hop, an on-chain helper, a computed word — e.g.

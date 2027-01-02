@@ -177,26 +177,74 @@ function requireNum(o: Fixed, what: string): Num {
 const exactRead = (param: InputParam): InputParam =>
   uncheckedWord(param)?.raw ?? param;
 
-/** Whether two known numbers differ by at most a known tolerance. */
-async function knownApprox(
-  ctx: CompileCtx,
-  nodes: [Node, Node, Num | Node],
-): Promise<boolean> {
-  const [l, r, delta] = await Promise.all(
-    nodes.map(async (node, i) =>
-      requireNum(
-        constOperand(
-          node instanceof Num
-            ? node
-            : await ctx.interpreters.interpretNode(node as Node),
-        ),
-        i < 2 ? "each side of ~=" : "--delta",
-      ),
+/** Whether two known numbers differ by at most `delta`. */
+export function withinDelta(a: unknown, b: unknown, delta: unknown): boolean {
+  const [l, r, most] = [a, b, delta].map((value, i) =>
+    requireNum(
+      constOperand(value),
+      i < 2 ? "each of the two values" : "the delta",
     ),
   );
-  if (delta.lt(Num(0n)))
-    throw new ErrorException("--delta must be nonnegative");
-  return (l.gt(r) ? l.sub(r) : r.sub(l)).lte(delta);
+  if (most.lt(Num(0n))) throw new ErrorException(NEGATIVE_DELTA);
+  return (l.gt(r) ? l.sub(r) : r.sub(l)).lte(most);
+}
+
+const NEGATIVE_DELTA = "the delta must be nonnegative";
+
+/** `|lhs - rhs| <= tolerance`, where at least one of them is read on-chain. */
+function nearScalar(
+  ctx: CompileCtx,
+  lhs: Scalar,
+  rhs: Scalar,
+  tolerance: Scalar,
+): Scalar {
+  if (
+    ![lhs, rhs, tolerance].every(
+      (value) => kindOf(value) === "Uint" || kindOf(value) === "Int",
+    )
+  )
+    throw new ErrorException("@near takes two numbers and a numeric delta");
+  // A runtime tolerance changes how we measure the distance, never
+  // which centres are representable in the subject's units and range.
+  if (isRuntimeValue(lhs) && !isRuntimeValue(rhs)) {
+    const centre = requireNum(rhs, "the expected value");
+    const scaled = centre.mul(Num(10n ** BigInt(scaleOf(lhs))));
+    checkedRange(boundWord(scaled, "ApproxEq", centre), kindOf(lhs) === "Int");
+  }
+  const distance = arithCombine(ctx, "AbsDiff", lhs, rhs);
+  let bound = tolerance;
+  if (!isRuntimeValue(bound)) {
+    const value = requireNum(bound, "the delta");
+    const scaled = value.mul(Num(10n ** BigInt(scaleOf(distance))));
+    if (wholeDelta(scaled, value) < 0n)
+      throw new ErrorException(NEGATIVE_DELTA);
+  } else {
+    bound = {
+      ...bound,
+      abiType: { type: "uint256" },
+      param: guardAbiInteger(ctx, bound.param, kindOf(bound), "uint256"),
+    };
+  }
+  return cmpCombine(ctx, "Le", distance, bound);
+}
+
+/** `@near!(a b delta)`. It keeps its three values, so that an assertion of it
+ *  by itself is judged as a range instead of a comparison. */
+export async function compileNear(
+  ctx: CompileCtx,
+  nodes: readonly Node[],
+): Promise<Scalar> {
+  const values: Scalar[] = [];
+  for (const node of nodes) values.push(await compileAssertionSide(ctx, node));
+  const [a, b, delta] = values;
+  if (![a, b, delta].some((value) => isRuntimeValue(value)))
+    return constOperand(withinDelta(a, b, delta));
+  let [l, r] = [comparisonLiteral(a, b), comparisonLiteral(b, a)];
+  if (!isRuntimeValue(l) && isRuntimeValue(r)) [l, r] = [r, l];
+  const near = nearScalar(ctx, l, r, delta);
+  return isRuntimeValue(near)
+    ? { ...near, nearOf: { left: l, right: r, delta } }
+    : near;
 }
 
 /** Decide what is known locally. Inside a live branch even a known
@@ -219,17 +267,18 @@ export async function prepareAssertion(
         )
       : decided(ctx, spec.tokens[0], spec.message, result);
   }
-  const { call, expected, operator, delta } = spec;
+  const { call, expected, operator } = spec;
+  if (!operator && !isLiveArg(ctx, call)) {
+    const value = await ctx.interpreters.interpretNode(call);
+    if (typeof value === "boolean")
+      return decided(ctx, call, spec.message, value);
+  }
   if (!expected || !operator || !(operator in MIRRORED))
     return compileAssertion(ctx, spec);
   const known = !isLiveArg(ctx, call) && !isLiveArg(ctx, expected);
   let result: Scalar;
   if (operator === "~=") {
-    if (delta === undefined)
-      throw new ErrorException("the ~= operator requires a --delta value");
-    if (!known || (!(delta instanceof Num) && isLiveArg(ctx, delta)))
-      return compileAssertion(ctx, spec);
-    result = constOperand(await knownApprox(ctx, [call, expected, delta]));
+    return compileAssertion(ctx, spec);
   } else if (known) {
     const [l, r] = await ctx.interpreters.interpretNodes([call, expected]);
     result = constOperand(compareSymbol(operator, l, r, call, expected));
@@ -292,6 +341,7 @@ async function emitAssertion(
   spec: AssertionSpec,
   lhs: Scalar,
   preparedRight?: Scalar,
+  preparedDelta?: Scalar,
 ): Promise<AssertionCompilation> {
   const hints: CompileHints = ctx.hints ?? {};
   const message = spec.message ?? "";
@@ -316,6 +366,16 @@ async function emitAssertion(
         !isRuntimeValue(lhs) && typeof lhs === "boolean"
           ? `this is ${lhs} whatever the chain says, so the assertion would check nothing`
           : "assert requires a condition, e.g. `assert [<call> >= <value>]` (a bare assert needs a boolean call)",
+      );
+    }
+    if (lhs.nearOf) {
+      const { left, right, delta } = lhs.nearOf;
+      return emitAssertion(
+        ctx,
+        { ...spec, operator: "~=", expected: spec.call },
+        left,
+        right,
+        delta,
       );
     }
     const bare = { subject: lhs };
@@ -360,7 +420,7 @@ async function emitAssertion(
 
   const tolerance =
     spec.delta === undefined
-      ? undefined
+      ? preparedDelta
       : spec.delta instanceof Num
         ? constOperand(spec.delta)
         : await compileAssertionSide(ctx, spec.delta);
@@ -371,37 +431,7 @@ async function emitAssertion(
   ) {
     if (!tolerance)
       throw new ErrorException("the ~= operator requires a --delta value");
-    if (
-      ![lhs, rhs, tolerance].every(
-        (value) => kindOf(value) === "Uint" || kindOf(value) === "Int",
-      )
-    )
-      throw new ErrorException("~= requires numeric operands and tolerance");
-    // A runtime tolerance changes how we measure the distance, never
-    // which centres are representable in the subject's units and range.
-    if (isRuntimeValue(lhs) && !isRuntimeValue(rhs)) {
-      const centre = requireNum(rhs, "the expected value");
-      const scaled = centre.mul(Num(10n ** BigInt(scaleOf(lhs))));
-      checkedRange(
-        boundWord(scaled, "ApproxEq", centre),
-        kindOf(lhs) === "Int",
-      );
-    }
-    const distance = arithCombine(ctx, "AbsDiff", lhs, rhs);
-    let bound = tolerance;
-    if (!isRuntimeValue(bound)) {
-      const value = requireNum(bound, "--delta");
-      const scaled = value.mul(Num(10n ** BigInt(scaleOf(distance))));
-      if (wholeDelta(scaled, value) < 0n)
-        throw new ErrorException("--delta must be nonnegative");
-    } else {
-      bound = {
-        ...bound,
-        abiType: { type: "uint256" },
-        param: guardAbiInteger(ctx, bound.param, kindOf(bound), "uint256"),
-      };
-    }
-    const comparison = cmpCombine(ctx, "Le", distance, bound);
+    const comparison = nearScalar(ctx, lhs, rhs, tolerance);
     if (!isRuntimeValue(comparison))
       throw new ErrorException(
         "nothing to assert on-chain: the comparison folded to a constant",
@@ -494,9 +524,9 @@ async function emitAssertion(
     if (tolerance === undefined) {
       throw new ErrorException("the ~= operator requires a --delta value");
     }
-    const value = requireNum(tolerance as Fixed, "--delta");
+    const value = requireNum(tolerance as Fixed, "the delta");
     delta = wholeDelta(upscale(value), value);
-    if (delta < 0n) throw new ErrorException("--delta must be nonnegative");
+    if (delta < 0n) throw new ErrorException(NEGATIVE_DELTA);
   }
 
   // Dynamic values (string/bytes envelopes) judge via keccak of their

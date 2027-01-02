@@ -1684,7 +1684,12 @@ export class SemanticAnalyzer {
           return;
         }
       else if (first && isComparison(wordOf(second)) && third)
-        this.#bareAssertion(first, third);
+        this.#bareAssertion(
+          first,
+          second,
+          third,
+          c.opts.find((opt) => opt.name === "delta")?.value,
+        );
       const delta = c.opts.find((opt) => opt.name === "delta");
       if (delta && operator !== "~=")
         report([
@@ -1714,10 +1719,18 @@ export class SemanticAnalyzer {
   }
 
   /** `assert [$a == $b]`, as it was written before the brackets. */
-  #bareAssertion(left: Node, right: Node): void {
+  #bareAssertion(
+    left: Node,
+    operator: Node,
+    right: Node,
+    delta: Node | undefined,
+  ): void {
+    const near = wordOf(operator) === "~=";
     const found = diag(
       left,
-      "Write the condition in brackets: assert [$a == $b]",
+      near
+        ? "Write assert @near!($a $b <delta>)"
+        : "Write the condition in brackets: assert [$a == $b]",
       "assertion-without-brackets",
       "warning",
     );
@@ -1726,13 +1739,34 @@ export class SemanticAnalyzer {
     if (start && end) {
       found.endLine = end.line;
       found.endCol = end.col;
-      found.fix = {
-        title: "Put the condition in brackets",
-        edits: [
-          { line: start.line, col: start.col, endCol: start.col, text: "[" },
-          { line: end.line, col: end.col, endCol: end.col, text: "]" },
-        ],
-      };
+      const put = (at: typeof start, text: string, endCol = at.col) => ({
+        line: at.line,
+        col: at.col,
+        endCol,
+        text,
+      });
+      const op = operator.loc;
+      const by = delta?.loc;
+      if (!near)
+        found.fix = {
+          title: "Put the condition in brackets",
+          edits: [put(start, "["), put(end, "]")],
+        };
+      // The delta is right after the two values, on their line.
+      else if (
+        op?.start.line === end.line &&
+        by?.start.line === end.line &&
+        by.start.col === end.col + " --delta ".length
+      )
+        found.fix = {
+          title: "Write it with @near!",
+          edits: [
+            put(start, "@near!("),
+            put(op.start, "", op.end.col + 1),
+            put(end, " ", by.start.col),
+            put(by.end, ")"),
+          ],
+        };
     }
     this.#diagnostics.push(found);
   }

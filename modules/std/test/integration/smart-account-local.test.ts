@@ -443,15 +443,15 @@ if @bool!(${target}::!{getValue()(uint256)} == 0) (
       await submit(`
 exec ${target} "setValue(uint256)" 7
 send ${target} --data @abi.encodeCall!("setValue(uint256)" @calc!(${target}::!{getValue()(uint256)} + 2))
-assert [${target}::!{getValue()(uint256)} ~= @calc!(${target}::!{getValue()(uint256)} + 3)] --delta @calc!(${target}::!{getValue()(uint256)} - 6)
-assert [@calc!(-1 * ${target}::!{getValue()(uint256)}) ~= -10] --delta @calc!(${target}::!{getValue()(uint256)} - 8)
+assert @near!(${target}::!{getValue()(uint256)} @calc!(${target}::!{getValue()(uint256)} + 3) @calc!(${target}::!{getValue()(uint256)} - 6))
+assert @near!(@calc!(-1 * ${target}::!{getValue()(uint256)}) -10 @calc!(${target}::!{getValue()(uint256)} - 8))
 exec ${target} "getValue() returns (uint256)" -> [$tolerance!]
-assert [${target}::!{getValue()(uint256)} ~= 18] --delta $tolerance!
+assert @near!(${target}::!{getValue()(uint256)} 18 $tolerance!)
 `);
       expect(await readValue()).toBe(9n);
       await expect(
         submit(
-          `assert [${target}::!{getValue()(uint256)} ~= 0] --delta @calc!(${target}::!{getValue()(uint256)} - 1)`,
+          `assert @near!(${target}::!{getValue()(uint256)} 0 @calc!(${target}::!{getValue()(uint256)} - 1))`,
         ),
       ).rejects.toThrow();
     });
@@ -461,15 +461,15 @@ exec ${target} "setValue(uint256)" 0
 set $rate! @math:exp!(${target}::!{getValue()(uint256)})
 exec ${target} "setValue(uint256)" 7
 assert [$rate! == 1]
-assert [$rate! ~= 0] --delta $rate!
-assert [2 ~= $rate!] --delta $rate!
+assert @near!($rate! 0 $rate!)
+assert @near!(2 $rate! $rate!)
 `);
       expect(await readValue()).toBe(7n);
       await expect(
         submit(`
 exec ${target} "setValue(uint256)" 0
 set $rate! @math:exp!(${target}::!{getValue()(uint256)})
-assert [$rate! ~= 2.000000000000000001] --delta $rate!
+assert @near!($rate! 2.000000000000000001 $rate!)
 `),
       ).rejects.toThrow();
       expect(await readValue()).toBe(7n);

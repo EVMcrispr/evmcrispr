@@ -31,9 +31,11 @@ export {
   type AssertionCheck,
   assertionAction,
   compileAssertion,
+  compileNear,
   defaultCompileCtx,
   isAssertionAction,
   prepareAssertion,
+  withinDelta,
 } from "./assertion";
 export { COLLECTION_SELECTORS, COLLECTIONS_ABI } from "./collection-abi";
 export {

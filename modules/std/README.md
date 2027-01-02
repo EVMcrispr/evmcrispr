@@ -60,6 +60,7 @@ Config variables are set with `set` (fully qualified, including the module prefi
 | [@ipfs](src/helpers/ipfs.md) | `string` | Upload text content to IPFS and return the CID. |
 | [@ipfs.get](src/helpers/ipfs.get.md) | `string` | Fetch content from IPFS, verified against its CID, and return it as text. |
 | [@me](src/helpers/me.md) | `address` | Connected wallet address. |
+| [@near](src/helpers/near.md) | `bool` | Whether two numbers differ by at most a given amount: |a - b| <= delta. |
 | [@nonce](src/helpers/nonce.md) | `number` | Number of transactions sent from an address (its account nonce), read over plain RPC. For contracts it counts the CREATEs they performed. There is no on-chain form: the EVM has no nonce opcode. |
 | [@num](src/helpers/num.md) | `number` | Evaluate arithmetic exactly, as a rational number: nothing is rounded. |
 | [@orElse](src/helpers/orElse.md) | `any` | The value of the first read, or the second one when the first reverts. |

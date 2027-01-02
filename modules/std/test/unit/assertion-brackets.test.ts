@@ -21,8 +21,10 @@ describe("assert [ ... ]", () => {
       "[[1 == 1] == [1 == 1]]",
       "[1 > 0 and not 2 < 1]",
       "[@bool(1 > 2) or true]",
-      "[5 ~= 6] --delta 1",
-      "[6 ~= 5] --delta 1",
+      '[~= == "~="]',
+      "[@near(5 6 1)]",
+      "@near(6 5 1)",
+      "[@near(5 7 1) or @near(5 7 delta:2)]",
     ])
       expect(await run(`assert ${held}`)).toEqual([]);
   });
@@ -30,12 +32,12 @@ describe("assert [ ... ]", () => {
   it("stops with the condition, or with the message", async () => {
     for (const [line, error] of [
       ["[1 > 1]", "Assertion failed: 1 > 1"],
-      ["[5 ~= 7] --delta 1", "Assertion failed: 5 ~= 7 --delta 1"],
+      ["@near(5 7 1)", "Assertion failed: @near(5 7 1)"],
       ["[[< >] == [< <]]", "Assertion failed: [< >] == [< <]"],
       ["[1 > 0 and 1 > 1]", "Assertion failed: 1 > 0 and 1 > 1"],
       ['[1 == 2] "not the same"', "not the same"],
-      ["[5 ~= 7]", "requires a --delta"],
-      ["[5 ~= 7] --delta -1", "--delta must be nonnegative"],
+      ["[5 ~= 7]", "write `assert @near!($a $b 5)`"],
+      ["@near(5 7 -1)", "the delta must be nonnegative"],
       ["[1 == 1] --delta 1", "--delta requires the ~= operator"],
       [`[true or ${read("bool")}]`, "would check nothing"],
       ["[1 == 1] == 1", "cannot compare a list"],
@@ -44,7 +46,7 @@ describe("assert [ ... ]", () => {
   });
 
   it("compiles a comparison to the calldata it had without brackets", async () => {
-    for (const [condition, options] of [
+    for (const [condition] of [
       [`${read("uint256")} >= 10`],
       [`${read("uint256")} > 10`],
       [`5 < ${read("uint256")}`],
@@ -54,14 +56,35 @@ describe("assert [ ... ]", () => {
       [`${read("uint256[]")} == [3 5]`],
       [`${read("string")} == "ok"`],
       [`${read("bool")} == true`],
-      [`${read("uint256")} ~= 5`, "--delta 2"],
     ]) {
-      const after = `"low" ${options ?? ""}`;
+      const after = '"low"';
       const [data, ...others] = await run(`assert [${condition}] ${after}`);
       expect(others).toEqual([]);
       expect(data).toStartWith("0x");
       expect(await run(`assert ${condition} ${after}`)).toEqual([data]);
     }
+  });
+
+  it("compiles @near! to what ~= with --delta was", async () => {
+    const [n, i] = [read("uint256"), read("int256")];
+    for (const [a, b, delta] of [
+      [n, "5", "2"],
+      ["5", n, "2"],
+      [i, "-100", "5"],
+      [n, n, "2"],
+      [n, "5", n],
+      [i, n, n],
+    ]) {
+      const [data, ...others] = await run(`assert @near!(${a} ${b} ${delta})`);
+      expect(others).toEqual([]);
+      expect(data).toStartWith("0x");
+      expect(await run(`assert ${a} ~= ${b} --delta ${delta}`)).toEqual([data]);
+    }
+    // Beside something else it is a boolean like any other.
+    const [both] = await run(
+      `assert [@near!(${n} 5 2) and not @near!(${n} 50 delta:2)]`,
+    );
+    expect(both).toStartWith("0x");
   });
 
   it("takes a message after a boolean alone", async () => {

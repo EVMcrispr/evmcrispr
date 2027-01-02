@@ -67,7 +67,7 @@ batch !(
 
   it("encodes a folded tolerance in the live unit once", async () => {
     const [action] = await new Interpreter(registry, { account }).interpret(
-      `load math\nassert ${live} ~= 1 --delta ${one}`,
+      `load math\nassert @near!(${live} 1 ${one})`,
     );
     expect(
       BigInt(

@@ -416,7 +416,7 @@ exec ${target} "g(uint256)" $v
     ).rejects.toThrow("static ABI values");
     await expect(
       compile(
-        `assert [${target}::!{f()(uint256)} ~= ${target}::!{g()(uint256)}] --delta -1`,
+        `assert @near!(${target}::!{f()(uint256)} ${target}::!{g()(uint256)} -1)`,
       ),
     ).rejects.toThrow("nonnegative");
   });

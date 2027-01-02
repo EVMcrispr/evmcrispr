@@ -271,7 +271,7 @@ from 1 through 256. Exceeding it reverts the plan.
 ## 5. Assertions
 
 `assert predicate` requires a live boolean. A condition is written in
-brackets: `assert [left op right] [message] [--delta tolerance]`, or
+brackets: `assert [left op right] [message]`, or
 comparisons joined with `and`, `or`, `xor` and prefix `not`. Values and
 operators take turns, so the place of a word says what it is, with quotes
 or without. A list inside the brackets is a list, never a condition. The
@@ -324,7 +324,7 @@ read, use an ordinary `set` first.
   at runtime, both branches must agree on element types and encoding.
 - Mirror a comparison with a constant on the left so the live operand is
   the subject. Reverse ordering operators when swapping. Numbers support
-  `== != > >= < <= ~=`. Booleans, addresses, bytes32, strings and dynamic
+  `== != > >= < <=`. Booleans, addresses, bytes32, strings and dynamic
   bytes support `== !=`. Check the expected category. Compare dynamic
   strings and bytes by the digest of their decoded payload. Two live
   operands use a typed comparison whose result must be true.
@@ -337,7 +337,8 @@ read, use an ordinary `set` first.
   A negative signed value is below every unsigned value. An unsigned
   value above `int256.max` exceeds every signed value. Even when a bound
   determines the result, resolve and validate the live operand.
-- `~=` means inclusive absolute difference at most `--delta`. Require a
+- `@near!(a b delta)` means inclusive absolute difference at most `delta`. The
+  older `a ~= b --delta d` is the same, and deprecated. Require a
   nonnegative whole tolerance in base units after scaling. The compiler
   also accepts two live numeric sides or a live tolerance, compiling an
   absolute difference and a comparison with a guarded tolerance.

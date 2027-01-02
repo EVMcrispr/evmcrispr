@@ -12,7 +12,7 @@ export type AssertionForm =
   | { left: Node; operator: string; right: Node }
   | { tokens: Node[] };
 
-const COMPARISONS = new Set(["==", "!=", ">", "<", ">=", "<=", "~="]);
+const COMPARISONS = new Set(["==", "!=", ">", "<", ">=", "<="]);
 const JOINS = new Set(["and", "or", "xor"]);
 const ARITHMETIC = new Set(["+", "-", "*", "/", "//", "%", "^"]);
 
@@ -38,6 +38,8 @@ const isTight = (node: Node): boolean =>
 function problem(items: readonly Node[]): string {
   if (!items.length)
     return "the brackets are empty: write a condition in them, as in `assert [$a == $b]`";
+  if (items.some((item) => wordOf(item) === "~="))
+    return "~= is now a helper: write `assert @near!($a $b 5)`, with the delta last";
   const tight = items.find(isTight);
   if (tight)
     return `${(tight as { value?: unknown }).value} reads as one name: put a space on both sides of the operator, as in \`assert [$a > $b]\``;
@@ -49,9 +51,10 @@ function problem(items: readonly Node[]): string {
   return "the brackets of an assert hold a condition, as in `assert [$a == $b]`, with a space on both sides of each operator";
 }
 
-/** Whether a word compares two values. */
+/** Whether a word compares the values beside it, without brackets. There `~=`,
+ *  with `--delta`, is what `@near!` is now. */
 export const isComparison = (word: unknown): word is string =>
-  typeof word === "string" && COMPARISONS.has(word);
+  typeof word === "string" && (COMPARISONS.has(word) || word === "~=");
 
 /** What the brackets of `assert [ ... ]` hold, and undefined when its first
  *  argument is a value: a call, a helper, or the side of a comparison written
@@ -115,10 +118,6 @@ export function assertionForm(items: readonly Node[]): AssertionForm {
   const word = wordOf(middle);
   if (n === 3 && word !== undefined && COMPARISONS.has(word))
     return { left, operator: word, right };
-  if (tokens.some((t) => t.type === NodeType.Bareword && t.value === "~="))
-    throw new ErrorException(
-      "~= goes alone in the brackets: `assert [$a ~= $b] --delta 5`",
-    );
   return { tokens };
 }
 

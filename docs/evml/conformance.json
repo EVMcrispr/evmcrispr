@@ -541,7 +541,7 @@
       ]
     },
     {
-      "source": "assert [@me::!{a()(uint256)} ~= @me::!{b()(uint256)}] --delta 1",
+      "source": "assert @near!(@me::!{a()(uint256)} @me::!{b()(uint256)} 1)",
       "actions": [
         {
           "type": "assert",

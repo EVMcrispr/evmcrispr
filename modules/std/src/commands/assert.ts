@@ -45,7 +45,7 @@ export default defineCommand({
       runtime: true,
       type: "expression",
       description:
-        "The condition, in brackets: `[$a == $b]`, with `==`, `!=`, `>`, `<`, `>=`, `<=`, `~=`, `and`, `or`, `xor` and `not`. Or a boolean by itself",
+        "The condition, in brackets: `[$a == $b]`, with `==`, `!=`, `>`, `<`, `>=`, `<=`, `and`, `or`, `xor` and `not`. Or a boolean by itself",
     },
     {
       name: "operator",
@@ -81,7 +81,8 @@ export default defineCommand({
       name: "delta",
       type: "expression",
       runtime: true,
-      description: "Allowed delta for the ~= (approximate) operator",
+      description:
+        "With `~=`, without brackets: now `assert @near!($a $b <delta>)`",
     },
   ],
   async run(

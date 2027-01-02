@@ -800,12 +800,12 @@ one transaction.
 
 ### 4.8 Assertions
 
-- **A1** `assert [a op b]` compares with `==`, `!=`, `<`, `<=`, `>`, `>=`, or `~=`
-  with `--delta d`, which holds when the two differ by at most `d`. The brackets
+- **A1** `assert [a op b]` compares with `==`, `!=`, `<`, `<=`, `>` or `>=`. The brackets
   take what `@bool` takes, without inner parentheses: comparisons joined with
-  `and`, `or`, `xor` and `not`; `~=` goes alone. To the grammar they are a list.
+  `and`, `or`, `xor` and `not`. To the grammar they are a list.
   `assert a` alone needs a Boolean. `assert a op b`, without brackets, is
-  accepted with a warning.
+  accepted with a warning. `@near(a b d)` holds when two numbers differ by at
+  most `d`, and replaces `assert a ~= b --delta d`, accepted in the same way.
 - **A1b** In the brackets, values and operators take turns: the place of a word
   says what it is, not its quotes, so `[== == "=="]` holds. `not` is the operator
   wherever what follows it reads as a condition. A list in them is a list:
@@ -813,12 +813,12 @@ one transaction.
 - **A1a** A live side in token units is compared in base units, so a known bound
   is scaled first. If decimals remain, `>=` and `<` round the bound up, `>` and
   `<=` round it down, and the others are refused: the meaning never changes.
-  A `--delta` is a whole number of base units, not negative. An optional text
+  The `d` of `@near!` is a whole number of base units, not negative. An optional text
   after the comparison is the reason given when it fails.
 - **A2** A condition with no live side is decided while preparing: it holds, or
   the script stops there. One with a live side whose known part already decides
   it, such as `[true or $c::!{ok()(bool)}]`, may be refused: it would check
-  nothing on chain. So may `assert a` alone with a known `a`.
+  nothing on chain. `assert a` alone follows the same rule.
 - **A3** The live sides are read when the assertion executes. The known sides
   were fixed while preparing, by W1.
 - **A4** Alone, an assertion is checked against the newest block, sends no

@@ -580,8 +580,8 @@ describeCommand("assert", {
       },
     },
     {
-      name: "compiles ~= with --delta to an IN range constraint",
-      script: `assert [${TOKEN}::!{price()(uint256)} ~= 2000] --delta 50 "off"`,
+      name: "compiles @near! to an IN range constraint",
+      script: `assert @near!(${TOKEN}::!{price()(uint256)} 2000 50) "off"`,
       validate: (actions) => {
         const { param, message } = decodeAssert(actions);
         expectIn(param, 1950n, 2050n);
@@ -611,8 +611,8 @@ describeCommand("assert", {
       },
     },
     {
-      name: "compiles ~= on an int return to absDiff(int256) LTE delta",
-      script: `assert [${TOKEN}::!{drift()(int256)} ~= -100] --delta 5`,
+      name: "compiles @near! on an int return to absDiff(int256) LTE delta",
+      script: `assert @near!(${TOKEN}::!{drift()(int256)} -100 5)`,
       validate: (actions) => {
         const { param } = decodeAssert(actions);
         expectConstraint(param, "Lte", 5n);
@@ -1641,14 +1641,14 @@ describeCommand("assert", {
       error: "always holds",
     },
     {
-      name: "rejects a fractional ~= centre",
-      script: `assert [${TOKEN}::!{balanceOf(address)(uint256) ${HOLDER}} ~= 0.5] --delta 2`,
-      error: "whole-number centre",
+      name: "rejects a fractional centre of @near!",
+      script: `assert @near!(${TOKEN}::!{balanceOf(address)(uint256) ${HOLDER}} 0.5 2)`,
+      error: "needs a whole number to compare with",
     },
     {
-      name: "rejects a fractional --delta",
-      script: `assert [${TOKEN}::!{balanceOf(address)(uint256) ${HOLDER}} ~= 100] --delta 0.5`,
-      error: "--delta must be a whole number",
+      name: "rejects a fractional delta of @near!",
+      script: `assert @near!(${TOKEN}::!{balanceOf(address)(uint256) ${HOLDER}} 100 0.5)`,
+      error: "the delta must be a whole number",
     },
     {
       name: "rejects a lens step into a non-composite value",
@@ -1716,9 +1716,9 @@ describeCommand("assert", {
       error: "--delta requires the ~= operator",
     },
     {
-      name: "requires a --delta for the ~= operator",
+      name: "says what ~= is now",
       script: `assert [${TOKEN}::!{price()(uint256)} ~= 2000]`,
-      error: "requires a --delta",
+      error: "write `assert @near!($a $b 5)`",
     },
     {
       name: "rejects unwrapped top-level infix with a wrap hint",
@@ -1726,24 +1726,24 @@ describeCommand("assert", {
       error: "wrap arithmetic in @calc!",
     },
     {
-      name: "rejects ~= on a string return",
-      script: `assert [${TOKEN}::!{name()(string)} ~= "x"] --delta 1`,
-      error: "not supported",
+      name: "rejects @near! on a string return",
+      script: `assert @near!(${TOKEN}::!{name()(string)} "x" 1)`,
+      error: "takes two numbers",
     },
     {
       name: "keeps a negative approximate center outside the unsigned range",
-      script: `assert [${TOKEN}::!{supply()(uint256)} ~= -5] --delta 1`,
+      script: `assert @near!(${TOKEN}::!{supply()(uint256)} -5 1)`,
       error: "uint256",
     },
     {
       name: "keeps an unsigned range with a live tolerance too",
-      script: `assert [${TOKEN}::!{supply()(uint256)} ~= -5] --delta ${TOKEN}::!{margin()(uint256)}`,
+      script: `assert @near!(${TOKEN}::!{supply()(uint256)} -5 ${TOKEN}::!{margin()(uint256)})`,
       error: "uint256",
     },
     {
       name: "rejects fractional centers even with a live tolerance",
-      script: `assert [1.5 ~= ${TOKEN}::!{supply()(uint256)}] --delta ${TOKEN}::!{margin()(uint256)}`,
-      error: "whole-number centre",
+      script: `assert @near!(1.5 ${TOKEN}::!{supply()(uint256)} ${TOKEN}::!{margin()(uint256)})`,
+      error: "needs a whole number to compare with",
     },
     {
       name: "detects missing spaces around operators",

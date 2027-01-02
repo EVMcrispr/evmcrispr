@@ -35,7 +35,7 @@ describe("expressions that fail whatever their values are", () => {
         "--delta requires the ~= operator",
       );
     }
-    expect(await messages(`assert [${price} ~= 5] --delta 1`)).toEqual([]);
+    expect(await messages(`assert @near!(${price} 5 1)`)).toEqual([]);
     expect(
       await messages(`set $op "~="\nassert ${price} $op 5 --delta 1`),
     ).toEqual([]);

@@ -44,7 +44,7 @@ describe("the condition in the brackets of an assert", () => {
     ["== == '=='", "<==> | == | <==>"],
     ["not == 'not'", "<not> | == | <not>"],
     ["and != or", "<and> | != | <or>"],
-    ["$a ~= $b", "<$a> | ~= | <$b>"],
+    ["~= == '~='", "~= | == | <~=>"],
     ["not == == '=='", "not <==> == <==>"],
     ["not $a", "not <$a>"],
     ["not not $a", "not not <$a>"],
@@ -67,7 +67,7 @@ describe("the condition in the brackets of an assert", () => {
     ["$a + 1 == $b", '"+" is arithmetic'],
     ["$a>1", "$a>1 reads as one name"],
     ["$a>1 and $b", "$a>1 reads as one name"],
-    ["$a ~= 1 and $b", "~= goes alone"],
+    ["$a ~= 1", "~= is now a helper"],
   ])("refuses [%s]", (source, error) => {
     expect(() => assertionForm(words(source))).toThrow(error);
   });

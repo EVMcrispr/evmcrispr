@@ -58,7 +58,7 @@ function comparisons(
   };
   const assertion = async (comparison: string) => {
     const [action] = (await createInterpreter(
-      `${preamble}\nassert [${comparison.replace(/( --delta .*)?$/, "]$1")}`,
+      `${preamble}\nassert ${comparison.startsWith("@") ? comparison : `[${comparison}]`}`,
       client,
     ).interpret()) as unknown as { to: `0x${string}`; data: `0x${string}` }[];
     return { to: action.to, data: action.data };
@@ -157,9 +157,9 @@ test("a word is never compared as the number of another sign", async () => {
       await check(`${right} ${op} ${left}`, compare(b, a));
     }
   }
-  await expect(
-    assertion(`${MINUS_ONE} ~= ${uintMax} --delta 0`),
-  ).rejects.toThrow("int256");
+  await expect(assertion(`@near!(${MINUS_ONE} ${uintMax} 0)`)).rejects.toThrow(
+    "int256",
+  );
   await expect(assertion(`${LARGEST} > ${-firstHigh - 1n}`)).rejects.toThrow(
     "int256",
   );
