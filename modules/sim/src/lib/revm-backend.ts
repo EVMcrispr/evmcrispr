@@ -18,6 +18,12 @@ import {
   zeroAddress,
 } from "viem";
 import {
+  accessLists,
+  type ListEntry,
+  type Listed,
+  MAX_PREFETCH_SLOTS,
+} from "./access-lists";
+import {
   CallHalted,
   checkTxGas,
   createBatchFetcher,
@@ -104,12 +110,6 @@ type Envelope =
  *  fetch, a slot read from a slot it had to fetch), not once per read. */
 const MAX_REPLAY_ITERATIONS = 512;
 
-/** How many slots one access-list prefetch fetches at most. */
-const MAX_PREFETCH_SLOTS = 5000;
-
-/** A balance no simulated sender runs out of, for the node's access list. */
-const AMPLE_BALANCE = "0xffffffffffffffffffffffffffffffff";
-
 /** What a run of a transaction or a call gives. */
 type Ran = Extract<Envelope, { kind: "success" | "revert" | "halt" }>;
 
@@ -173,19 +173,7 @@ export async function createRevmBackend(
   let seededAccounts = new Set<string>();
   /** Slots fetched upstream: one asked for again means no progress. */
   let seededSlots = new Set<string>();
-  /** What the run's cheats changed, for the node computing an access list
-   *  to see the fork's accounts as the run left them, not as the chain has
-   *  them (a Safe's delegatecall runs on code put there for it). */
-  let cheats = new Map<
-    string,
-    { code?: string; balance?: string; stateDiff?: Record<string, string> }
-  >();
-  const cheat = (address: string) => {
-    const key = address.toLowerCase();
-    let entry = cheats.get(key);
-    if (!entry) cheats.set(key, (entry = {}));
-    return entry;
-  };
+  const lists = accessLists(upstreamRpcUrl, blockTag, signal);
 
   /** What was fetched at the pinned block, which does not change: a fork
    *  put back to before it was fetched does not ask for it again. An account
@@ -381,80 +369,19 @@ export async function createRevmBackend(
   const cached = (address: string, slot: string) =>
     (JSON.parse(fork.getStorage(address, slot)) as Envelope).kind !== "misses";
 
-  // How the node answers eth_createAccessList: with the cheats as state
-  // overrides, without them (a node that refuses overrides), or not at all.
-  let accessList: "overrides" | "plain" | "none" = "overrides";
-
-  type ListEntry = { address: `0x${string}`; storageKeys: `0x${string}`[] };
-
-  /**
-   * What the node says a transaction reads (eth_createAccessList): the
-   * accounts and slots it touches, on the chain's state with the run's
-   * cheats as overrides. Never throws: a node that refuses the overrides
-   * is asked without them, one without the method is not asked again, and
-   * anything else is no list.
-   */
-  async function askAccessList(
-    call: Record<string, unknown>,
-  ): Promise<ListEntry[]> {
-    if (accessList === "none") return [];
-    const overrides: Record<string, object> = {};
-    for (const [address, c] of cheats) overrides[address] = { ...c };
-    const from = String(call.from).toLowerCase();
-    overrides[from] = { ...overrides[from], balance: AMPLE_BALANCE };
-    try {
-      const result = await rpcFetch(
-        upstreamRpcUrl,
-        "eth_createAccessList",
-        accessList === "overrides"
-          ? [call, blockTag, overrides]
-          : [call, blockTag],
-        signal,
-      );
-      return Array.isArray(result?.accessList) ? result.accessList : [];
-    } catch (err) {
-      if (signal?.aborted) return [];
-      const message = err instanceof Error ? err.message : String(err);
-      if (
-        accessList === "overrides" &&
-        /invalid (params|argument)|-32602/i.test(message)
-      ) {
-        accessList = "plain";
-        return askAccessList(call);
-      }
-      if (
-        /not (whitelisted|supported|found|available)|does not exist|-32601/i.test(
-          message,
-        )
-      )
-        accessList = "none";
-      return [];
-    }
-  }
-
   /** The list of what `call` reads: asked for once, and taken once. */
   interface Reads {
     ask(): void;
     take(): ListEntry[] | undefined;
   }
-  function readsOf(call: {
-    from: string;
-    to?: string;
-    data?: string;
-    value?: string;
-  }): Reads {
+  function readsOf(call: Listed): Reads {
     let asked = false;
     let arrived: ListEntry[] | undefined;
     const reads: Reads = {
       ask() {
         if (asked) return;
         asked = true;
-        void askAccessList({
-          from: call.from,
-          ...(call.to ? { to: call.to } : {}),
-          ...(call.data ? { data: call.data } : {}),
-          ...(call.value ? { value: call.value } : {}),
-        }).then((list) => {
+        void lists.ask(call).then((list) => {
           arrived = list;
         });
       },
@@ -518,7 +445,6 @@ export async function createRevmBackend(
       const [addr, balance] = params as [`0x${string}`, `0x${string}`];
       await execWithReplay(() => fork.setBalance(addr, balance));
       seededAccounts.add(addr.toLowerCase());
-      cheat(addr).balance = balance;
       return;
     }
     if (method.endsWith("_setNonce")) {
@@ -531,19 +457,11 @@ export async function createRevmBackend(
       const [addr, code] = params as [`0x${string}`, `0x${string}`];
       await execWithReplay(() => fork.setCode(addr, code));
       seededAccounts.add(addr.toLowerCase());
-      cheat(addr).code = code;
       return;
     }
     if (method.endsWith("_setStorageAt")) {
       const [addr, slot, value] = params as `0x${string}`[];
       await execWithReplay(() => fork.setStorage(addr, slot, value));
-      const entry = cheat(addr);
-      entry.stateDiff = {
-        ...entry.stateDiff,
-        [numberToHex(BigInt(slot), { size: 32 })]: numberToHex(BigInt(value), {
-          size: 32,
-        }),
-      };
       return;
     }
     throw new ErrorException(`Unsupported RPC method in revm mode: ${method}`);
@@ -786,6 +704,7 @@ export async function createRevmBackend(
         return handleTransactionAction(signed.action, signed.hash);
       }
       await handleRpcAction(action.method, action.params);
+      lists.cheated(action.method, action.params);
       return undefined;
     }
     if (isTransactionAction(action)) {
@@ -815,6 +734,10 @@ export async function createRevmBackend(
         fork.discardTransaction();
       },
       async call({ caller, to, codeAddress, data, value, gas, isStatic }) {
+        // The list is of a call to `to`: no help when it runs other code.
+        const reads = codeAddress
+          ? undefined
+          : readsOf({ from: caller, to, data, value: numberToHex(value) });
         await prefetchAccounts([caller, to, codeAddress]);
         const call = JSON.stringify({
           from: caller,
@@ -825,7 +748,10 @@ export async function createRevmBackend(
           gas: numberToHex(gas),
           isStatic,
         });
-        const env = await execWithReplay(() => fork.transactionCall(call));
+        const env = await execWithReplay(
+          () => fork.transactionCall(call),
+          reads,
+        );
         const gasUsed = BigInt(("gasUsed" in env && env.gasUsed) || 0);
         if (env.kind === "success")
           return {
@@ -876,24 +802,18 @@ export async function createRevmBackend(
       // What the copy holds: state fetched later is not in it.
       seededAccounts: new Set(seededAccounts),
       seededSlots: new Set(seededSlots),
-      cheats: structuredClone(cheats),
       txCounter,
       rules,
       defaultGas,
     };
     const restoreHistory = history.snapshot();
+    const restoreLists = lists.snapshot();
     return opened(() => {
       fork.free();
-      ({
-        fork,
-        seededAccounts,
-        seededSlots,
-        cheats,
-        txCounter,
-        rules,
-        defaultGas,
-      } = saved);
+      ({ fork, seededAccounts, seededSlots, txCounter, rules, defaultGas } =
+        saved);
       restoreHistory();
+      restoreLists();
     });
   }
 

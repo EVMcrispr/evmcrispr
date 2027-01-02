@@ -28,10 +28,23 @@ import {
   type TransactionAction,
   unpaidFeeError,
 } from "@evmcrispr/sdk";
-import { getAddress, type Hex, keccak256, zeroAddress } from "viem";
+import {
+  getAddress,
+  type Hex,
+  keccak256,
+  numberToHex,
+  zeroAddress,
+} from "viem";
+import {
+  accessLists,
+  type ListEntry,
+  type Listed,
+  MAX_PREFETCH_SLOTS,
+} from "./access-lists";
 import {
   type BalanceChange,
   checkTxGas,
+  createBatchFetcher,
   estimateForkGas,
   type ForkBlock,
   type ForkCall,
@@ -39,6 +52,7 @@ import {
   fetchForkBlock,
   forkTransport,
   padToBytes32,
+  type RpcCall,
   rawTransactionAction,
   rpcFetch,
   rulesOverTime,
@@ -65,6 +79,9 @@ import {
  * DRPC Optimism, seconds after forking). The VM never verifies the proof,
  * so fetch balance/nonce/code directly instead.
  */
+/** What an account is asked with: its balance, its nonce and its code. */
+const ACCOUNT = ["eth_getBalance", "eth_getTransactionCount", "eth_getCode"];
+
 class ProofFreeStateManager extends RPCStateManager {
   signal?: AbortSignal;
   /** While a transaction runs: each account's balance before the first
@@ -134,15 +151,63 @@ class ProofFreeStateManager extends RPCStateManager {
     this.#held = depth;
   }
 
+  /** Called when the node is to be asked for what was not expected. */
+  cold?: () => void;
+  readonly #answers = new Map<string, Promise<Hex>>();
+  /** What was asked for before it was needed. None when that failed. */
+  readonly #expected = new Map<string, Promise<Hex | undefined>>();
+  /** What the node holds at the fork's block, which does not change. The
+   *  stores of EthereumJS forget what they read when a call reverts. */
+  #ask(method: string, params: string[]): Promise<Hex> {
+    const key = [method, ...params].join();
+    let answer = this.#answers.get(key);
+    if (!answer) {
+      const expected = this.#expected.get(key);
+      if (!expected) this.cold?.();
+      answer = Promise.resolve(expected).then(
+        (value) =>
+          value ?? rpcFetch(this._provider, method, params, this.signal),
+      );
+      this.#answers.set(key, answer);
+      answer.catch(() => this.#answers.delete(key));
+    }
+    return answer;
+  }
+
+  /** Fetches together what a list names and was not asked for yet. */
+  expect(list: readonly ListEntry[]) {
+    const wanted = new Map<string, RpcCall>();
+    const want = (method: string, ...params: string[]) => {
+      const key = [method, ...params, this._blockTag].join();
+      if (!this.#answers.has(key) && !this.#expected.has(key))
+        wanted.set(key, { method, params: [...params, this._blockTag] });
+    };
+    for (const { address } of list)
+      for (const method of ACCOUNT) want(method, address.toLowerCase());
+    for (const { address, storageKeys } of list)
+      for (const slot of storageKeys ?? []) {
+        if (wanted.size >= MAX_PREFETCH_SLOTS) break;
+        want("eth_getStorageAt", address.toLowerCase(), slot);
+      }
+    const all = createBatchFetcher(
+      this._provider,
+      this.signal,
+    )([...wanted.values()]).catch(() => []);
+    [...wanted.keys()].forEach((key, i) => {
+      this.#expected.set(
+        key,
+        all.then((values) => values[i]),
+      );
+    });
+  }
+
   override async getAccountFromProvider(
     address: EthjsAddress,
   ): Promise<Account> {
     const params = [address.toString(), this._blockTag];
-    const [balance, nonce, code] = await Promise.all([
-      rpcFetch(this._provider, "eth_getBalance", params, this.signal),
-      rpcFetch(this._provider, "eth_getTransactionCount", params, this.signal),
-      rpcFetch(this._provider, "eth_getCode", params, this.signal),
-    ]);
+    const [balance, nonce, code] = await Promise.all(
+      ACCOUNT.map((method) => this.#ask(method, params)),
+    );
     return createAccount({
       balance: BigInt(balance),
       nonce: BigInt(nonce),
@@ -156,9 +221,7 @@ class ProofFreeStateManager extends RPCStateManager {
     const cached = this._caches.code?.get(address)?.code;
     if (cached !== undefined) return cached;
     const params = [address.toString(), this._blockTag];
-    const code = hexToBytes(
-      await rpcFetch(this._provider, "eth_getCode", params, this.signal),
-    );
+    const code = hexToBytes(await this.#ask("eth_getCode", params));
     this._caches.code?.put(address, code);
     return code;
   }
@@ -173,9 +236,7 @@ class ProofFreeStateManager extends RPCStateManager {
     const cached = this._caches.storage?.get(address, key);
     if (cached !== undefined) return unpadBytes(cached);
     const params = [address.toString(), bytesToHex(key), this._blockTag];
-    const value = hexToBytes(
-      await rpcFetch(this._provider, "eth_getStorageAt", params, this.signal),
-    );
+    const value = hexToBytes(await this.#ask("eth_getStorageAt", params));
     await this.putStorage(address, key, value);
     return unpadBytes(value);
   }
@@ -305,6 +366,17 @@ export async function createEthereumJSBackend(
 
   let vm = await createVM({ common, stateManager, blockchain });
 
+  const lists = accessLists(upstreamRpcUrl, numberToHex(blockTag), signal);
+  /** Has what `call` reads fetched together, from the first of it that the
+   *  fork does not know and while the call goes on. */
+  const foresee = (call: Listed) => {
+    if (!call.data || call.data === "0x") return;
+    stateManager.cold = () => {
+      stateManager.cold = undefined;
+      void lists.ask(call).then((list) => stateManager.expect(list));
+    };
+  };
+
   // Reads must also queue behind calls. Otherwise a simultaneous storage
   // or balance request can observe a write an estimate is about to undo.
   let tail = Promise.resolve();
@@ -313,6 +385,7 @@ export async function createEthereumJSBackend(
       try {
         return await run();
       } finally {
+        stateManager.cold = undefined;
         if (await stateManager.discardOpenCalls()) {
           // A call was interrupted. Its EVM also holds transient storage,
           // warm addresses and the unfinished call stack.
@@ -413,6 +486,7 @@ export async function createEthereumJSBackend(
     const from = getAddress(action.from ?? zeroAddress);
     const senderAddr = createAddressFromString(from);
     const toAddr = action.to ? createAddressFromString(action.to) : undefined;
+    foresee({ ...action, from, value: numberToHex(action.value ?? 0n) });
     const sender = await stateManager.getAccount(senderAddr);
     const nonce = sender?.nonce ?? 0n;
     checkSender(chainId, from, action, {
@@ -540,6 +614,7 @@ export async function createEthereumJSBackend(
         return handleTransaction(signed.action, signed.hash);
       }
       await oneAtATime(() => handleRpcAction(action.method, action.params));
+      lists.cheated(action.method, action.params);
       return undefined;
     }
     if (isTransactionAction(action)) {
@@ -555,6 +630,7 @@ export async function createEthereumJSBackend(
       case "eth_estimateGas":
         return await oneAtATime(async () => {
           const call = p[0] ?? {};
+          foresee({ ...call, from: call.from ?? zeroAddress });
           const limit = BigInt(call.gas ?? defaultGas);
           const block = makeBlockContext();
           if (method === "eth_call")
@@ -687,6 +763,14 @@ export async function createEthereumJSBackend(
         oneAtATime(async () => {
           const tx = opening();
           stateManager.originalStorageCache = tx.originals;
+          // The list is of a call to `to`: no help when it runs other code.
+          if (!call.codeAddress)
+            foresee({
+              from: call.caller,
+              to: call.to,
+              data: call.data,
+              value: numberToHex(call.value),
+            });
           return transactionCall(tx, stateManager, call, makeBlockContext());
         }),
       setNonce: (address, nonce) =>
@@ -718,6 +802,7 @@ export async function createEthereumJSBackend(
       const saved = { rules, defaultGas };
       const counter = txCounter;
       const restoreHistory = history.snapshot();
+      const restoreLists = lists.snapshot();
       const depth = stateManager.hold();
       await stateManager.checkpoint();
       stateManager.hold();
@@ -725,6 +810,7 @@ export async function createEthereumJSBackend(
         await stateManager.unwind(depth);
         txCounter = counter;
         restoreHistory();
+        restoreLists();
         await setRules(saved);
       });
       return () => oneAtATime(restore);

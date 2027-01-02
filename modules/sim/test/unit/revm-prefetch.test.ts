@@ -188,4 +188,24 @@ describe("revm prefetch", () => {
     await backend.handleAction(bump);
     expect(BigInt((await call()).data!)).toBe(43n);
   });
+
+  it("is asked for too when the calls of a transaction are made one by one", async () => {
+    const asked = node(41n);
+    const backend = await createRevmBackend({
+      upstreamRpcUrl: NODE,
+      chainId: 1,
+    });
+    const sim = backend.simContext!({ from: SENDER });
+    await sim.checkpoint();
+    const call = () =>
+      sim.call({
+        ...{ caller: SENDER, to: COUNTER, data: "0x01", value: 0n },
+        ...{ gas: 1_000_000n, isStatic: false },
+      });
+    expect(BigInt((await call()).returnData)).toBe(42n);
+    // What the transaction wrote is not read from the node again.
+    expect(BigInt((await call()).returnData)).toBe(43n);
+    await sim.commit();
+    expect(asked.filter((m) => m === "eth_createAccessList")).toHaveLength(1);
+  });
 });
