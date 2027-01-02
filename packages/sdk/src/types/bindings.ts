@@ -28,14 +28,9 @@ export enum BindingsSpace {
 
 export type Nullable<T> = T | null;
 
-/** What a value was computed from. Only the interpreter looks into it. */
-export type BindingOrigin = ReadonlySet<object>;
-
 export interface IBinding<V> extends AstSymbol<BindingsSpace> {
   type: BindingsSpace;
   value: Nullable<V>;
-  /** Of a variable: see `BindingsManager.origin`. */
-  origin?: BindingOrigin;
   parent?: IBinding<V>;
 }
 

@@ -1,8 +1,6 @@
 import { ErrorException } from "@evmcrispr/sdk";
 import type { Transport } from "viem";
 
-import type { ReadBlock } from "./origins";
-
 /**
  * One block for all the known reads made for a transaction (rules W1 to W6).
  *
@@ -17,7 +15,9 @@ import type { ReadBlock } from "./origins";
 
 type Request = (args: { method: string; params?: unknown }) => Promise<any>;
 
-interface Block extends ReadBlock {
+interface Block {
+  number: bigint;
+  hash: string;
   raw: Record<string, unknown>;
 }
 
@@ -100,27 +100,15 @@ export class ReadWindow {
   /** Chains whose node names a block by its number only. */
   readonly #byNumber = new Set<number>();
   readonly #retryMs: number;
-  readonly #onRead?: (block: ReadBlock) => void;
 
-  constructor(
-    options: {
-      retryMs?: number;
-      onRead?: (block: ReadBlock) => void;
-    } = {},
-  ) {
+  constructor(options: { retryMs?: number } = {}) {
     this.#retryMs = options.retryMs ?? RETRY_MS;
-    this.#onRead = options.onRead;
   }
 
   /** A separate script starts without any of its predecessor's reads or sends. */
   reset(): void {
     this.#open.clear();
     this.#sentIn.clear();
-  }
-
-  /** The block of the script's last transaction on a chain. */
-  sentIn(chainId: number): bigint | undefined {
-    return this.#sentIn.get(chainId);
   }
 
   /** The next read of the chain opens a new window, at a block that is not
@@ -157,7 +145,7 @@ export class ReadWindow {
     const params = Array.isArray(args.params) ? args.params : [];
     if (args.method === "eth_getBlockByNumber") {
       if (params[0] !== "latest") return request(args);
-      const block = await this.#block(chainId, request);
+      const block = await this.#opened(chainId, request);
       if (!params[1]) return block.raw;
       const at = `0x${block.number.toString(16)}`;
       const full = await this.#known(block, () =>
@@ -170,7 +158,7 @@ export class ReadWindow {
     if (at === undefined || (params[at] ?? "latest") !== "latest")
       return request(args);
 
-    const block = await this.#block(chainId, request);
+    const block = await this.#opened(chainId, request);
     const asking = (named: unknown) => {
       const next = [...params];
       next[at] = named;
@@ -179,7 +167,7 @@ export class ReadWindow {
     const byNumber = async () => {
       const result = await asking(`0x${block.number.toString(16)}`);
       // The number may name another block by now.
-      const { hash } = await this.#read(chainId, request, block.number);
+      const { hash } = await this.#read(request, block.number);
       if (hash !== block.hash) throw this.#gone(block);
       return result;
     };
@@ -193,12 +181,6 @@ export class ReadWindow {
       this.#byNumber.add(chainId);
       return result;
     }
-  }
-
-  async #block(chainId: number, request: Request): Promise<Block> {
-    const block = await this.#opened(chainId, request);
-    this.#onRead?.(block);
-    return block;
   }
 
   #opened(chainId: number, request: Request): Promise<Block> {
@@ -216,7 +198,7 @@ export class ReadWindow {
   async #latest(chainId: number, request: Request): Promise<Block> {
     const atLeast = this.#sentIn.get(chainId) ?? 0n;
     for (let tries = 0; ; tries++) {
-      const block = await this.#read(chainId, request);
+      const block = await this.#read(request);
       if (block.number >= atLeast) return block;
       if (tries === RETRIES)
         throw new ErrorException(
@@ -226,11 +208,7 @@ export class ReadWindow {
     }
   }
 
-  async #read(
-    chainId: number,
-    request: Request,
-    number?: bigint,
-  ): Promise<Block> {
+  async #read(request: Request, number?: bigint): Promise<Block> {
     const raw = await request({
       method: "eth_getBlockByNumber",
       params: [
@@ -240,10 +218,8 @@ export class ReadWindow {
     });
     if (!raw?.hash) throw new ErrorException("the node gave no block to read");
     return {
-      chainId,
       number: BigInt(raw.number),
       hash: raw.hash,
-      timestamp: BigInt(raw.timestamp ?? 0),
       raw,
     };
   }

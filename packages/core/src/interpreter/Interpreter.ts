@@ -88,7 +88,6 @@ import {
   sendsTransaction,
   waitOf,
 } from "./names";
-import { Origins } from "./origins";
 import {
   blockOf,
   checkReceiptOutcome,
@@ -96,6 +95,7 @@ import {
   receiptHashes,
   receiptStatus,
 } from "./outcomes";
+import { Places } from "./places";
 import { prefetchScript, scriptNeeds } from "./prefetch";
 import { createReport } from "./report";
 import { runsAlone } from "./resolution";
@@ -179,16 +179,14 @@ export class Interpreter {
   #ipfsResolver: IPFSResolver;
   #transports?: Record<number, Transport>;
   /** The block the script's reads are made from. */
-  readonly #window = new ReadWindow({
-    onRead: (block) => this.#origins.read(block),
-  });
+  readonly #window = new ReadWindow();
   /** Per run: the first read that the state after its actions could not
    *  answer. Nothing the run does after it can be relied on. */
   #unprojected?: ProjectionError;
   /** Per run: the last action that changes each chain, and each fork. */
   readonly #lastSends = new Map<string, Action>();
-  /** The blocks that each variable and action comes from. */
-  #origins = new Origins();
+  /** Where the script says what runs and what made each action. */
+  #places = new Places();
   /** Every statement ran: nothing is read for a transaction any more. */
   #scriptOver = false;
   /** Captures wrapper bound to this instance — used by the execution-mode
@@ -198,7 +196,6 @@ export class Interpreter {
   constructor(registry: ModuleRegistry, config: EvmlConfig = {}) {
     this.registry = registry;
     this.bindingsManager = new BindingsManager();
-    this.bindingsManager.origin = () => this.#origins.current();
     this.#modules = [];
     this.#nonces = {};
     this.#offchain = createOffchainOverlay();
@@ -236,7 +233,6 @@ export class Interpreter {
     const liveChainId = () => this.#chainId;
     const ctx: InterpretCtx = {
       bindings: this.bindingsManager,
-      onVariable: (origin) => this.#origins.use(origin),
       // resolveCallExpression/resolveHelper read live state via closures;
       // chainId is also live so config-var default templates substitute the
       // active chain.
@@ -324,8 +320,7 @@ export class Interpreter {
       realRun: () => this.#realRun,
     });
     ctx.resolveCommand = (c, interpreters, options) =>
-      this.#origins.line(
-        !options?.actionCallback,
+      this.#places.line(
         () =>
           this.#inFork(options?.simulation === true, () =>
             this.#projected(c, () => runCommand!(c, interpreters, options)),
@@ -387,8 +382,8 @@ export class Interpreter {
   #located(failure: ProjectionError): ProjectionError {
     const { message, ...details } = failure.diagnostic;
     const after = failure.failedAction ?? this.#lastSends.get(this.#stateKey());
-    const action = details.action ?? (after && this.#origins.placeOf(after));
-    const read = details.read ?? this.#origins.here();
+    const action = details.action ?? (after && this.#places.placeOf(after));
+    const read = details.read ?? this.#places.here();
     const where = read
       ? `. Line ${read.line} reads the state${action ? ` after line ${action.line}` : ""}`
       : "";
@@ -411,7 +406,7 @@ export class Interpreter {
       interpretNode: this.interpretNode,
       onActionDispatch: (action) => {
         if (this.#unprojected) throw this.#unprojected;
-        this.#origins.made(action);
+        this.#places.made(action);
         if (sendsTransaction(action))
           this.#lastSends.set(this.#stateKey(), action);
         for (const observer of this.#actionObservers) observer(action);
@@ -534,8 +529,8 @@ export class Interpreter {
       : await this.#openSendBox(action);
     const held = {
       waiting: this.#waitingFor(action),
-      paused: this.#withBlocks(action, "Paused"),
-      declined: this.#withBlocks(action, "Declined in wallet"),
+      paused: "Paused",
+      declined: "Declined in wallet",
     };
     if (box) this.#outcomes.attachBox(action, box.id);
     if (!simulated && this.#details) await this.#describe(action);
@@ -861,15 +856,7 @@ export class Interpreter {
   /** The first detail of a transaction box: the wallet, or the other
    *  signer a send from someone else waits for. */
   #waitingFor(action: Action): string {
-    return this.#withBlocks(action, this.#awaited(action));
-  }
-
-  /** Until it is signed, an action says which blocks its values come from. */
-  #withBlocks(action: Action, status: string): string {
-    if (!sendsTransaction(action) && !isWalletAction(action)) return status;
-    const blocks = this.#origins
-      .describe(action, (chainId) => this.#window.sentIn(chainId));
-    return blocks ? `${status}\n\n${blocks}` : status;
+    return this.#awaited(action);
   }
 
   #awaited(action: Action): string {
@@ -1067,7 +1054,7 @@ export class Interpreter {
     this.#modules = [];
     this.#nonces = {};
     this.#offchain = createOffchainOverlay();
-    this.#origins = new Origins();
+    this.#places = new Places();
     this.#unprojected = undefined;
     this.#lastSends.clear();
     this.#outcomes = new OutcomeRegistry();

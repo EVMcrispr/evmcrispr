@@ -54,10 +54,8 @@ it("restores only the scope where a checkpoint was taken", () => {
   expect(b.getBindingValue("$x", USER)).toEqual(text("outer"));
 });
 
-it("retains unresolved syntax and origins when seeding a new manager", () => {
+it("retains unresolved syntax when seeding a new manager", () => {
   const b = new BindingsManager();
-  const origin = new Set([{}]);
-  b.origin = () => origin;
   b.setUnresolved("$x", { type: NodeType.Bareword, value: "unknown" });
   const copy = new BindingsManager(b.getAllBindings());
   expect(copy.getBinding("$x", USER)).toEqual(b.getBinding("$x", USER));

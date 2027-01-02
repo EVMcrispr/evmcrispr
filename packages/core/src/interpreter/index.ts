@@ -4,7 +4,6 @@ import type {
   ArrayExpressionNode,
   BarewordNode,
   BatchContext,
-  BindingOrigin,
   BlockExpressionNode,
   CallExpressionNode,
   CommandExpressionNode,
@@ -129,9 +128,6 @@ const { ABI, USER, CACHE } = BindingsSpace;
 export interface InterpretCtx {
   /** Bindings available for variable lookups, ABI lookups, etc. */
   bindings: BindingsManager;
-
-  /** Told what each variable that is read was computed from. */
-  onVariable?: (origin: BindingOrigin | undefined) => void;
 
   /** Active chain id (0 if none). Used for helper cache keys. */
   chainId: number;
@@ -518,9 +514,7 @@ async function interpretDestructurePattern(
 }
 
 function readVariable(name: string, ctx: InterpretCtx): Value | undefined {
-  const binding = ctx.bindings.getBinding(name, USER);
-  ctx.onVariable?.(binding?.origin);
-  return binding?.value ?? undefined;
+  return ctx.bindings.getBinding(name, USER)?.value ?? undefined;
 }
 
 function interpretVariableIdentifier(

@@ -14,7 +14,6 @@ import {
   evml,
   Interpreter,
   progressOf,
-  withoutBlocks,
 } from "@evmcrispr/test-utils/evml";
 import { installSelectorMock } from "@evmcrispr/test-utils/onchain";
 import type { WalletClient } from "viem";
@@ -154,10 +153,7 @@ describe("Token > commands > permit > with wallet", () => {
     );
     expect(new Set(boxes.map((box) => box.id)).size).to.eq(1);
     expect(boxes[0].title).to.eq(`Permit 100 GNO to ${SOME_ADDRESS}`);
-    const details = boxes.map((box) => [
-      withoutBlocks(box.detail),
-      progressOf(box)[0],
-    ]);
+    const details = boxes.map((box) => [box.detail, progressOf(box)[0]]);
     expect(details).to.deep.include([
       `Signature: Waiting for wallet…\n\nToken \`${GNO}\``,
       0,

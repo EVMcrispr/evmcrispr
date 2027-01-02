@@ -33,11 +33,6 @@ export const boxListener =
       listen(entry);
   };
 
-/** What a box says, without the blocks its values come from: they are said
- *  while it waits for the wallet, and change with the test node. */
-export const withoutBlocks = (detail?: string): string | undefined =>
-  detail?.replace(/\n\nValues from [^\n]*/g, "");
-
 /** How many of its steps, or of its amount, an entry has done. */
 export const progressOf = ({
   amount,

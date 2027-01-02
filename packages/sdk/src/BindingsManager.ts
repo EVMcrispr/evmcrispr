@@ -1,7 +1,7 @@
 import { SymbolTable } from "jsymbol";
 
 import { ErrorException } from "./errors";
-import type { Binding, BindingOrigin, Node, RelativeBinding } from "./types";
+import type { Binding, Node, RelativeBinding } from "./types";
 import { BindingsSpace } from "./types";
 
 import { toValue } from "./utils/value";
@@ -20,8 +20,6 @@ const defaultOpts: AllBindingsOpts = {
 export class BindingsManager {
   #bindings: SymbolTable<Binding>;
   #metadata: Map<string, string>;
-  /** Asked at each assignment of a variable what its value comes from. */
-  origin?: () => BindingOrigin | undefined;
   /** The symbols of the scopes around the current one, outermost first. */
   #outer: Map<string, Binding[]>[] = [];
   /** The depths of the scopes that calls of definitions of a module run in. */
@@ -240,14 +238,12 @@ export class BindingsManager {
   #mark(binding: Binding): Binding {
     if (binding.type === BindingsSpace.USER) {
       if (binding.value != null) binding.value = toValue(binding.value);
-      if (this.origin) binding.origin = this.origin();
     }
     return binding;
   }
 
   #replace(previous: Binding, next: Binding): void {
     previous.value = next.value;
-    previous.origin = next.origin;
     if (
       previous.type === BindingsSpace.USER &&
       next.type === BindingsSpace.USER

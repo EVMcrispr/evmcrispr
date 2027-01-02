@@ -634,10 +634,9 @@ block       B ::= list of c
   waits for time to pass, and when a fork's state is changed by a command. (new)
 - **W4** So the known reads made for one transaction come from one block. A
   value kept in a variable from before an earlier transaction is older, on
-  purpose: "the balance before". Each known value therefore remembers the blocks
-  it was computed from, and so does each action. (new) (call 7)
-- **W5** Before a signature, the preview shows those blocks and their times.
-  When there is more than one, it says which are older. (new)
+  purpose: "the balance before". (new) (call 7)
+- **W5** Withdrawn on 2027-01-02: the preview does not show those blocks. Nobody
+  could decide anything with them.
 - **W6** If the chain can no longer answer for the window's block, or the block
   is no longer part of the chain, the read is refused. It is never answered from
   another block without notice. (new) (call 8)
@@ -1010,7 +1009,7 @@ for one minor release, with a warning that says what to write.
 | D4 | T10 | a live variable ends with the innermost block | with the `!( )` | at once; accepts more |
 | D5 | T13 | assigning an outer name in a live branch is lost | rejected | at once; it hid a mistake |
 | D6 | S6 | a `set` hidden by a loop variable or parameter | rejected | at once; it hid a mistake |
-| D7 | W1 to W6 | each read asks for the latest block | one block per window, shown | at once |
+| D7 | W1 to W6 | each read asks for the latest block | one block per window | at once |
 | D8 | C10 | captured values become text | keep their kind | at once; see below |
 | D9 | G14 | `set $x [1 _]` keeps an empty item | rejected | at once |
 | D10 | G21 | `0x123` is accepted | rejected | at once |
@@ -1158,7 +1157,7 @@ Any of them can be changed without touching the rest.
 | 4 | T6 | Taking apart a list with a live item needs `!` on every variable. |
 | 5 | T13 | In a live branch, an outer variable cannot be assigned. |
 | 6 | S6 | `set` cannot assign a name hidden by a loop variable or parameter. |
-| 7 | W4 | Older values stay allowed, and the preview shows their block. |
+| 7 | W4 | Older values stay allowed. |
 | 8 | W6 | A block that is gone stops the script instead of reading a newer one. |
 | 9 | S24 | A definition marks which parameters may be live. |
 | 10 | C10 | Captured numbers stay numbers. |

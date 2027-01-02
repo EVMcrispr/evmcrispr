@@ -321,66 +321,25 @@ describe("one block for the reads of a transaction", () => {
       expect(Number(c.blockHash)).toBeGreaterThan(Number(b.blockHash));
     });
 
-  /** What each transaction's box says of its blocks while it waits. */
-  async function saidOf(script: string): Promise<string[]> {
+  it("a box says only that it waits for the wallet, not the blocks of its values", async () => {
     const { transport } = node();
-    const said: string[] = [];
-    let sent = 0;
+    const said = new Set<string | undefined>();
     const interpreter = new Interpreter(new ModuleRegistry(), {
       account: ME,
       transports: { 1: transport },
       onOutput: () => {},
-      onEntry: ({ detail }) => {
-        const [status, ...blocks] = (detail ?? "").split("\n\n");
-        if (status.startsWith("Waiting for wallet")) said[sent] = blocks.join();
+      onEntry: ({ detail, state }) => {
+        if (state === "active") said.add(detail);
       },
     });
-    await interpreter.interpret(script, async (action) => {
-      if (!("type" in action) && action.readOnly) return undefined;
-      sent += 1;
-      return { status: "success", transactionHash: hashOf(1), logs: [] };
-    });
-    return said;
-  }
-  const READ = `${C}::{f()(uint256)}`;
-  const send = (value: string) => `exec ${C} "g(uint256)" ${value}`;
-  const ONE = /^Values from block \d+ \(.* UTC\)$/;
-  const OLDER =
-    /^Values from block (\d+) \(.*\), and older ones from block (\d+) \(/;
-
-  it("W5: a transaction says the block of its values before it is signed", async () => {
-    expect((await saidOf(`set $a ${READ}\n${send("$a")}`))[0]).toMatch(ONE);
-    expect(await saidOf(send("1"))).toEqual([""]);
-  });
-
-  it("W4, W5: and which of them are older", async () => {
-    const [, second] = await saidOf(
-      `set $before ${READ}\n${send("$before")}\nset $now ${READ}\nset $gain @num($now - $before)\n${send("$gain")}`,
+    await interpreter.interpret(
+      `set $a ${C}::{f()(uint256)}\nexec ${C} "g(uint256)" $a`,
+      async () => ({
+        status: "success",
+        transactionHash: hashOf(1),
+        logs: [],
+      }),
     );
-    const [, now, before] = OLDER.exec(second) ?? [];
-    expect(Number(now)).toBeGreaterThan(Number(before));
-  });
-
-  it("W4: the values of one line are not those of the next, nor of another pass", async () => {
-    const [, second] = await saidOf(
-      `set $a ${READ}\n${send("$a")}\nset $b ${READ}\n${send("$b")}`,
-    );
-    expect(second).toMatch(ONE);
-    const passes = await saidOf(
-      `loop $i of [1 2] (\n  set $a ${READ}\n  ${send("$a")}\n)`,
-    );
-    expect(passes).toHaveLength(2);
-    for (const said of passes) expect(said).toMatch(ONE);
-  });
-
-  it("W4: a batch and a definition come from what is inside them", async () => {
-    const [, batch] = await saidOf(
-      `set $a ${READ}\n${send("$a")}\nbatch (\n  set $b ${READ}\n  ${send("$a")}\n  ${send("$b")}\n)`,
-    );
-    expect(batch).toMatch(OLDER);
-    const [call] = await saidOf(
-      `def pay "$n: number" (\n  ${send("$n")}\n)\npay ${READ}`,
-    );
-    expect(call).toMatch(ONE);
+    expect([...said]).toEqual(["Waiting for wallet…"]);
   });
 });

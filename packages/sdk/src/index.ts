@@ -55,7 +55,6 @@ export {
 } from "./types/ast";
 export {
   type Binding,
-  type BindingOrigin,
   BindingsSpace,
   type DefHelperValue,
   type DefValue,
